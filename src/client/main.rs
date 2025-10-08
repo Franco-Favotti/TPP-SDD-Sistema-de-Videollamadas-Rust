@@ -18,8 +18,8 @@ use std::{
 };
 
 use crate::{
+    client::sdp::{Sdp, parse_sdp},
     errors::Error,
-    sdp::{Sdp, parse_sdp},
 };
 
 pub struct Connection {
