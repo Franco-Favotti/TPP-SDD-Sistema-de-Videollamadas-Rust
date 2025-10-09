@@ -1,21 +1,34 @@
 use std::fmt::Display;
 
+#[derive(Debug)]
 pub enum Error {
-    ErrorIO(String),
+    CriticalIO(String),
+    InvalidSdp(String),
+    NoLocalCandidate,
+    NoRemoteCandidate,
+    BindFailed(String),
+    ConnectionFailed(String),
+    InvalidMode(String),
 }
 
 impl Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let msg = match self {
-            Error::ErrorIO(msg_err) => format!("I/O error: {}", msg_err),
-        };
-        write!(f, "{}", msg)
+        match self {
+            Error::CriticalIO(msg) => write!(f, "Error de I/O critico: {}", msg),
+            Error::InvalidSdp(msg) => write!(f, "SDP invalido: {}", msg),
+            Error::NoLocalCandidate => write!(f, "No hay candidatos en el SDP local"),
+            Error::NoRemoteCandidate => write!(f, "No hay candidatos en el SDP remoto"),
+            Error::BindFailed(msg) => write!(f, "Fallo el bind: {}", msg),
+            Error::ConnectionFailed(msg) => write!(f, "Fallo la conexion: {}", msg),
+            Error::InvalidMode(msg) => write!(f, "Modo invalido: {}", msg),
+        }
     }
 }
 
-// mapea todos los errores de IO a Error
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error::ErrorIO(e.to_string())
+impl std::error::Error for Error {}
+
+impl From<Error> for String {
+    fn from(e: Error) -> Self {
+        e.to_string()
     }
 }
