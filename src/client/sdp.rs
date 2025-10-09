@@ -67,17 +67,38 @@ pub fn parse_sdp(path: &str) -> Result<Sdp, Error> {
 
     for (line_num, line_result) in reader.lines().enumerate() {
         let line = line_result
-            .map_err(|e| Error::InvalidSdp(format!("Error en linea {}: {}", line_num + 1, e)))?;
+            .map_err(|e| Error::InvalidSdp(format!("Error en línea {}: {}", line_num + 1, e)))?;
 
         let line = line.trim();
-
         if line.is_empty() {
             continue;
         }
 
-        if let Some(value) = line.strip_prefix("v=") {
-            sdp.version = value.parse().unwrap_or(0);
-        } else if let Some(value) = line.strip_prefix("o=") {
+        if let Err(e) = parse_sdp_line(line, &mut sdp) {
+            eprintln!(
+                "[Advertencia] Línea {} ignorada por error: {}",
+                line_num + 1,
+                e
+            );
+        }
+    }
+
+    if sdp.candidates.is_empty() {
+        return Err(Error::InvalidSdp(format!(
+            "No se encontraron candidatos válidos en '{}'",
+            path
+        )));
+    }
+
+    Ok(sdp)
+}
+
+fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
+    match line.split_once('=') {
+        Some(("v", value)) => {
+            sdp.version = value.trim().parse().unwrap_or(0);
+        }
+        Some(("o", value)) => {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() >= 6 {
                 sdp.origin_username = parts[0].to_string();
@@ -85,15 +106,18 @@ pub fn parse_sdp(path: &str) -> Result<Sdp, Error> {
                 sdp.session_version = parts[2].to_string();
                 sdp.origin_ip = parts[5].to_string();
             }
-        } else if let Some(value) = line.strip_prefix("s=") {
+        }
+        Some(("s", value)) => {
             sdp.session_name = value.to_string();
-        } else if let Some(value) = line.strip_prefix("t=") {
+        }
+        Some(("t", value)) => {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() >= 2 {
                 sdp.start_time = parts[0].to_string();
                 sdp.stop_time = parts[1].to_string();
             }
-        } else if let Some(value) = line.strip_prefix("m=") {
+        }
+        Some(("m", value)) => {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() >= 4 {
                 sdp.media_type = parts[0].to_string();
@@ -101,39 +125,38 @@ pub fn parse_sdp(path: &str) -> Result<Sdp, Error> {
                 sdp.media_proto = parts[2].to_string();
                 sdp.media_fmt = parts[3].to_string();
             }
-        } else if let Some(value) = line.strip_prefix("c=") {
+        }
+        Some(("c", value)) => {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() >= 3 {
                 sdp.connection_address = parts[2].to_string();
             }
-        } else if let Some(value) = line.strip_prefix("a=ice-ufrag:") {
-            sdp.ice_ufrag = value.to_string();
-        } else if let Some(value) = line.strip_prefix("a=ice-pwd:") {
-            sdp.ice_pwd = value.to_string();
-        } else if let Some(value) = line.strip_prefix("a=ice-options:") {
-            sdp.ice_options = value.split_whitespace().map(|s| s.to_string()).collect();
-        } else if let Some(value) = line.strip_prefix("a=candidate:") {
-            match parse_candidate(value) {
-                Ok(candidate) => sdp.candidates.push(candidate),
-                Err(e) => {
-                    eprintln!(
-                        "[Advertencia] Ignorando candidato invalido en linea {}: {}",
-                        line_num + 1,
-                        e
-                    );
-                }
-            }
         }
+        Some(("a", value)) => match value {
+            v if v.starts_with("ice-ufrag:") => {
+                sdp.ice_ufrag = v.trim_start_matches("ice-ufrag:").to_string();
+            }
+            v if v.starts_with("ice-pwd:") => {
+                sdp.ice_pwd = v.trim_start_matches("ice-pwd:").to_string();
+            }
+            v if v.starts_with("ice-options:") => {
+                sdp.ice_options = v
+                    .trim_start_matches("ice-options:")
+                    .split_whitespace()
+                    .map(|s| s.to_string())
+                    .collect();
+            }
+            v if v.starts_with("candidate:") => {
+                let cand_str = v.trim_start_matches("candidate:");
+                let candidate = parse_candidate(cand_str)?;
+                sdp.candidates.push(candidate);
+            }
+            _ => return Err(format!("Atributo 'a=' desconocido: {}", value)),
+        },
+        _ => return Err(format!("Línea no reconocida: {}", line)),
     }
 
-    if sdp.candidates.is_empty() {
-        return Err(Error::InvalidSdp(format!(
-            "No se encontraron candidatos validos en '{}'",
-            path
-        )));
-    }
-
-    Ok(sdp)
+    Ok(())
 }
 
 fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
