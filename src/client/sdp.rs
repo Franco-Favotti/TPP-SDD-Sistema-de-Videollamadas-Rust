@@ -42,7 +42,7 @@ pub struct Sdp {
 impl Sdp {
     pub fn generate(port: u16, username: &str) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
-        
+
         let session_id = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs().to_string())
@@ -178,7 +178,9 @@ pub fn parse_sdp_from_string(sdp_str: &str) -> Result<Sdp, Error> {
     }
 
     if sdp.candidates.is_empty() {
-        return Err(Error::InvalidSdp("No se encontraron candidatos válidos".to_string()));
+        return Err(Error::InvalidSdp(
+            "No se encontraron candidatos válidos".to_string(),
+        ));
     }
 
     Ok(sdp)
@@ -187,7 +189,9 @@ pub fn parse_sdp_from_string(sdp_str: &str) -> Result<Sdp, Error> {
 fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
     match line.split_once('=') {
         Some(("v", value)) => {
-            sdp.version = value.trim().parse()
+            sdp.version = value
+                .trim()
+                .parse()
                 .map_err(|e| format!("Version inválida: {}", e))?;
         }
         Some(("o", value)) => {
@@ -215,7 +219,8 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() >= 4 {
                 sdp.media_type = parts[0].to_string();
-                sdp.media_port = parts[1].parse()
+                sdp.media_port = parts[1]
+                    .parse()
                     .map_err(|e| format!("Puerto de media inválido: {}", e))?;
                 sdp.media_proto = parts[2].to_string();
                 sdp.media_fmt = parts[3].to_string();
