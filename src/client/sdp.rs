@@ -39,6 +39,54 @@ pub struct Sdp {
     pub candidates: Vec<IceCandidate>,
 }
 
+impl Sdp {
+    pub fn generate(port: u16, username: &str) -> Self {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        
+        let session_id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs().to_string())
+            .unwrap_or_else(|_| "0".to_string());
+
+        let ice_ufrag = format!("user_{}", username);
+        let ice_pwd = format!("pass_{}", session_id);
+
+        Sdp {
+            version: 0,
+            origin_username: username.to_string(),
+            session_id: session_id.clone(),
+            session_version: "1".to_string(),
+            origin_ip: "127.0.0.1".to_string(),
+            session_name: format!("Peer {}", username),
+            start_time: "0".to_string(),
+            stop_time: "0".to_string(),
+            media_type: "application".to_string(),
+            media_port: port,
+            media_proto: "UDP".to_string(),
+            media_fmt: "0".to_string(),
+            connection_address: "127.0.0.1".to_string(),
+            ice_ufrag,
+            ice_pwd,
+            ice_options: vec!["trickle".to_string()],
+            candidates: vec![IceCandidate {
+                foundation: "1".to_string(),
+                component_id: 1,
+                transport: "UDP".to_string(),
+                priority: 2130706431,
+                address: "127.0.0.1".parse().unwrap(),
+                port,
+                typ: "host".to_string(),
+            }],
+        }
+    }
+
+    pub fn get_candidate_addr(&self) -> Option<SocketAddr> {
+        self.candidates
+            .first()
+            .map(|c| SocketAddr::new(c.address, c.port))
+    }
+}
+
 pub fn parse_sdp(path: &str) -> Result<Sdp, Error> {
     let file = File::open(path)
         .map_err(|e| Error::CriticalIO(format!("No se pudo abrir '{}': {}", path, e)))?;
@@ -93,10 +141,54 @@ pub fn parse_sdp(path: &str) -> Result<Sdp, Error> {
     Ok(sdp)
 }
 
+pub fn parse_sdp_from_string(sdp_str: &str) -> Result<Sdp, Error> {
+    let mut sdp = Sdp {
+        version: 0,
+        origin_username: String::new(),
+        session_id: String::new(),
+        session_version: String::new(),
+        origin_ip: String::new(),
+        session_name: String::new(),
+        start_time: String::new(),
+        stop_time: String::new(),
+        media_type: String::new(),
+        media_port: 0,
+        media_proto: String::new(),
+        media_fmt: String::new(),
+        connection_address: String::new(),
+        ice_ufrag: String::new(),
+        ice_pwd: String::new(),
+        ice_options: Vec::new(),
+        candidates: Vec::new(),
+    };
+
+    for (line_num, line) in sdp_str.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+
+        if let Err(e) = parse_sdp_line(line, &mut sdp) {
+            eprintln!(
+                "[Advertencia] Línea {} ignorada por error: {}",
+                line_num + 1,
+                e
+            );
+        }
+    }
+
+    if sdp.candidates.is_empty() {
+        return Err(Error::InvalidSdp("No se encontraron candidatos válidos".to_string()));
+    }
+
+    Ok(sdp)
+}
+
 fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
     match line.split_once('=') {
         Some(("v", value)) => {
-            sdp.version = value.trim().parse().unwrap_or(0);
+            sdp.version = value.trim().parse()
+                .map_err(|e| format!("Version inválida: {}", e))?;
         }
         Some(("o", value)) => {
             let parts: Vec<&str> = value.split_whitespace().collect();
@@ -105,6 +197,8 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
                 sdp.session_id = parts[1].to_string();
                 sdp.session_version = parts[2].to_string();
                 sdp.origin_ip = parts[5].to_string();
+            } else {
+                return Err("Formato de origen inválido".to_string());
             }
         }
         Some(("s", value)) => {
@@ -121,7 +215,8 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
             let parts: Vec<&str> = value.split_whitespace().collect();
             if parts.len() >= 4 {
                 sdp.media_type = parts[0].to_string();
-                sdp.media_port = parts[1].parse().unwrap_or(0);
+                sdp.media_port = parts[1].parse()
+                    .map_err(|e| format!("Puerto de media inválido: {}", e))?;
                 sdp.media_proto = parts[2].to_string();
                 sdp.media_fmt = parts[3].to_string();
             }
@@ -148,12 +243,14 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
             }
             v if v.starts_with("candidate:") => {
                 let cand_str = v.trim_start_matches("candidate:");
-                let candidate = parse_candidate(cand_str)?;
-                sdp.candidates.push(candidate);
+                match parse_candidate(cand_str) {
+                    Ok(candidate) => sdp.candidates.push(candidate),
+                    Err(e) => return Err(format!("Error parseando candidato: {}", e)),
+                }
             }
-            _ => return Err(format!("Atributo 'a=' desconocido: {}", value)),
+            _ => return Ok(()),
         },
-        _ => return Err(format!("Línea no reconocida: {}", line)),
+        _ => return Ok(()),
     }
 
     Ok(())
@@ -164,24 +261,32 @@ fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
 
     if parts.len() < 8 {
         return Err(format!(
-            "Formato invalido: esperaba 8+ campos, encontro {}",
+            "Formato inválido: esperaba 8+ campos, encontró {}",
             parts.len()
         ));
     }
 
     let address: IpAddr = parts[4]
         .parse()
-        .map_err(|_| format!("IP invalida: '{}'", parts[4]))?;
+        .map_err(|_| format!("IP inválida: '{}'", parts[4]))?;
 
     let port: u16 = parts[5]
         .parse()
-        .map_err(|_| format!("Puerto invalido: '{}'", parts[5]))?;
+        .map_err(|_| format!("Puerto inválido: '{}'", parts[5]))?;
+
+    let component_id: u32 = parts[1]
+        .parse()
+        .map_err(|_| format!("Component ID inválido: '{}'", parts[1]))?;
+
+    let priority: u64 = parts[3]
+        .parse()
+        .map_err(|_| format!("Priority inválida: '{}'", parts[3]))?;
 
     Ok(IceCandidate {
         foundation: parts[0].to_string(),
-        component_id: parts[1].parse().unwrap_or(1),
+        component_id,
         transport: parts[2].to_string(),
-        priority: parts[3].parse().unwrap_or(0),
+        priority,
         address,
         port,
         typ: parts[7].to_string(),
@@ -223,13 +328,5 @@ impl fmt::Display for Sdp {
         }
 
         Ok(())
-    }
-}
-
-impl Sdp {
-    pub fn get_candidate_addr(&self) -> Option<SocketAddr> {
-        self.candidates
-            .first()
-            .map(|c| SocketAddr::new(c.address, c.port))
     }
 }
