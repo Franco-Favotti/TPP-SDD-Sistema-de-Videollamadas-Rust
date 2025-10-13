@@ -1,0 +1,49 @@
+INICIO:
+
+User corre programa → ingresa puerto 5000
+   → se genera SDP local con candidato host
+   → se crea IceAgent
+
+INTERCAMBIO:
+
+User A ejecuta /add
+   → pega SDP de User B
+   → se parsea y extrae candidatos remotos
+
+PRUEBAS:
+
+IceAgent.start_connectivity_checks()
+   → genera pares (local_A:5000 ↔ remote_B:5001)
+   → envía STUN Binding Request
+   → espera respuesta STUN
+   → si llega → Connected
+
+EJEMPLO:
+
+Terminal 1 (A):
+$ cargo run
+Puerto: 5000
+Usuario: A
+
+SDP LOCAL (copiar):
+a=candidate:1 1 UDP 2130706431 127.0.0.1 5000 typ host
+
+Terminal 2 (B):
+$ cargo run
+Puerto: 5001
+Usuario: B
+
+SDP LOCAL (copiar y pegar en Terminal 1):
+a=candidate:1 1 UDP 2130706431 127.0.0.1 5001 typ host
+
+Terminal 1:
+> /add
+[pegar SDP de B]
+
+[ICE] Generados 1 pares de candidatos
+[ICE] Testeando par 0: 127.0.0.1:5000 -> 127.0.0.1:5001
+[ICE] Par 0 funciona!
+[ICE] Par seleccionado: 127.0.0.1:5000 <-> 127.0.0.1:5001
+
+> Hola B!
+[RTP enviado a 1 peers]

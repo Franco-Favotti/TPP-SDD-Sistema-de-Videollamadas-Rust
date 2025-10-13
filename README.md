@@ -18,12 +18,16 @@ cargo build
 ```
 ### Como correr
 
-En terminales diferentes, ejecutar 1 de las siguientes líneas:
+En terminales diferentes, ejecutar la siguiente linea:
 ```Bash
-cargo run -- listen data/sdpA.txt data/sdpB.txt
+cargo run
 ```
 
-```Bash
-cargo run -- connect data/sdpB.txt data/sdpA.txt
-```
+Luego se debe de agregar el SDP manualmente, se copia en una terminal distinta el SDP y se hace:
+
+/add
+[Pegar el SDP]
+
+ahí se estarán conectando los usuarios
+
 ## Como testear

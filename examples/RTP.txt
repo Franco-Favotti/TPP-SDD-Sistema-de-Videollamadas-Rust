@@ -1,0 +1,76 @@
+Bytes 0-1:    Header fijo
+Bytes 2-3:    Sequence number (incrementa cada paquete)
+Bytes 4-7:    Timestamp (momento en que se grabó)
+Bytes 8-11:   SSRC (identificador único del emisor)
+Bytes 12+:    Datos/Payload (audio, video, etc)
+
+Byte 0: [V=2][P][X][CC=0]
+        ↓    ↓  ↓  ↓
+        2bits 1 1 4 bits
+
+Byte 1: [M][PT=96]
+        ↓  ↓
+        1  7 bits
+
+V (Version): Siempre 2, para RTP versión 2
+P (Padding): ¿Hay padding al final? (0 = no)
+X (Extension): ¿Tiene extensiones? (0 = no)
+CC (CSRC Count): Cantidad de mezcladores (0 = ninguno)
+M (Marker): Marcador especial (0 = normal)
+PT (Payload Type): Tipo de datos (96 = dinámico/aplicación)
+
+
+Se tiene un SSRC por cada PEER
+
+SSRC es un número de 32 bits aleatorio único por participante:
+
+Usuario A:  SSRC = 3847562912
+Usuario B:  SSRC = 2918475632
+Usuario C:  SSRC = 1562847932
+
+Sirve para:
+
+Identificar quién envía cada paquete
+En recepción, saber si es del mismo emisor o cambió
+Sincronizar múltiples streams del mismo 
+
+
+Flujo del RTP
+
+ENVIO
+
+Usuario escribe: "Hola"
+    
+Convertir a bytes: [72, 111, 108, 97]
+    
+Crear paquete RTP:
+  - seq = 1234 (incrementa automáticamente)
+  - ts = 160 (avanza según el tiempo)
+  - ssrc = 3847562912 (tuyo)
+  - payload = "Hola"
+    
+Codificar a bytes RTP (12 bytes header + 4 bytes payload = 16 bytes)
+    
+Enviar por UDP a peer (127.0.0.1:5001)
+
+RECIBE
+
+Recibir paquete UDP (16 bytes)
+    
+Verificar si es RTP válido:
+  - ¿Tiene al menos 12 bytes?
+  - ¿Versión = 2?
+    
+Parsear header:
+  - seq = 1234
+  - ts = 160
+  - ssrc = 3847562912
+    
+Extraer payload: "Hola"
+    
+Mostrar: "[user_bob] Hola"
+    
+Opcional: Detectar pérdidas
+  Último seq que vi: 1232
+  Seq que llego: 1234
+   Perdí paquete con seq=1233 (si espero)
