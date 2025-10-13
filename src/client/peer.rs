@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::sdp::{Sdp};
+use crate::client::sdp::Sdp;
 use crate::errors::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -36,7 +36,7 @@ impl PeerState {
 
     pub fn add_peer(&mut self, remote_sdp: &Sdp) -> Result<PeerId, Error> {
         let peer_id = PeerId(remote_sdp.ice_ufrag.clone());
-        
+
         let remote_addr = remote_sdp
             .get_candidate_addr()
             .ok_or(Error::NoRemoteCandidate)?;
@@ -50,7 +50,10 @@ impl PeerState {
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
-        println!("[Peer] Agregado peer '{}' en {}", remote_sdp.ice_ufrag, remote_addr);
+        println!(
+            "[Peer] Agregado peer '{}' en {}",
+            remote_sdp.ice_ufrag, remote_addr
+        );
 
         Ok(peer_id)
     }
