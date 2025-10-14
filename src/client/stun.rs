@@ -1,5 +1,5 @@
-use crate::errors::Error;
 use crate::client::rand::generate_random_bytes;
+use crate::errors::Error;
 
 pub fn create_binding_request() -> Result<Vec<u8>, Error> {
     let mut msg = Vec::new();

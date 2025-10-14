@@ -11,13 +11,13 @@ use std::{
 
 use crate::{
     client::{
+        commands::{add_peer_interactive, handle_command},
         peer::{SharedPeerState, create_peer_state},
         rtp::RtpSession,
-        sdp::{Sdp, parse_sdp},
-        commands::{handle_command, add_peer_interactive},
+        sdp::{Sdp, sdp_parser::parse_sdp_from_path},
         threads::{
-            start_receiver_thread, start_keepalive_thread, start_reconnect_thread,
-            start_cleanup_thread, start_display_thread,
+            start_cleanup_thread, start_display_thread, start_keepalive_thread,
+            start_receiver_thread, start_reconnect_thread,
         },
     },
     errors::Error,
@@ -30,11 +30,11 @@ pub struct Connection {
 
 impl Connection {
     pub fn new(path_sdp_local: &str, remote_sdp_paths: Vec<&str>) -> Result<Self, Error> {
-        let sdp_local = parse_sdp(path_sdp_local)?;
+        let sdp_local = parse_sdp_from_path(path_sdp_local)?;
 
         let mut remote_sdps = Vec::new();
         for path in remote_sdp_paths {
-            let sdp = parse_sdp(path)?;
+            let sdp = parse_sdp_from_path(path)?;
             remote_sdps.push(sdp);
         }
 
@@ -46,7 +46,7 @@ impl Connection {
             rtp_session,
         })
     }
-       pub fn new_interactive() -> Result<Self, Error> {
+    pub fn new_interactive() -> Result<Self, Error> {
         println!("Bienvenido al cliente P2P con señalización manual\n");
 
         print!("Ingresa el puerto local (ej: 5000): ");
@@ -154,7 +154,7 @@ impl Connection {
         Ok(())
     }
 
-fn interactive_loop(
+    fn interactive_loop(
         &self,
         socket: Arc<UdpSocket>,
         peer_state: SharedPeerState,
@@ -200,7 +200,13 @@ fn interactive_loop(
                 continue;
             }
 
-            if let Err(e) = handle_command(self.rtp_session.clone(), trimmed, &socket, &peer_state, &running) {
+            if let Err(e) = handle_command(
+                self.rtp_session.clone(),
+                trimmed,
+                &socket,
+                &peer_state,
+                &running,
+            ) {
                 eprintln!("[Error] {}", e);
             }
 

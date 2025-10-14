@@ -1,63 +1,36 @@
+use crate::client::{peer::SharedPeerState, rtp::RtpPacket, stun::create_binding_request};
 use std::{
     io::{self, Write},
     net::UdpSocket,
-    sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{Receiver, RecvTimeoutError, Sender}},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, RecvTimeoutError, Sender},
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use crate::{
-    client::{
-        peer::SharedPeerState,
-        rtp::RtpPacket,
-        stun::create_binding_request,
-    },
-};
 
 pub fn start_receiver_thread(
-        socket: Arc<UdpSocket>,
-        peer_state: SharedPeerState,
-        running: Arc<AtomicBool>,
-        msg_tx: Sender<(std::net::SocketAddr, String)>,
-    ) -> JoinHandle<()> {
-        thread::spawn(move || {
-            let mut buffer = [0u8; 2048];
+    socket: Arc<UdpSocket>,
+    peer_state: SharedPeerState,
+    running: Arc<AtomicBool>,
+    msg_tx: Sender<(std::net::SocketAddr, String)>,
+) -> JoinHandle<()> {
+    thread::spawn(move || {
+        let mut buffer = [0u8; 2048];
 
-            while running.load(Ordering::SeqCst) {
-                match socket.recv_from(&mut buffer) {
-                    Ok((size, addr)) => {
-                        // STUN Binding Request - responder automáticamente
-                        if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
-                            let mut response = Vec::new();
-                            response.extend_from_slice(&[0x01, 0x01]);
-                            response.extend_from_slice(&[0x00, 0x00]);
-                            response.extend_from_slice(&buffer[4..20]);
+        while running.load(Ordering::SeqCst) {
+            match socket.recv_from(&mut buffer) {
+                Ok((size, addr)) => {
+                    // STUN Binding Request - responder automáticamente
+                    if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
+                        let mut response = Vec::new();
+                        response.extend_from_slice(&[0x01, 0x01]);
+                        response.extend_from_slice(&[0x00, 0x00]);
+                        response.extend_from_slice(&buffer[4..20]);
 
-                            if socket.send_to(&response, addr).is_ok()
-                                && let Ok(mut state) = peer_state.lock()
-                                && let Some(peer) = state.get_peer_by_addr(&addr)
-                            {
-                                let peer_id = peer.id.clone();
-                                let was_active = peer.is_active;
-                                let ice_ufrag = peer.ice_ufrag.clone();
-
-                                state.mark_active(&peer_id);
-
-                                if !was_active {
-                                    println!(
-                                        "\n[ICE] Conexión establecida con '{}' ({})",
-                                        ice_ufrag, addr
-                                    );
-                                    print!("> ");
-                                    let _ = io::stdout().flush();
-                                }
-                            }
-                            continue;
-                        }
-
-                        // STUN Response
-                        if size >= 20
-                            && buffer[0] == 0x01
-                            && buffer[1] == 0x01
+                        if socket.send_to(&response, addr).is_ok()
                             && let Ok(mut state) = peer_state.lock()
                             && let Some(peer) = state.get_peer_by_addr(&addr)
                         {
@@ -75,78 +48,100 @@ pub fn start_receiver_thread(
                                 print!("> ");
                                 let _ = io::stdout().flush();
                             }
-                            continue;
                         }
+                        continue;
+                    }
 
-                        // Keepalive
-                        if size == 9
-                            && &buffer[..9] == b"KEEPALIVE"
-                            && let Ok(mut state) = peer_state.lock()
-                            && let Some(peer) = state.get_peer_by_addr(&addr)
-                        {
-                            let peer_id = peer.id.clone();
-                            state.update_last_seen(&peer_id);
+                    // STUN Response
+                    if size >= 20
+                        && buffer[0] == 0x01
+                        && buffer[1] == 0x01
+                        && let Ok(mut state) = peer_state.lock()
+                        && let Some(peer) = state.get_peer_by_addr(&addr)
+                    {
+                        let peer_id = peer.id.clone();
+                        let was_active = peer.is_active;
+                        let ice_ufrag = peer.ice_ufrag.clone();
 
-                            continue;
+                        state.mark_active(&peer_id);
+
+                        if !was_active {
+                            println!(
+                                "\n[ICE] Conexión establecida con '{}' ({})",
+                                ice_ufrag, addr
+                            );
+                            print!("> ");
+                            let _ = io::stdout().flush();
                         }
+                        continue;
+                    }
 
-                        // Enviar como RTP
-                        if RtpPacket::is_rtp(&buffer[..size]) {
-                            match RtpPacket::from_bytes(&buffer[..size]) {
-                                Ok(rtp_packet) => {
-                                    // Actualizar last_seen del peer
-                                    if let Ok(mut state) = peer_state.lock()
-                                        && let Some(peer) = state.get_peer_by_addr(&addr)
-                                    {
-                                        let peer_id = peer.id.clone();
-                                        state.update_last_seen(&peer_id);
-                                    }
+                    // Keepalive
+                    if size == 9
+                        && &buffer[..9] == b"KEEPALIVE"
+                        && let Ok(mut state) = peer_state.lock()
+                        && let Some(peer) = state.get_peer_by_addr(&addr)
+                    {
+                        let peer_id = peer.id.clone();
+                        state.update_last_seen(&peer_id);
 
-                                    // Intentar decodificar el payload como UTF-8
-                                    if let Ok(msg) = String::from_utf8(rtp_packet.payload.clone()) {
-                                        let _ = msg_tx.send((addr, msg));
-                                    } else {
-                                        // Payload binario
-                                        println!(
-                                            "\n[RTP] Recibido payload binario de {} ({} bytes, seq={}, ts={}, ssrc={})",
-                                            addr,
-                                            rtp_packet.payload.len(),
-                                            rtp_packet.header.sequence_number,
-                                            rtp_packet.header.timestamp,
-                                            rtp_packet.header.ssrc
-                                        );
-                                        print!("> ");
-                                        let _ = io::stdout().flush();
-                                    }
+                        continue;
+                    }
+
+                    // Enviar como RTP
+                    if RtpPacket::is_rtp(&buffer[..size]) {
+                        match RtpPacket::from_bytes(&buffer[..size]) {
+                            Ok(rtp_packet) => {
+                                // Actualizar last_seen del peer
+                                if let Ok(mut state) = peer_state.lock()
+                                    && let Some(peer) = state.get_peer_by_addr(&addr)
+                                {
+                                    let peer_id = peer.id.clone();
+                                    state.update_last_seen(&peer_id);
                                 }
-                                Err(e) => {
-                                    eprintln!(
-                                        "\n[Error] No se pudo parsear RTP de {}: {}",
-                                        addr, e
+
+                                // Intentar decodificar el payload como UTF-8
+                                if let Ok(msg) = String::from_utf8(rtp_packet.payload.clone()) {
+                                    let _ = msg_tx.send((addr, msg));
+                                } else {
+                                    // Payload binario
+                                    println!(
+                                        "\n[RTP] Recibido payload binario de {} ({} bytes, seq={}, ts={}, ssrc={})",
+                                        addr,
+                                        rtp_packet.payload.len(),
+                                        rtp_packet.header.sequence_number,
+                                        rtp_packet.header.timestamp,
+                                        rtp_packet.header.ssrc
                                     );
                                     print!("> ");
                                     let _ = io::stdout().flush();
                                 }
                             }
-                            continue;
+                            Err(e) => {
+                                eprintln!("\n[Error] No se pudo parsear RTP de {}: {}", addr, e);
+                                print!("> ");
+                                let _ = io::stdout().flush();
+                            }
                         }
-
-                        // Mensaje sin RTP (raw)
-                        if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
-                            let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
-                        }
-                    }
-                    Err(e)
-                        if e.kind() == std::io::ErrorKind::WouldBlock
-                            || e.kind() == std::io::ErrorKind::TimedOut =>
-                    {
                         continue;
                     }
-                    Err(_) => break,
+
+                    // Mensaje sin RTP (raw)
+                    if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
+                        let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
+                    }
                 }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    continue;
+                }
+                Err(_) => break,
             }
-        })
-    }
+        }
+    })
+}
 
 pub fn start_keepalive_thread(
     socket: Arc<UdpSocket>,
@@ -268,6 +263,3 @@ pub fn start_display_thread(
         }
     })
 }
-
-
-
