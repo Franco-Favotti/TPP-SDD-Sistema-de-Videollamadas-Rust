@@ -1,4 +1,4 @@
-use crate::client::{peer::SharedPeerState, rtp::RtpPacket, stun::create_binding_request};
+use crate::client::{peer::{SharedPeerState, PeerState}, rtp::RtpPacket, stun::create_binding_request};
 use std::{
     io::{self, Write},
     net::UdpSocket,
@@ -10,6 +10,22 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
+    if let Some(peer) = state.get_peer_by_addr(addr) {
+        let peer_id = peer.id.clone();
+        let was_active = peer.is_active;
+        let ice_ufrag = peer.ice_ufrag.clone();
+
+        state.mark_active(&peer_id);
+
+        if !was_active {
+            println!("\n[ICE] Conexión establecida con '{}' ({})", ice_ufrag, addr);
+            print!("> ");
+            let _ = io::stdout().flush();
+        }
+    }
+}
 
 pub fn start_receiver_thread(
     socket: Arc<UdpSocket>,
@@ -31,23 +47,9 @@ pub fn start_receiver_thread(
                         response.extend_from_slice(&buffer[4..20]);
 
                         if socket.send_to(&response, addr).is_ok()
-                            && let Ok(mut state) = peer_state.lock()
-                            && let Some(peer) = state.get_peer_by_addr(&addr)
+                            && let Ok(mut state ) = peer_state.lock()
                         {
-                            let peer_id = peer.id.clone();
-                            let was_active = peer.is_active;
-                            let ice_ufrag = peer.ice_ufrag.clone();
-
-                            state.mark_active(&peer_id);
-
-                            if !was_active {
-                                println!(
-                                    "\n[ICE] Conexión establecida con '{}' ({})",
-                                    ice_ufrag, addr
-                                );
-                                print!("> ");
-                                let _ = io::stdout().flush();
-                            }
+                            activate_peer(&mut state, &addr)
                         }
                         continue;
                     }
@@ -57,22 +59,8 @@ pub fn start_receiver_thread(
                         && buffer[0] == 0x01
                         && buffer[1] == 0x01
                         && let Ok(mut state) = peer_state.lock()
-                        && let Some(peer) = state.get_peer_by_addr(&addr)
                     {
-                        let peer_id = peer.id.clone();
-                        let was_active = peer.is_active;
-                        let ice_ufrag = peer.ice_ufrag.clone();
-
-                        state.mark_active(&peer_id);
-
-                        if !was_active {
-                            println!(
-                                "\n[ICE] Conexión establecida con '{}' ({})",
-                                ice_ufrag, addr
-                            );
-                            print!("> ");
-                            let _ = io::stdout().flush();
-                        }
+                        activate_peer(&mut state, &addr);
                         continue;
                     }
 
