@@ -1,5 +1,6 @@
 use crate::{
     client::{
+        camera::CameraController,
         peer::{PeerId, SharedPeerState},
         rtp::RtpSession,
         sdp::sdp_parser::parse_sdp_from_string,
@@ -21,7 +22,13 @@ pub fn handle_command(
     socket: &Arc<UdpSocket>,
     peer_state: &SharedPeerState,
     running: &Arc<AtomicBool>,
+    camera_controller: Option<&Arc<CameraController>>,
 ) -> Result<(), Error> {
+    if input.starts_with("/cam") {
+        handle_camera_command(input, camera_controller);
+        return Ok(());
+    }
+
     if input == "/quit" || input == "/exit" {
         println!("Cerrando conexión...");
         running.store(false, Ordering::SeqCst);
@@ -191,6 +198,24 @@ pub fn handle_command(
     }
 
     Ok(())
+}
+
+fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraController>>) {
+    if let Some(ctrl) = camera_controller {
+        match input.trim() {
+            "/cam on" => {
+                ctrl.start_camera();
+            }
+            "/cam off" => {
+                ctrl.stop_camera();
+            }
+            _ => {
+                println!("Uso: /cam on || /cam off")
+            }
+        }
+    } else {
+        println!("Cámara no inicializada");
+    }
 }
 
 pub fn add_peer_interactive(peer_state: &SharedPeerState) -> Result<(), Error> {

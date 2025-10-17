@@ -1,4 +1,9 @@
-use crate::client::{peer::SharedPeerState, rtp::RtpPacket, stun::create_binding_request};
+use crate::client::{
+    camera::{self, CameraController},
+    peer::SharedPeerState,
+    rtp::RtpPacket,
+    stun::create_binding_request,
+};
 use std::{
     io::{self, Write},
     net::UdpSocket,
@@ -262,4 +267,17 @@ pub fn start_display_thread(
             }
         }
     })
+}
+
+pub fn start_camera_thread() -> Arc<CameraController> {
+    let controller = Arc::new(CameraController::new());
+    let controller_clone = controller.clone();
+
+    thread::spawn(move || {
+        if let Err(e) = camera::start_camera(controller_clone) {
+            eprintln!("[Camera Error] {}", e);
+        }
+    });
+
+    controller
 }
