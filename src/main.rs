@@ -7,14 +7,17 @@ use std::net::UdpSocket;
 use std::sync::{Arc, atomic::AtomicBool};
 use std::thread;
 
-fn main() -> eframe::Result<()> {
-    let mut conexion = Connection::new_interactive().expect("Error creando conexión");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut conexion = Connection::new_interactive().
+            map_err(|e| format!("Error creando conexión: {}", e))?;
 
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
 
-    let socket = Arc::new(UdpSocket::bind("0.0.0.0:0").expect("No se pudo bindear el socket"));
-    let local_addr = socket.local_addr().unwrap();
+    let socket = Arc::new(UdpSocket::bind("0.0.0.0:0").
+            map_err(|e| format!("No se pudo bindear el socket: {}", e))?);
+    let local_addr = socket.local_addr().
+            map_err(|e| format!("No se pudo obtener dirección local: {}", e))?;
     println!("[Main] Socket binded en {}", local_addr);
 
     conexion.sdp_local.set_candidate_port(local_addr.port());
@@ -48,5 +51,7 @@ fn main() -> eframe::Result<()> {
         "Bogosoft - Peer GUI",
         NativeOptions::default(),
         Box::new(|_cc| Ok(Box::new(app))),
-    )
+    )?;
+
+    Ok(())
 }

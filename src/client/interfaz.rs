@@ -8,7 +8,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 pub struct GuiApp {
     local_sdp: String,
-    sdp_edit: String,
+    remote_sdp: String,
     peer_state: SharedPeerState,
     camera_controller: Option<Arc<CameraController>>,
     status: String,
@@ -25,7 +25,7 @@ impl GuiApp {
         let local_sdp = sdp.to_string();
         Self {
             local_sdp: local_sdp.clone(),
-            sdp_edit: String::new(),
+            remote_sdp: String::new(),
             peer_state,
             camera_controller,
             status: "Listo".to_string(),
@@ -49,7 +49,7 @@ impl GuiApp {
         if txt.trim().is_empty() {
             return Err("Portapapeles vacío".to_string());
         }
-        self.sdp_edit = txt.clone();
+        self.remote_sdp = txt.clone();
         self.parse_and_add_sdp(&txt)
     }
 
@@ -65,7 +65,7 @@ impl GuiApp {
             let id = state
                 .add_peer(&remote_sdp)
                 .map_err(|e| format!("Add peer: {}", e))?;
-            state.mark_active(&id); // 🔹 marcar como activo
+            state.mark_active(&id);
             id
         };
 
@@ -100,7 +100,7 @@ impl eframe::App for GuiApp {
                     ui.code(&self.local_sdp);
                 });
 
-            ui.add(egui::TextEdit::multiline(&mut self.sdp_edit).desired_rows(8));
+            ui.add(egui::TextEdit::multiline(&mut self.remote_sdp).desired_rows(8));
 
             ui.horizontal(|ui| {
                 if let Some(ctrl) = &self.camera_controller {
