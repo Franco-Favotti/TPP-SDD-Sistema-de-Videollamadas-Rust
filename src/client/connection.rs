@@ -13,9 +13,9 @@ use crate::{
     client::{
         camera::CameraController,
         commands::{add_peer_interactive, handle_command},
-        peer::{SharedPeerState, create_peer_state},
+        peer::SharedPeerState,
         rtp::RtpSession,
-        sdp::{Sdp, /*sdp_parser::parse_sdp_from_path*/},
+        sdp::{Sdp /*sdp_parser::parse_sdp_from_path*/},
         threads::{
             start_camera_thread, start_cleanup_thread, start_display_thread,
             start_keepalive_thread, start_receiver_thread, start_reconnect_thread,
@@ -77,10 +77,8 @@ impl Connection {
         &self,
         socket: Arc<UdpSocket>,
         running: Arc<AtomicBool>,
+        peer_state: SharedPeerState,
     ) -> Result<(), Error> {
-        let peer_state = create_peer_state(self.sdp_local.clone());
-
-        // Threads
         let camera_controller = start_camera_thread();
         let (msg_tx, msg_rx) = mpsc::channel();
 
@@ -93,10 +91,8 @@ impl Connection {
         let cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
         let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
 
-        // Loop interactivo principal
         self.interactive_loop(socket, peer_state, running.clone(), Some(camera_controller))?;
 
-        // Cleanup
         running.store(false, Ordering::SeqCst);
         let _ = recv_handle.join();
         let _ = keepalive_handle.join();

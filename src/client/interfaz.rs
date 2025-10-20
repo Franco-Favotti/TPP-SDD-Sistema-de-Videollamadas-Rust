@@ -1,11 +1,9 @@
 use crate::client::camera::CameraController;
 use crate::client::peer::SharedPeerState;
-use crate::client::rtp::RtpSession;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
 use arboard::Clipboard;
-use eframe::{egui};
-use std::net::UdpSocket;
+use eframe::egui;
 use std::sync::{Arc, atomic::AtomicBool};
 
 pub struct GuiApp {
@@ -23,8 +21,6 @@ impl GuiApp {
         peer_state: SharedPeerState,
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
-        rtp_session: Arc<RtpSession>,
-        socket: Arc<UdpSocket>,
     ) -> Self {
         let local_sdp = sdp.to_string();
         Self {
@@ -61,7 +57,7 @@ impl GuiApp {
         let remote_sdp =
             parse_sdp_from_string(sdp_text).map_err(|e| format!("Error parseando SDP: {}", e))?;
 
-        let peer_id = {
+        {
             let mut state = self
                 .peer_state
                 .lock()
