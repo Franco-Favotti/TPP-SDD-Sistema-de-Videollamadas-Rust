@@ -1,4 +1,4 @@
-use room_rtc::client::Connection;
+use room_rtc::client::connection::Connection;
 use room_rtc::errors::Error;
 use std::env;
 
