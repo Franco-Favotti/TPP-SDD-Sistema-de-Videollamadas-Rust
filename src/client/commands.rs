@@ -1,11 +1,11 @@
 use crate::{
     client::{
-        peer::{PeerId, SharedPeerState, PeerState},
+        camera::CameraController,
+        peer::{PeerId, PeerState, SharedPeerState},
         rtp::RtpSession,
         sdp::sdp_parser::parse_sdp_from_string,
     },
     errors::Error,
-
 };
 use std::{
     io::{self, BufRead},
@@ -15,10 +15,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-fn lock_peer_state(peer_state: &SharedPeerState) -> Result<std::sync::MutexGuard<'_, PeerState>, Error> {
-    peer_state.lock().map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))
+fn lock_peer_state(
+    peer_state: &SharedPeerState,
+) -> Result<std::sync::MutexGuard<'_, PeerState>, Error> {
+    peer_state
+        .lock()
+        .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))
 }
-
 
 pub fn handle_command(
     rtp_session: Arc<RtpSession>,
@@ -63,7 +66,6 @@ pub fn handle_command(
     if let Some(message) = input.strip_prefix("/raw ") {
         let state = lock_peer_state(peer_state)?;
 
-
         let active = state.get_active_peers();
         if active.is_empty() {
             return Err(Error::ConnectionFailed("No hay peers activos".to_string()));
@@ -90,7 +92,6 @@ pub fn handle_command(
         let message = parts[1];
 
         let state = lock_peer_state(peer_state)?;
-
 
         let peer_id = PeerId(target_ufrag.to_string());
         let peer = state
@@ -162,7 +163,6 @@ pub fn handle_command(
 
     // Por defecto, broadcast con RTP
     let state = lock_peer_state(peer_state)?;
-
 
     let active = state.get_active_peers();
     if active.is_empty() {
