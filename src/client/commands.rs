@@ -1,11 +1,11 @@
 use crate::{
     client::{
-        camera::CameraController,
-        peer::{PeerId, SharedPeerState},
+        peer::{PeerId, SharedPeerState, PeerState},
         rtp::RtpSession,
         sdp::sdp_parser::parse_sdp_from_string,
     },
     errors::Error,
+
 };
 use std::{
     io::{self, BufRead},
@@ -15,6 +15,10 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+fn lock_peer_state(peer_state: &SharedPeerState) -> Result<std::sync::MutexGuard<'_, PeerState>, Error> {
+    peer_state.lock().map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))
+}
+
 
 pub fn handle_command(
     rtp_session: Arc<RtpSession>,
@@ -36,9 +40,7 @@ pub fn handle_command(
     }
 
     if input == "/list" {
-        let state = peer_state
-            .lock()
-            .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))?;
+        let state = lock_peer_state(peer_state)?;
 
         println!("\n=== Peers ===");
         if state.peers.is_empty() {
@@ -59,9 +61,8 @@ pub fn handle_command(
 
     // Comando /raw para enviar sin RTP (debugging)
     if let Some(message) = input.strip_prefix("/raw ") {
-        let state = peer_state
-            .lock()
-            .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))?;
+        let state = lock_peer_state(peer_state)?;
+
 
         let active = state.get_active_peers();
         if active.is_empty() {
@@ -88,9 +89,8 @@ pub fn handle_command(
         let target_ufrag = parts[0];
         let message = parts[1];
 
-        let state = peer_state
-            .lock()
-            .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))?;
+        let state = lock_peer_state(peer_state)?;
+
 
         let peer_id = PeerId(target_ufrag.to_string());
         let peer = state
@@ -128,9 +128,7 @@ pub fn handle_command(
 
     // Comando /broadcast
     if let Some(message) = input.strip_prefix("/broadcast ") {
-        let state = peer_state
-            .lock()
-            .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))?;
+        let state = lock_peer_state(peer_state)?;
 
         let active = state.get_active_peers();
         if active.is_empty() {
@@ -163,9 +161,8 @@ pub fn handle_command(
     }
 
     // Por defecto, broadcast con RTP
-    let state = peer_state
-        .lock()
-        .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))?;
+    let state = lock_peer_state(peer_state)?;
+
 
     let active = state.get_active_peers();
     if active.is_empty() {
@@ -241,9 +238,8 @@ pub fn add_peer_interactive(peer_state: &SharedPeerState) -> Result<(), Error> {
     );
 
     {
-        let mut state = peer_state
-            .lock()
-            .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))?;
+        let mut state = lock_peer_state(peer_state)?;
+
         state.add_peer(&remote_sdp)?;
     }
 
