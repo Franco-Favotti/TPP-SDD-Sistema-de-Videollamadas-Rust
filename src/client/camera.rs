@@ -1,8 +1,9 @@
 use minifb::{Window, WindowOptions};
 use nokhwa::utils::{
-    ApiBackend, CameraFormat, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
+    ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
 };
 use nokhwa::{Camera, query};
+use std::error::Error;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -51,75 +52,140 @@ impl Default for CameraController {
     }
 }
 
-/// Inicia la cámara y muestra la ventana.
-/// Si "running" es "false", muestra un frame negro.
-pub fn start_camera(controller: Arc<CameraController>) -> Result<(), Box<dyn std::error::Error>> {
-    let resolution = Resolution::new(640, 480);
-    let camera_format = CameraFormat::new(resolution, FrameFormat::MJPEG, 30);
-    let requested = RequestedFormat::new::<nokhwa::pixel_format::RgbFormat>(
-        RequestedFormatType::Closest(camera_format),
-    );
+/// Intenta abrir la cámara con varios formatos y retorna la cámara abierta
+fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
+    let formatos = [FrameFormat::MJPEG, FrameFormat::YUYV];
 
-    // Buscar automáticamente la primera cámara disponible
-    let cameras = query(ApiBackend::Video4Linux)?;
-    if cameras.is_empty() {
-        return Err("No se detectaron cámaras disponibles".into());
-    }
+    for fmt in formatos.iter() {
+        let camera_format = CameraFormat::new(resolution, *fmt, 30);
+        let requested = RequestedFormat::new::<nokhwa::pixel_format::RgbFormat>(
+            RequestedFormatType::Closest(camera_format),
+        );
 
-    let mut cam = None;
-    for info in cameras.into_iter() {
-        let index = info.index();
-        println!("Intentando abrir cámara con índice {:?}", index);
-        match Camera::new(index.clone(), requested) {
-            Ok(mut c) => {
-                if c.open_stream().is_ok() {
-                    println!("Cámara abierta con índice {:?}", index);
-                    cam = Some(c);
-                    break;
-                } else {
-                    println!("Cámara {:?} ocupada, intentando siguiente...", index);
+        match Camera::new(index.clone(), requested.clone()) {
+            Ok(mut cam) => match cam.open_stream() {
+                Ok(_) => {
+                    println!("[OK] Cámara {:?} abierta con formato {:?}", index, fmt);
+                    return Some(cam);
                 }
-            }
-            Err(_) => {
-                println!("Error intentando abrir cámara con índice {:?}", index);
-                continue;
+                Err(e) => {
+                    eprintln!(
+                        "[WARN] No se pudo abrir el stream {:?} con formato {:?}: {:?}",
+                        index, fmt, e
+                    );
+                }
+            },
+            Err(e) => {
+                eprintln!(
+                    "[WARN] No se pudo crear la cámara {:?} con formato {:?}: {:?}",
+                    index, fmt, e
+                );
             }
         }
     }
 
-    // Crear Ventana
+    // Fallback a cualquier formato
+    match Camera::new(
+        index.clone(),
+        RequestedFormat::new::<nokhwa::pixel_format::RgbFormat>(RequestedFormatType::None),
+    ) {
+        Ok(mut cam) => match cam.open_stream() {
+            Ok(_) => {
+                println!("[OK] Cámara {:?} abierta con formato fallback", index);
+                Some(cam)
+            }
+            Err(e) => {
+                eprintln!("[ERROR] No se pudo abrir cámara {:?} en fallback: {:?}", index, e);
+                None
+            }
+        },
+        Err(e) => {
+            eprintln!("[ERROR] No se pudo crear cámara {:?} en fallback: {:?}", index, e);
+            None
+        }
+    }
+}
+
+pub fn start_camera(controller: Arc<CameraController>) -> Result<(), Box<dyn Error>> {
+    let resolution = Resolution::new(640, 480);
+
+    // Listar cámaras físicas
+    let cameras = match query(ApiBackend::Video4Linux) {
+        Ok(cam_list) => cam_list
+            .into_iter()
+            .filter(|info| match info.index() {
+                CameraIndex::Index(0) => true, // si quieres usar la cámara 0
+                _ => false, // ignorar otras cámaras
+            })
+            .collect::<Vec<_>>(),
+        Err(e) => {
+            eprintln!("[ERROR] No se pudieron listar cámaras: {:?}", e);
+            return Err(Box::new(e));
+        }
+    };
+
+    if cameras.is_empty() {
+        return Err("No se detectaron cámaras físicas disponibles".into());
+    }
+
+    let mut cam_ref: Option<Camera> = None;
+
+    // Intentar abrir la primera cámara disponible
+    for info in cameras.into_iter() {
+        let index = info.index();
+        println!("Intentando abrir cámara con índice {:?}", index);
+
+        if let Some(cam) = try_camera(index.clone(), resolution) {
+            cam_ref = Some(cam);
+            break;
+        }
+    }
+
+    if cam_ref.is_none() {
+        return Err("[Camera Error] No se pudo abrir ninguna cámara".into());
+    }
+
+    // Crear ventana
     let mut window = Window::new(
-        "Bogosoft - Cámara ( '/cam off' para apagar, '/cam on' para encender)",
+        "Bogosoft - Cámara",
         resolution.width() as usize,
         resolution.height() as usize,
         WindowOptions::default(),
     )?;
+
     window.limit_update_rate(Some(Duration::from_millis(33)));
 
     while window.is_open() {
         if !controller.is_running() {
-            // Mostrar pantalla negra cuando está apagada
             let black_frame = vec![0u32; (resolution.width() * resolution.height()) as usize];
-            window.update_with_buffer(
+            if let Err(e) = window.update_with_buffer(
                 &black_frame,
                 resolution.width() as usize,
                 resolution.height() as usize,
-            )?;
+            ) {
+                eprintln!("[ERROR] Error mostrando frame negro: {:?}", e);
+            }
             continue;
         }
 
-        // Mostrar imagen real
-        let cam_ref = match cam.as_mut() {
-            Some(c) => c,
-            None => {
-                eprintln!("No hay cámara disponible, terminando captura.");
-                return Ok(());
+        let cam_ref = cam_ref.as_mut().unwrap();
+
+        let frame = match cam_ref.frame() {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("[ERROR] Error capturando frame: {:?}", e);
+                continue;
             }
         };
 
-        let frame = cam_ref.frame()?;
+        let decoded = match frame.decode_image::<nokhwa::pixel_format::RgbFormat>() {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("[ERROR] Error decodificando frame: {:?}", e);
+                continue;
+            }
+        };
 
-        let decoded = frame.decode_image::<nokhwa::pixel_format::RgbFormat>()?;
         let buffer: Vec<u32> = decoded
             .chunks(3)
             .map(|rgb| {
@@ -130,11 +196,13 @@ pub fn start_camera(controller: Arc<CameraController>) -> Result<(), Box<dyn std
             })
             .collect();
 
-        window.update_with_buffer(
+        if let Err(e) = window.update_with_buffer(
             &buffer,
             resolution.width() as usize,
             resolution.height() as usize,
-        )?;
+        ) {
+            eprintln!("[ERROR] Error actualizando ventana: {:?}", e);
+        }
     }
 
     Ok(())

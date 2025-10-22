@@ -8,6 +8,8 @@ use std::{
     },
     //time::Duration,
 };
+use local_ip_address::local_ip;
+use std::net::SocketAddr;
 
 use crate::{
     client::{
@@ -28,50 +30,71 @@ use crate::{
 pub struct Connection {
     pub sdp_local: Sdp,
     pub rtp_session: Arc<RtpSession>,
+    pub socket: Arc<UdpSocket>,
 }
 
 impl Connection {
     pub fn new_interactive() -> Result<Self, Error> {
-        println!("Bienvenido al cliente P2P con señalización manual\n");
-
-        print!("Ingresa el puerto local (ej: 5000): ");
-        io::stdout()
-            .flush()
-            .map_err(|e| Error::CriticalIO(format!("Error flushing: {}", e)))?;
-        let mut port_input = String::new();
-        io::stdin()
-            .read_line(&mut port_input)
-            .map_err(|e| Error::CriticalIO(format!("Error leyendo puerto: {}", e)))?;
-        let port: u16 = port_input
-            .trim()
-            .parse()
-            .map_err(|_| Error::InvalidMode("Puerto inválido".to_string()))?;
-
         print!("Ingresa tu nombre de usuario: ");
         io::stdout()
             .flush()
             .map_err(|e| Error::CriticalIO(format!("Error flushing: {}", e)))?;
+
         let mut username = String::new();
         io::stdin()
             .read_line(&mut username)
             .map_err(|e| Error::CriticalIO(format!("Error leyendo username: {}", e)))?;
         let username = username.trim();
 
-        let sdp_local = Sdp::generate(port, username);
+        let local_ip = match local_ip() {
+            Ok(ip) => ip,
+            Err(_) => match "127.0.0.1".parse() {
+                Ok(fallback_ip) => fallback_ip,
+                Err(_) => {
+                    eprintln!("[SDP] Advertencia: no se pudo obtener IP local. Usando 0.0.0.0");
+                    "0.0.0.0".parse().expect("0.0.0.0 siempre válida")
+                }
+            },
+        };
+
+        let socket_addr = SocketAddr::new(local_ip, 0);
+        let socket = match UdpSocket::bind(socket_addr) {
+            Ok(s) => s,
+            Err(e) => return Err(Error::BindFailed(format!("No se pudo bindear el socket: {}", e))),
+        };
+
+        let local_addr = match socket.local_addr() {
+            Ok(a) => a,
+            Err(e) => return Err(Error::BindFailed(format!("No se pudo obtener dirección local: {}", e))),
+        };
+
+        let local_port = local_addr.port();
+        println!(
+            "[SDP] Socket binded en {}:{}",
+            local_addr.ip(),
+            local_port
+        );
+
+        let socket = Arc::new(socket);
+
+        let sdp_local = Sdp::generate(local_ip, local_port, username);
         let ssrc = RtpSession::generate_ssrc();
 
         let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
+
         println!("\n╔═══════════════════════════════════════════════════════════╗");
         println!("║          TU SDP LOCAL (Copia esto y envíalo)             ║");
-        println!("╚═══════════════════════════════════════════════════════════\n");
+        println!("╚═══════════════════════════════════════════════════════════╝\n");
         println!("\nSDP local generado:\n{}", sdp_local);
         println!("[RTP] SSRC generado: {}\n", ssrc);
 
         Ok(Connection {
             sdp_local,
             rtp_session,
+            socket
         })
     }
+
 
     pub fn start_interactive_with_socket(
         &self,

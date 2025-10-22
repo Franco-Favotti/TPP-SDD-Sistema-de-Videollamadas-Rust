@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, SocketAddr}
 };
 
 #[derive(Debug, Clone)]
@@ -36,7 +36,7 @@ pub struct Sdp {
 }
 
 impl Sdp {
-    pub fn generate(port: u16, username: &str) -> Self {
+    pub fn generate(local_ip: IpAddr, port: u16, username: &str) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let session_id = SystemTime::now()
@@ -52,7 +52,7 @@ impl Sdp {
             origin_username: username.to_string(),
             session_id: session_id.clone(),
             session_version: "1".to_string(),
-            origin_ip: "127.0.0.1".to_string(),
+            origin_ip: local_ip.to_string(),
             session_name: format!("Peer {}", username),
             start_time: "0".to_string(),
             stop_time: "0".to_string(),
@@ -60,7 +60,7 @@ impl Sdp {
             media_port: port,
             media_proto: "UDP".to_string(),
             media_fmt: "0".to_string(),
-            connection_address: "127.0.0.1".to_string(),
+            connection_address: local_ip.to_string(),
             ice_ufrag,
             ice_pwd,
             ice_options: vec!["trickle".to_string()],
@@ -69,7 +69,7 @@ impl Sdp {
                 component_id: 1,
                 transport: "UDP".to_string(),
                 priority: 2130706431,
-                address: "127.0.0.1".parse().unwrap(),
+                address: local_ip,
                 port,
                 typ: "host".to_string(),
             }],
