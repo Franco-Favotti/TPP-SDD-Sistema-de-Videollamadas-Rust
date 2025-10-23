@@ -1,11 +1,13 @@
 use image::{ImageBuffer, Rgb};
 use nokhwa::utils::{
-    ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
+    ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
+    Resolution,
 };
+use vpx_rs::{Encoder, EncoderFrameFlags, EncodingDeadline, ImageFormat, Packet, YUVImageData};
+
 use nokhwa::{Camera, query};
 use std::error::Error;
-use std::sync::{Arc, Mutex};
-
+use std::sync::{Arc, Condvar, Mutex};
 
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 480;
@@ -98,18 +100,67 @@ fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
                 Some(cam)
             }
             Err(e) => {
-                eprintln!("[ERROR] No se pudo abrir cámara {:?} en fallback: {:?}", index, e);
+                eprintln!(
+                    "[ERROR] No se pudo abrir cámara {:?} en fallback: {:?}",
+                    index, e
+                );
                 None
             }
         },
         Err(e) => {
-            eprintln!("[ERROR] No se pudo crear cámara {:?} en fallback: {:?}", index, e);
+            eprintln!(
+                "[ERROR] No se pudo crear cámara {:?} en fallback: {:?}",
+                index, e
+            );
             None
         }
     }
 }
 
-pub fn start_camera(controller: Arc<CameraController>, shared_frame: SharedFrame) -> Result<(), Box<dyn Error>> {
+pub fn encode_frame(
+    encoder: &mut Encoder<u8>,
+    frame: &ImageBuffer<Rgb<u8>, Vec<u8>>,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let width = frame.width();
+    let height = frame.height();
+
+    // Paso 1: convertir RGB → YUV420p (planar)
+    let yuv_bytes = rgb2yuv420::convert_rgb_to_yuv420p(frame.as_raw(), width, height, 3);
+
+    // Paso 3: preparar el frame
+    let image = YUVImageData::<u8>::from_raw_data(
+        ImageFormat::I420,
+        width as usize,
+        height as usize,
+        &yuv_bytes,
+    )?;
+
+    // Paso 4: codificar
+    let packets = encoder.encode(
+        0, // frame_counter
+        1, // duration
+        image,
+        EncodingDeadline::GoodQuality, // balance entre latencia y calidad
+        EncoderFrameFlags::empty(),
+    )?;
+
+    // Paso 5: juntar todos los bytes de salida
+    let mut encoded = Vec::new();
+    for packet in packets {
+        if let Packet::CompressedFrame(f) = packet {
+            encoded.extend_from_slice(&f.data);
+        }
+    }
+
+    Ok(encoded)
+}
+
+pub fn decoded_vp8() {}
+
+pub fn start_camera(
+    controller: Arc<CameraController>,
+    shared_frame: SharedFrame,
+) -> Result<(), Box<dyn Error>> {
     let resolution = Resolution::new(WIDTH, HEIGHT);
 
     // Listar cámaras físicas
@@ -118,7 +169,7 @@ pub fn start_camera(controller: Arc<CameraController>, shared_frame: SharedFrame
             .into_iter()
             .filter(|info| match info.index() {
                 CameraIndex::Index(0) => true, // si quieres usar la cámara 0
-                _ => false, // ignorar otras cámaras
+                _ => false,                    // ignorar otras cámaras
             })
             .collect::<Vec<_>>(),
         Err(e) => {
@@ -148,40 +199,26 @@ pub fn start_camera(controller: Arc<CameraController>, shared_frame: SharedFrame
         return Err("[Camera Error] No se pudo abrir ninguna cámara".into());
     }
 
-    // Acá lo que deberiamos hacer es modificar el valor del frame para que esa modifiacion se vea en la 
-    // EGui
-    // Y el thread que mande los mensajes a los demas peers.
-
-    // Por ahora siempre esta funcionando, habria que tener un booleano para poder cerrar este thread...
+    let (lock, condvar) = &*shared_frame;
     loop {
         let cam_ref = cam_ref.as_mut().unwrap();
-        
-        // Mandar frames negros, en caso de que este apagada
-        if !controller.is_running() {
-            let black = ImageBuffer::from_fn(640, 480, |_x, _y| Rgb([0, 0, 0]));
-            let mut frame_lock = shared_frame.lock().unwrap();
-            *frame_lock = Some(black);
-            continue;
+
+        let frame = if controller.is_running() {
+            match cam_ref.frame() {
+                Ok(f) => f.decode_image::<nokhwa::pixel_format::RgbFormat>().unwrap(),
+                Err(_) => continue,
+            }
+        } else {
+            ImageBuffer::from_fn(640, 480, |_x, _y| Rgb([0, 0, 0]))
+        };
+
+        {
+            let mut frame_lock = lock.lock().unwrap();
+            *frame_lock = Some(frame);
         }
 
-        let frame = match cam_ref.frame() { 
-            Ok(f) => f,
-            Err(e) => {
-                eprintln!("[ERROR] Error capturando frame: {:?}", e);
-                continue;
-            }
-        };
-        let decoded = match frame.decode_image::<nokhwa::pixel_format::RgbFormat>() {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("[ERROR] Error decodificando frame: {:?}", e);
-                continue;
-            }
-        };
-
-        let mut frame_lock = shared_frame.lock().unwrap(); 
-        *frame_lock = Some(decoded);
-
+        // Notifica a los threads que se envio un frame
+        condvar.notify_all();
     }
 
     // Crear ventana
@@ -243,7 +280,6 @@ pub fn start_camera(controller: Arc<CameraController>, shared_frame: SharedFrame
     //         eprintln!("[ERROR] Error actualizando ventana: {:?}", e);
     //     }
     // }
-
 }
 
-pub type SharedFrame =  Arc<Mutex<Option<ImageBuffer<Rgb<u8>, Vec<u8>>>>>;
+pub type SharedFrame = Arc<(Mutex<Option<ImageBuffer<Rgb<u8>, Vec<u8>>>>, Condvar)>;

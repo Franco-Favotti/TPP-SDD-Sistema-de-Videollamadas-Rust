@@ -1,12 +1,16 @@
+use vpx_rs::{Encoder, EncoderConfig, RateControl, Timebase};
+
 use crate::client::{
-    camera::{self, CameraController, SharedFrame},
+    camera::{self, CameraController, HEIGHT, SharedFrame, WIDTH, encode_frame},
+    commands::broadcast_frame,
     peer::{PeerState, SharedPeerState},
-    rtp::RtpPacket,
+    rtp::{RtpPacket, RtpSession},
     stun::create_binding_request,
 };
 use std::{
     io::{self, Write},
     net::UdpSocket,
+    num::NonZero,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -271,4 +275,41 @@ pub fn start_camera_thread(shared_frame: SharedFrame) -> Arc<CameraController> {
     });
 
     controller
+}
+pub fn start_sender_packets_thread(
+    frame: SharedFrame,
+    socket: Arc<UdpSocket>,
+    rtp_session: Arc<RtpSession>,
+    peer_state: SharedPeerState,
+    running: Arc<AtomicBool>,
+) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let config = EncoderConfig::<u8>::new(
+            vpx_rs::enc::CodecId::VP8,
+            WIDTH,
+            HEIGHT,
+            Timebase {
+                num: NonZero::new(1).unwrap(),
+                den: NonZero::new(30).unwrap(),
+            },
+            RateControl::ConstantBitRate(8000),
+        )
+        .unwrap();
+
+        let mut encoder = Encoder::new(config).unwrap();
+
+        let (lock, condvar) = &*frame;
+
+        while running.load(Ordering::SeqCst) {
+            let mut frame_lock = lock.lock().unwrap();
+            frame_lock = condvar.wait(frame_lock).unwrap();
+            if let Some(frame) = frame_lock.as_ref()
+                && let Ok(encoded) = encode_frame(&mut encoder, frame)
+            {
+                let _ = broadcast_frame(encoded, &rtp_session, &socket, &peer_state);
+            }
+
+            std::thread::sleep(Duration::from_millis(33));
+        }
+    })
 }

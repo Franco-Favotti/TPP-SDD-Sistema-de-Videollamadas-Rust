@@ -1,6 +1,6 @@
 use std::{
     fmt,
-    net::{IpAddr, SocketAddr}
+    net::{IpAddr, SocketAddr},
 };
 
 #[derive(Debug, Clone)]

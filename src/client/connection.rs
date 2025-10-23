@@ -1,3 +1,5 @@
+use local_ip_address::local_ip;
+use std::net::SocketAddr;
 use std::{
     io::{self, Write},
     net::UdpSocket,
@@ -8,9 +10,8 @@ use std::{
     },
     //time::Duration,
 };
-use local_ip_address::local_ip;
-use std::net::SocketAddr;
 
+use crate::client::threads::start_sender_packets_thread;
 use crate::{
     client::{
         camera::{CameraController, SharedFrame},
@@ -60,20 +61,26 @@ impl Connection {
         let socket_addr = SocketAddr::new(local_ip, 0);
         let socket = match UdpSocket::bind(socket_addr) {
             Ok(s) => s,
-            Err(e) => return Err(Error::BindFailed(format!("No se pudo bindear el socket: {}", e))),
+            Err(e) => {
+                return Err(Error::BindFailed(format!(
+                    "No se pudo bindear el socket: {}",
+                    e
+                )));
+            }
         };
 
         let local_addr = match socket.local_addr() {
             Ok(a) => a,
-            Err(e) => return Err(Error::BindFailed(format!("No se pudo obtener dirección local: {}", e))),
+            Err(e) => {
+                return Err(Error::BindFailed(format!(
+                    "No se pudo obtener dirección local: {}",
+                    e
+                )));
+            }
         };
 
         let local_port = local_addr.port();
-        println!(
-            "[SDP] Socket binded en {}:{}",
-            local_addr.ip(),
-            local_port
-        );
+        println!("[SDP] Socket binded en {}:{}", local_addr.ip(), local_port);
 
         let socket = Arc::new(socket);
 
@@ -91,10 +98,9 @@ impl Connection {
         Ok(Connection {
             sdp_local,
             rtp_session,
-            socket
+            socket,
         })
     }
-
 
     pub fn start_interactive_with_socket(
         &self,
@@ -104,16 +110,23 @@ impl Connection {
         shared_frame: SharedFrame,
     ) -> Result<(), Error> {
         let (msg_tx, msg_rx) = mpsc::channel();
-        
+
         let recv_handle =
-        start_receiver_thread(socket.clone(), peer_state.clone(), running.clone(), msg_tx);
+            start_receiver_thread(socket.clone(), peer_state.clone(), running.clone(), msg_tx);
         let keepalive_handle =
-        start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
+            start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
         let reconnect_handle =
-        start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
+            start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
         let cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
         let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
-        let camera_controller = start_camera_thread(shared_frame);
+        let camera_controller = start_camera_thread(shared_frame.clone());
+        let sender_packets = start_sender_packets_thread(
+            shared_frame.clone(),
+            socket.clone(),
+            Arc::clone(&self.rtp_session),
+            peer_state.clone(),
+            running.clone(),
+        );
 
         self.interactive_loop(socket, peer_state, running.clone(), Some(camera_controller))?;
 
@@ -123,6 +136,7 @@ impl Connection {
         let _ = reconnect_handle.join();
         let _ = cleanup_handle.join();
         let _ = display_handle.join();
+        let _ = sender_packets.join();
 
         Ok(())
     }

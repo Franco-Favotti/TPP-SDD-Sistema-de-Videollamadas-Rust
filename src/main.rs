@@ -3,13 +3,17 @@ use room_rtc::client::camera::{CameraController, SharedFrame};
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
-use std::sync::{Arc, atomic::AtomicBool, Mutex};
+use std::sync::Condvar;
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 use std::thread;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let conexion = Connection::new_interactive().
-            map_err(|e| format!("Error creando conexión: {}", e))?;
-    let shared_frame: SharedFrame = Arc::new(Mutex::new(None));
+    let conexion =
+        Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?;
+    let shared_frame: SharedFrame = Arc::new((
+        Mutex::new(None), // el frame inicial (None)
+        Condvar::new(),   // la condición (inicia "falsa", sin señal)
+    ));
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
 

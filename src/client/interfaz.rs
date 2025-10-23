@@ -127,15 +127,12 @@ impl eframe::App for GuiApp {
                     self.status = "Cerrando...".to_string();
                 }
             });
-            
-            if let Ok(frame_lock) = self.local_frame_camera.lock() {
+            let (frame_lock, _) = &*self.local_frame_camera;
+            if let Ok(frame_lock) = frame_lock.lock() {
                 if let Some(frame) = &*frame_lock {
                     let (w, h) = frame.dimensions();
-                    let color_image = egui::ColorImage::from_rgb(
-                        [w as usize, h as usize],
-                        frame.as_raw(),
-                    );
-
+                    let color_image =
+                        egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
                     // Creamos o actualizamos la textura
                     if self.texture_handle.is_none() {
                         self.texture_handle = Some(ctx.load_texture(
@@ -143,15 +140,12 @@ impl eframe::App for GuiApp {
                             color_image.clone(),
                             egui::TextureOptions::LINEAR,
                         ));
-                    } else if let Some(tex) = self.texture_handle.as_mut(){ 
-                        tex.set(color_image,egui::TextureOptions::LINEAR);
+                    } else if let Some(tex) = self.texture_handle.as_mut() {
+                        tex.set(color_image, egui::TextureOptions::LINEAR);
                     }
 
                     if let Some(tex) = &self.texture_handle {
-                        ui.add(
-                            egui::Image::new(tex)
-                                .fit_to_exact_size(egui::vec2(320.0, 240.0))
-                        );
+                        ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
                     }
                 } else {
                     ui.label("Esperando frame...");
@@ -160,8 +154,6 @@ impl eframe::App for GuiApp {
 
             ui.separator();
             ui.label(format!("Estado: {}", self.status));
-
-
         });
 
         ctx.request_repaint_after(std::time::Duration::from_millis(100));

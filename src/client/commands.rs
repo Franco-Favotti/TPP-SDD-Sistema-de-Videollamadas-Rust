@@ -261,3 +261,33 @@ pub fn read_multiline_input_blocking() -> Result<String, io::Error> {
     }
     Ok(lines.join("\n"))
 }
+
+pub fn broadcast_frame(
+    frame: Vec<u8>,
+    rtp_session: &Arc<RtpSession>,
+    socket: &Arc<UdpSocket>,
+    peer_state: &SharedPeerState,
+) -> Result<(), Error> {
+    let state = lock_peer_state(peer_state)?;
+    let active = state.get_active_peers();
+    let rtp_packet = rtp_session.create_packet(frame);
+    let rtp_bytes = rtp_packet.to_bytes();
+    let mut sent_count = 0;
+
+    for peer in active {
+        if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
+            sent_count += 1;
+        } else {
+            eprintln!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag);
+        }
+    }
+
+    println!(
+        "[RTP broadcast a {} peers] seq={}, ts={}",
+        sent_count, rtp_packet.header.sequence_number, rtp_packet.header.timestamp
+    );
+
+    rtp_session.advance_timestamp(20);
+
+    Ok(())
+}
