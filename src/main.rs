@@ -1,24 +1,50 @@
+use eframe::NativeOptions;
+use room_rtc::client::camera::CameraController;
 use room_rtc::client::connection::Connection;
-use room_rtc::errors::Error;
-use std::env;
+use room_rtc::client::interfaz::GuiApp;
+use room_rtc::client::peer::create_peer_state;
+use std::sync::{Arc, atomic::AtomicBool};
+use std::thread;
 
-fn main() {
-    if let Err(e) = run() {
-        eprintln!("Error: {}", e);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let conexion = Connection::new_interactive().
+            map_err(|e| format!("Error creando conexión: {}", e))?;
+
+    let running = Arc::new(AtomicBool::new(true));
+    let camera_controller = Arc::new(CameraController::new());
+
+    //conexion.sdp_local.set_candidate_port(local_addr.port());
+
+    let peer_state = create_peer_state(conexion.sdp_local.clone());
+
+    {
+        let conexion_clone = conexion.clone();
+        let socket_clone = conexion.socket.clone();
+        let running_clone = running.clone();
+        let peer_state_clone = peer_state.clone();
+        thread::spawn(move || {
+            if let Err(e) = conexion_clone.start_interactive_with_socket(
+                socket_clone,
+                running_clone,
+                peer_state_clone,
+            ) {
+                eprintln!("[Error interactivo] {}", e);
+            }
+        });
     }
-}
 
-fn run() -> Result<(), Error> {
-    let args: Vec<String> = env::args().collect();
+    let app = GuiApp::new(
+        conexion.sdp_local.clone(),
+        peer_state.clone(),
+        Some(camera_controller.clone()),
+        running.clone(),
+    );
 
-    if args.len() != 1 {
-        return Err(Error::InvalidMode(
-            "Ingresa sin enviar parametros.".to_string(),
-        ));
-    }
+    eframe::run_native(
+        "Bogosoft - Peer GUI",
+        NativeOptions::default(),
+        Box::new(|_cc| Ok(Box::new(app))),
+    )?;
 
-    println!("=== WebRTC - Bogosoft ===\n");
-    let conexion = Connection::new_interactive()?;
-    conexion.start_interactive()?;
     Ok(())
 }
