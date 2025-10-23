@@ -7,7 +7,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 use std::thread;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut conexion = Connection::new_interactive().
+    let conexion = Connection::new_interactive().
             map_err(|e| format!("Error creando conexión: {}", e))?;
 
     let running = Arc::new(AtomicBool::new(true));

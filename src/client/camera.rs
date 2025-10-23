@@ -62,7 +62,7 @@ fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
             RequestedFormatType::Closest(camera_format),
         );
 
-        match Camera::new(index.clone(), requested.clone()) {
+        match Camera::new(index.clone(), requested) {
             Ok(mut cam) => match cam.open_stream() {
                 Ok(_) => {
                     println!("[OK] Cámara {:?} abierta con formato {:?}", index, fmt);
