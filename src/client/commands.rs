@@ -274,6 +274,13 @@ pub fn broadcast_frame(
     let rtp_bytes = rtp_packet.to_bytes();
     let mut sent_count = 0;
 
+    if active.is_empty() {
+        return Err(Error::ConnectionFailed(
+            "No hay peers activos. Usa /add para agregar peers o espera a que se conecten"
+                .to_string(),
+        ));
+    }
+
     for peer in active {
         if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
             sent_count += 1;
