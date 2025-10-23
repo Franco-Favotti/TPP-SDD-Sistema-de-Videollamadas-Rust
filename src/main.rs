@@ -27,12 +27,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let running_clone = running.clone();
         let peer_state_clone = peer_state.clone();
         let sharde_frame_clone = shared_frame.clone();
+        let camera_controller_clone = camera_controller.clone();
         thread::spawn(move || {
             if let Err(e) = conexion_clone.start_interactive_with_socket(
                 socket_clone,
                 running_clone,
                 peer_state_clone,
                 sharde_frame_clone,
+                camera_controller_clone,
             ) {
                 eprintln!("[Error interactivo] {}", e);
             }
@@ -42,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = GuiApp::new(
         conexion.sdp_local.clone(),
         peer_state.clone(),
-        Some(camera_controller.clone()),
+        Some(camera_controller),
         shared_frame.clone(),
         running.clone(),
     );

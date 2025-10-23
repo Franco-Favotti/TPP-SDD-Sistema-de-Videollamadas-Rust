@@ -108,6 +108,7 @@ impl Connection {
         running: Arc<AtomicBool>,
         peer_state: SharedPeerState,
         shared_frame: SharedFrame,
+        camera_controller: Arc<CameraController>
     ) -> Result<(), Error> {
         let (msg_tx, msg_rx) = mpsc::channel();
 
@@ -119,7 +120,7 @@ impl Connection {
             start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
         let cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
         let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
-        let camera_controller = start_camera_thread(shared_frame.clone());
+        start_camera_thread(shared_frame.clone(), camera_controller.clone());
         let sender_packets = start_sender_packets_thread(
             shared_frame.clone(),
             socket.clone(),

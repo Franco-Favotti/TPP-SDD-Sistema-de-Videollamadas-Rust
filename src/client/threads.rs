@@ -264,17 +264,14 @@ pub fn start_display_thread(
     })
 }
 
-pub fn start_camera_thread(shared_frame: SharedFrame) -> Arc<CameraController> {
-    let controller = Arc::new(CameraController::new());
-    let controller_clone = controller.clone();
+pub fn start_camera_thread(shared_frame: SharedFrame, camera_controller: Arc<CameraController>){
 
     thread::spawn(move || {
-        if let Err(e) = camera::start_camera(controller_clone, shared_frame) {
+        if let Err(e) = camera::start_camera(camera_controller, shared_frame) {
             eprintln!("[Camera Error] {}", e);
         }
     });
 
-    controller
 }
 pub fn start_sender_packets_thread(
     frame: SharedFrame,
