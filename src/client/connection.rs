@@ -13,11 +13,11 @@ use std::net::SocketAddr;
 
 use crate::{
     client::{
-        camera::CameraController,
+        camera::{CameraController, SharedFrame},
         commands::{add_peer_interactive, handle_command},
         peer::SharedPeerState,
         rtp::RtpSession,
-        sdp::{Sdp /*sdp_parser::parse_sdp_from_path*/},
+        sdp::Sdp,
         threads::{
             start_camera_thread, start_cleanup_thread, start_display_thread,
             start_keepalive_thread, start_receiver_thread, start_reconnect_thread,
@@ -101,18 +101,19 @@ impl Connection {
         socket: Arc<UdpSocket>,
         running: Arc<AtomicBool>,
         peer_state: SharedPeerState,
+        shared_frame: SharedFrame,
     ) -> Result<(), Error> {
-        let camera_controller = start_camera_thread();
         let (msg_tx, msg_rx) = mpsc::channel();
-
+        
         let recv_handle =
-            start_receiver_thread(socket.clone(), peer_state.clone(), running.clone(), msg_tx);
+        start_receiver_thread(socket.clone(), peer_state.clone(), running.clone(), msg_tx);
         let keepalive_handle =
-            start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
+        start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
         let reconnect_handle =
-            start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
+        start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
         let cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
         let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
+        let camera_controller = start_camera_thread(shared_frame);
 
         self.interactive_loop(socket, peer_state, running.clone(), Some(camera_controller))?;
 

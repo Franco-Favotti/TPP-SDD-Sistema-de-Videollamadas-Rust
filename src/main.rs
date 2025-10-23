@@ -1,15 +1,15 @@
 use eframe::NativeOptions;
-use room_rtc::client::camera::CameraController;
+use room_rtc::client::camera::{CameraController, SharedFrame};
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, atomic::AtomicBool, Mutex};
 use std::thread;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conexion = Connection::new_interactive().
             map_err(|e| format!("Error creando conexión: {}", e))?;
-
+    let shared_frame: SharedFrame = Arc::new(Mutex::new(None));
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
 
@@ -22,11 +22,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let socket_clone = conexion.socket.clone();
         let running_clone = running.clone();
         let peer_state_clone = peer_state.clone();
+        let sharde_frame_clone = shared_frame.clone();
         thread::spawn(move || {
             if let Err(e) = conexion_clone.start_interactive_with_socket(
                 socket_clone,
                 running_clone,
                 peer_state_clone,
+                sharde_frame_clone,
             ) {
                 eprintln!("[Error interactivo] {}", e);
             }
@@ -37,6 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         conexion.sdp_local.clone(),
         peer_state.clone(),
         Some(camera_controller.clone()),
+        shared_frame.clone(),
         running.clone(),
     );
 

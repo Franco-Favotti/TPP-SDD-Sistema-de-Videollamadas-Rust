@@ -1,11 +1,14 @@
-use minifb::{Window, WindowOptions};
+use image::{ImageBuffer, Rgb};
 use nokhwa::utils::{
     ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
 };
 use nokhwa::{Camera, query};
 use std::error::Error;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+
+
+pub const WIDTH: u32 = 640;
+pub const HEIGHT: u32 = 480;
 
 /// Estructura compartida para el control del estado de la cámara.
 pub struct CameraController {
@@ -106,8 +109,8 @@ fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
     }
 }
 
-pub fn start_camera(controller: Arc<CameraController>) -> Result<(), Box<dyn Error>> {
-    let resolution = Resolution::new(640, 480);
+pub fn start_camera(controller: Arc<CameraController>, shared_frame: SharedFrame) -> Result<(), Box<dyn Error>> {
+    let resolution = Resolution::new(WIDTH, HEIGHT);
 
     // Listar cámaras físicas
     let cameras = match query(ApiBackend::Video4Linux) {
@@ -145,39 +148,29 @@ pub fn start_camera(controller: Arc<CameraController>) -> Result<(), Box<dyn Err
         return Err("[Camera Error] No se pudo abrir ninguna cámara".into());
     }
 
-    // Crear ventana
-    let mut window = Window::new(
-        "Bogosoft - Cámara",
-        resolution.width() as usize,
-        resolution.height() as usize,
-        WindowOptions::default(),
-    )?;
+    // Acá lo que deberiamos hacer es modificar el valor del frame para que esa modifiacion se vea en la 
+    // EGui
+    // Y el thread que mande los mensajes a los demas peers.
 
-    window.limit_update_rate(Some(Duration::from_millis(33)));
-
-    while window.is_open() {
+    // Por ahora siempre esta funcionando, habria que tener un booleano para poder cerrar este thread...
+    loop {
+        let cam_ref = cam_ref.as_mut().unwrap();
+        
+        // Mandar frames negros, en caso de que este apagada
         if !controller.is_running() {
-            let black_frame = vec![0u32; (resolution.width() * resolution.height()) as usize];
-            if let Err(e) = window.update_with_buffer(
-                &black_frame,
-                resolution.width() as usize,
-                resolution.height() as usize,
-            ) {
-                eprintln!("[ERROR] Error mostrando frame negro: {:?}", e);
-            }
+            let black = ImageBuffer::from_fn(640, 480, |_x, _y| Rgb([0, 0, 0]));
+            let mut frame_lock = shared_frame.lock().unwrap();
+            *frame_lock = Some(black);
             continue;
         }
 
-        let cam_ref = cam_ref.as_mut().unwrap();
-
-        let frame = match cam_ref.frame() {
+        let frame = match cam_ref.frame() { 
             Ok(f) => f,
             Err(e) => {
                 eprintln!("[ERROR] Error capturando frame: {:?}", e);
                 continue;
             }
         };
-
         let decoded = match frame.decode_image::<nokhwa::pixel_format::RgbFormat>() {
             Ok(d) => d,
             Err(e) => {
@@ -186,24 +179,71 @@ pub fn start_camera(controller: Arc<CameraController>) -> Result<(), Box<dyn Err
             }
         };
 
-        let buffer: Vec<u32> = decoded
-            .chunks(3)
-            .map(|rgb| {
-                let r = rgb[0] as u32;
-                let g = rgb[1] as u32;
-                let b = rgb[2] as u32;
-                (r << 16) | (g << 8) | b
-            })
-            .collect();
+        let mut frame_lock = shared_frame.lock().unwrap(); 
+        *frame_lock = Some(decoded);
 
-        if let Err(e) = window.update_with_buffer(
-            &buffer,
-            resolution.width() as usize,
-            resolution.height() as usize,
-        ) {
-            eprintln!("[ERROR] Error actualizando ventana: {:?}", e);
-        }
     }
 
-    Ok(())
+    // Crear ventana
+    // let mut window = Window::new(
+    //     "Bogosoft - Cámara",
+    //     resolution.width() as usize,
+    //     resolution.height() as usize,
+    //     WindowOptions::default(),
+    // )?;
+
+    // window.limit_update_rate(Some(Duration::from_millis(33)));
+
+    // while window.is_open() {
+    //     if !controller.is_running() {
+    //         let black_frame = vec![0u32; (resolution.width() * resolution.height()) as usize];
+    //         if let Err(e) = window.update_with_buffer(
+    //             &black_frame,
+    //             resolution.width() as usize,
+    //             resolution.height() as usize,
+    //         ) {
+    //             eprintln!("[ERROR] Error mostrando frame negro: {:?}", e);
+    //         }
+    //         continue;
+    //     }
+
+    //     let cam_ref = cam_ref.as_mut().unwrap();
+
+    //     let frame = match cam_ref.frame() {
+    //         Ok(f) => f,
+    //         Err(e) => {
+    //             eprintln!("[ERROR] Error capturando frame: {:?}", e);
+    //             continue;
+    //         }
+    //     };
+
+    //     let decoded = match frame.decode_image::<nokhwa::pixel_format::RgbFormat>() {
+    //         Ok(d) => d,
+    //         Err(e) => {
+    //             eprintln!("[ERROR] Error decodificando frame: {:?}", e);
+    //             continue;
+    //         }
+    //     };
+
+    //     let buffer: Vec<u32> = decoded
+    //         .chunks(3)
+    //         .map(|rgb| {
+    //             let r = rgb[0] as u32;
+    //             let g = rgb[1] as u32;
+    //             let b = rgb[2] as u32;
+    //             (r << 16) | (g << 8) | b
+    //         })
+    //         .collect();
+
+    //     if let Err(e) = window.update_with_buffer(
+    //         &buffer,
+    //         resolution.width() as usize,
+    //         resolution.height() as usize,
+    //     ) {
+    //         eprintln!("[ERROR] Error actualizando ventana: {:?}", e);
+    //     }
+    // }
+
 }
+
+pub type SharedFrame =  Arc<Mutex<Option<ImageBuffer<Rgb<u8>, Vec<u8>>>>>;

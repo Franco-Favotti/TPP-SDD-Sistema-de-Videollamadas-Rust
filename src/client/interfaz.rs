@@ -1,4 +1,4 @@
-use crate::client::camera::CameraController;
+use crate::client::camera::{CameraController, SharedFrame};
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
@@ -10,7 +10,9 @@ pub struct GuiApp {
     local_sdp: String,
     remote_sdp: String,
     peer_state: SharedPeerState,
+    local_frame_camera: SharedFrame,
     camera_controller: Option<Arc<CameraController>>,
+    texture_handle: Option<egui::TextureHandle>,
     status: String,
     running: Arc<AtomicBool>,
 }
@@ -20,6 +22,7 @@ impl GuiApp {
         sdp: Sdp,
         peer_state: SharedPeerState,
         camera_controller: Option<Arc<CameraController>>,
+        local_frame_camera: SharedFrame,
         running: Arc<AtomicBool>,
     ) -> Self {
         let local_sdp = sdp.to_string();
@@ -27,7 +30,9 @@ impl GuiApp {
             local_sdp: local_sdp.clone(),
             remote_sdp: String::new(),
             peer_state,
+            local_frame_camera,
             camera_controller,
+            texture_handle: None,
             status: "Listo".to_string(),
             running,
         }
@@ -122,9 +127,41 @@ impl eframe::App for GuiApp {
                     self.status = "Cerrando...".to_string();
                 }
             });
+            
+            if let Ok(frame_lock) = self.local_frame_camera.lock() {
+                if let Some(frame) = &*frame_lock {
+                    let (w, h) = frame.dimensions();
+                    let color_image = egui::ColorImage::from_rgb(
+                        [w as usize, h as usize],
+                        frame.as_raw(),
+                    );
+
+                    // Creamos o actualizamos la textura
+                    if self.texture_handle.is_none() {
+                        self.texture_handle = Some(ctx.load_texture(
+                            "cam_preview",
+                            color_image.clone(),
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    } else if let Some(tex) = self.texture_handle.as_mut(){ 
+                        tex.set(color_image,egui::TextureOptions::LINEAR);
+                    }
+
+                    if let Some(tex) = &self.texture_handle {
+                        ui.add(
+                            egui::Image::new(tex)
+                                .fit_to_exact_size(egui::vec2(320.0, 240.0))
+                        );
+                    }
+                } else {
+                    ui.label("Esperando frame...");
+                }
+            }
 
             ui.separator();
             ui.label(format!("Estado: {}", self.status));
+
+
         });
 
         ctx.request_repaint_after(std::time::Duration::from_millis(100));

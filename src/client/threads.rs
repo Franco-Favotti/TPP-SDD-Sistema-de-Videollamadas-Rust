@@ -1,5 +1,5 @@
 use crate::client::{
-    camera::{self, CameraController},
+    camera::{self, CameraController, SharedFrame},
     peer::{PeerState, SharedPeerState},
     rtp::RtpPacket,
     stun::create_binding_request,
@@ -260,12 +260,12 @@ pub fn start_display_thread(
     })
 }
 
-pub fn start_camera_thread() -> Arc<CameraController> {
+pub fn start_camera_thread(shared_frame: SharedFrame) -> Arc<CameraController> {
     let controller = Arc::new(CameraController::new());
     let controller_clone = controller.clone();
 
     thread::spawn(move || {
-        if let Err(e) = camera::start_camera(controller_clone) {
+        if let Err(e) = camera::start_camera(controller_clone, shared_frame) {
             eprintln!("[Camera Error] {}", e);
         }
     });

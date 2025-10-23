@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 nokhwa = { version = "0.10.9", features = ["input-v4l", "output-threaded"] }
-image = "0.24"
+image = "0.25"
 minifb = "0.25"
 eframe = "0.33.0"
 arboard = "3.6.1"
