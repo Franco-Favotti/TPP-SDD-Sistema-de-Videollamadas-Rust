@@ -1,4 +1,9 @@
-use crate::client::{peer::{SharedPeerState, PeerState}, rtp::RtpPacket, stun::create_binding_request};
+use crate::client::{
+    camera::{self, CameraController},
+    peer::{PeerState, SharedPeerState},
+    rtp::RtpPacket,
+    stun::create_binding_request,
+};
 use std::{
     io::{self, Write},
     net::UdpSocket,
@@ -20,7 +25,10 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
         state.mark_active(&peer_id);
 
         if !was_active {
-            println!("\n[ICE] Conexión establecida con '{}' ({})", ice_ufrag, addr);
+            println!(
+                "\n[ICE] Conexión establecida con '{}' ({})",
+                ice_ufrag, addr
+            );
             print!("> ");
             let _ = io::stdout().flush();
         }
@@ -47,7 +55,7 @@ pub fn start_receiver_thread(
                         response.extend_from_slice(&buffer[4..20]);
 
                         if socket.send_to(&response, addr).is_ok()
-                            && let Ok(mut state ) = peer_state.lock()
+                            && let Ok(mut state) = peer_state.lock()
                         {
                             activate_peer(&mut state, &addr)
                         }
@@ -250,4 +258,17 @@ pub fn start_display_thread(
             }
         }
     })
+}
+
+pub fn start_camera_thread() -> Arc<CameraController> {
+    let controller = Arc::new(CameraController::new());
+    let controller_clone = controller.clone();
+
+    thread::spawn(move || {
+        if let Err(e) = camera::start_camera(controller_clone) {
+            eprintln!("[Camera Error] {}", e);
+        }
+    });
+
+    controller
 }

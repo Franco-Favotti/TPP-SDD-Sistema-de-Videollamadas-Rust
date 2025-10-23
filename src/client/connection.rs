@@ -11,13 +11,14 @@ use std::{
 
 use crate::{
     client::{
+        camera::CameraController,
         commands::{add_peer_interactive, handle_command},
         peer::{SharedPeerState, create_peer_state},
         rtp::RtpSession,
         sdp::{Sdp, sdp_parser::parse_sdp_from_path},
         threads::{
-            start_cleanup_thread, start_display_thread, start_keepalive_thread,
-            start_receiver_thread, start_reconnect_thread,
+            start_camera_thread, start_cleanup_thread, start_display_thread,
+            start_keepalive_thread, start_receiver_thread, start_reconnect_thread,
         },
     },
     errors::Error,
@@ -140,8 +141,11 @@ impl Connection {
         // Thread que muestra mensajes
         let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
 
+        // Tread de la cámara
+        let camera_controller = start_camera_thread();
+
         // Loop interactivo principal
-        self.interactive_loop(socket, peer_state, running.clone())?;
+        self.interactive_loop(socket, peer_state, running.clone(), Some(camera_controller))?;
 
         // Cleanup
         running.store(false, Ordering::SeqCst);
@@ -159,6 +163,7 @@ impl Connection {
         socket: Arc<UdpSocket>,
         peer_state: SharedPeerState,
         running: Arc<AtomicBool>,
+        camera_controller: Option<Arc<CameraController>>,
     ) -> Result<(), Error> {
         println!("Comandos disponibles:");
         println!("  /add     - Agregar un nuevo peer");
@@ -206,6 +211,7 @@ impl Connection {
                 &socket,
                 &peer_state,
                 &running,
+                camera_controller.as_ref(),
             ) {
                 eprintln!("[Error] {}", e);
             }

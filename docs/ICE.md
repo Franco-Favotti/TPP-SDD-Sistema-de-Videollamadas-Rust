@@ -124,14 +124,14 @@ Este ejemplo refleja un flujo ICE mínimo:
 
 ## Estructura del Módulo ICE
 
-### 📄 `agent.rs`
+### `agent.rs`
 Implementa el **ICE Agent**, encargado de:
 - Recolectar candidatos locales y remotos.
 - Crear pares de candidatos.
 - Iniciar pruebas STUN.
 - Seleccionar el par válido de conexión.
 
-### 📄 `candidate.rs`
+### `candidate.rs`
 Define la estructura de un **Candidate**, con atributos como:
 - `foundation`
 - `component_id`
@@ -141,10 +141,10 @@ Define la estructura de un **Candidate**, con atributos como:
 - `port`
 - `typ`
 
-### 📄 `stun.rs`
+### `stun.rs`
 Maneja los mensajes **STUN** utilizados durante las pruebas de conectividad.
 
-### 📄 `state.rs`
+### `state.rs`
 Representa los estados del agente ICE:
 - `New`
 - `Gathering`
@@ -153,7 +153,7 @@ Representa los estados del agente ICE:
 - `Failed`
 - `Completed`
 
-### 📄 `utils.rs`
+### `utils.rs`
 Contiene funciones auxiliares para el formateo de logs, generación de IDs, manejo de tiempos, etc.
 
 ---

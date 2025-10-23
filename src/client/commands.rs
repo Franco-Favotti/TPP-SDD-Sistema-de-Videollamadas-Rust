@@ -1,11 +1,11 @@
 use crate::{
     client::{
-        peer::{PeerId, SharedPeerState, PeerState},
+        camera::CameraController,
+        peer::{PeerId, PeerState, SharedPeerState},
         rtp::RtpSession,
         sdp::sdp_parser::parse_sdp_from_string,
     },
     errors::Error,
-
 };
 use std::{
     io::{self, BufRead},
@@ -15,10 +15,13 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-fn lock_peer_state(peer_state: &SharedPeerState) -> Result<std::sync::MutexGuard<'_, PeerState>, Error> {
-    peer_state.lock().map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))
+fn lock_peer_state(
+    peer_state: &SharedPeerState,
+) -> Result<std::sync::MutexGuard<'_, PeerState>, Error> {
+    peer_state
+        .lock()
+        .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))
 }
-
 
 pub fn handle_command(
     rtp_session: Arc<RtpSession>,
@@ -26,7 +29,13 @@ pub fn handle_command(
     socket: &Arc<UdpSocket>,
     peer_state: &SharedPeerState,
     running: &Arc<AtomicBool>,
+    camera_controller: Option<&Arc<CameraController>>,
 ) -> Result<(), Error> {
+    if input.starts_with("/cam") {
+        handle_camera_command(input, camera_controller);
+        return Ok(());
+    }
+
     if input == "/quit" || input == "/exit" {
         println!("Cerrando conexión...");
         running.store(false, Ordering::SeqCst);
@@ -57,7 +66,6 @@ pub fn handle_command(
     if let Some(message) = input.strip_prefix("/raw ") {
         let state = lock_peer_state(peer_state)?;
 
-
         let active = state.get_active_peers();
         if active.is_empty() {
             return Err(Error::ConnectionFailed("No hay peers activos".to_string()));
@@ -84,7 +92,6 @@ pub fn handle_command(
         let message = parts[1];
 
         let state = lock_peer_state(peer_state)?;
-
 
         let peer_id = PeerId(target_ufrag.to_string());
         let peer = state
@@ -157,7 +164,6 @@ pub fn handle_command(
     // Por defecto, broadcast con RTP
     let state = lock_peer_state(peer_state)?;
 
-
     let active = state.get_active_peers();
     if active.is_empty() {
         return Err(Error::ConnectionFailed(
@@ -189,6 +195,24 @@ pub fn handle_command(
     }
 
     Ok(())
+}
+
+fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraController>>) {
+    if let Some(ctrl) = camera_controller {
+        match input.trim() {
+            "/cam on" => {
+                ctrl.start_camera();
+            }
+            "/cam off" => {
+                ctrl.stop_camera();
+            }
+            _ => {
+                println!("Uso: /cam on || /cam off")
+            }
+        }
+    } else {
+        println!("Cámara no inicializada");
+    }
 }
 
 pub fn add_peer_interactive(peer_state: &SharedPeerState) -> Result<(), Error> {
