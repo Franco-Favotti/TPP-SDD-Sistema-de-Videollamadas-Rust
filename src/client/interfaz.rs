@@ -1,10 +1,13 @@
 use crate::client::camera::{CameraController, SharedFrame};
 use crate::client::peer::SharedPeerState;
+use crate::client::rtp::RtpPacket;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
 use arboard::Clipboard;
 use eframe::egui;
+use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Condvar, Mutex};
 
 pub struct GuiApp {
     local_sdp: String,
@@ -15,6 +18,8 @@ pub struct GuiApp {
     texture_handle: Option<egui::TextureHandle>,
     status: String,
     running: Arc<AtomicBool>,
+    remote_textures: HashMap<String, egui::TextureHandle>, // ID del peer → textura
+    remote_frames: HashMap<String, SharedFrame>,           // último frame decodificado
 }
 
 impl GuiApp {
@@ -35,7 +40,38 @@ impl GuiApp {
             texture_handle: None,
             status: "Listo".to_string(),
             running,
+            remote_textures: HashMap::new(),
+            remote_frames: HashMap::new(),
         }
+    }
+
+
+    
+    pub fn update_remote_shared_frame_from_rtp(
+        &mut self,
+        peer_id: &str,
+        rtp_packet: &RtpPacket,
+    ) -> Result<(), String> {
+        // Decodificar imagen desde el payload
+        let img = image::load_from_memory(&rtp_packet.payload)
+            .map_err(|e| format!("Error decodificando imagen: {}", e))?
+            .to_rgb8();
+
+        // Obtener o crear SharedFrame
+        let shared = self
+            .remote_frames
+            .entry(peer_id.to_string())
+            .or_insert_with(|| Arc::new((Mutex::new(None), Condvar::new())));
+
+        // Actualizar el frame
+        let (lock, cvar) = &**shared;
+        {
+            let mut frame_lock = lock.lock().map_err(|_| "Lock poisoned")?;
+            *frame_lock = Some(img);
+        }
+        cvar.notify_all();
+
+        Ok(())
     }
 
     fn copy_local_sdp_to_clipboard(&mut self) -> Result<(), String> {
@@ -153,9 +189,50 @@ impl eframe::App for GuiApp {
             }
 
             ui.separator();
-            ui.label(format!("Estado: {}", self.status));
+            // ui.label(format!("Estado: {}", self.status));
+            ui.heading("Cámaras remotas");
+
+            for (peer_id, shared_frame) in &self.remote_frames {
+                let (lock, _) = &**shared_frame;
+                if let Ok(frame_lock) = lock.lock() {
+                    if let Some(frame) = &*frame_lock {
+                        let (w, h) = frame.dimensions();
+                        let color_image =
+                            egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
+
+                        // Crear o actualizar textura
+                        let entry = self.remote_textures.entry(peer_id.clone());
+                        let tex = entry.or_insert_with(|| {
+                            ctx.load_texture(
+                                peer_id,
+                                color_image.clone(),
+                                egui::TextureOptions::LINEAR,
+                            )
+                        });
+                        tex.set(color_image, egui::TextureOptions::LINEAR);
+
+                        ui.group(|ui| {
+                            ui.label(format!("Peer: {}", peer_id));
+                            ui.add(
+                                egui::Image::new(&*tex).fit_to_exact_size(egui::vec2(320.0, 240.0)),
+                            );
+                        });
+                    } else {
+                        ui.label(format!("Peer {}: esperando frame...", peer_id));
+                    }
+                }
+            }
         });
 
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
 }
+
+
+// pub fn asd(){ 
+//     // 🔹 Actualizar GUI con nuevo frame (si está disponible globalmente)
+//     // Por ejemplo, si tenés acceso a gui_app a través de un Arc<Mutex<GuiApp>>:
+//     if let Ok(mut gui) = gui_app.lock() {
+//         let _ = gui.update_remote_shared_frame_from_rtp(&peer_id.0, &rtp_packet);
+//     }
+// }

@@ -1,11 +1,11 @@
 use std::{
     collections::HashMap,
     net::SocketAddr,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 
-use crate::client::sdp::Sdp;
+use crate::client::{camera::SharedFrame, sdp::Sdp};
 use crate::errors::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -24,6 +24,7 @@ pub struct PeerInfo {
 pub struct PeerState {
     pub local_sdp: Sdp,
     pub peers: HashMap<PeerId, PeerInfo>,
+    pub peers_frames: HashMap<PeerId, SharedFrame>
 }
 
 impl PeerState {
@@ -31,6 +32,7 @@ impl PeerState {
         PeerState {
             local_sdp,
             peers: HashMap::new(),
+            peers_frames: HashMap::new(),
         }
     }
 
@@ -54,6 +56,8 @@ impl PeerState {
             "[Peer] Agregado peer '{}' en {}",
             remote_sdp.ice_ufrag, remote_addr
         );
+
+        self.peers_frames.insert(peer_id.clone(), Arc::new((Mutex::new(None), Condvar::new())));
 
         Ok(peer_id)
     }

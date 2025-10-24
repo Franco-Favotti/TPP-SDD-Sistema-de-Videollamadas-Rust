@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Mutex::new(None), // el frame inicial (None)
         Condvar::new(),   // la condición (inicia "falsa", sin señal)
     ));
+
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
 

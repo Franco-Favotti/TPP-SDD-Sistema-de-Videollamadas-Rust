@@ -108,7 +108,7 @@ impl Connection {
         running: Arc<AtomicBool>,
         peer_state: SharedPeerState,
         shared_frame: SharedFrame,
-        camera_controller: Arc<CameraController>
+        camera_controller: Arc<CameraController>,
     ) -> Result<(), Error> {
         let (msg_tx, msg_rx) = mpsc::channel();
 

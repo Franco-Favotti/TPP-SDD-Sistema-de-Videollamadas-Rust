@@ -1,7 +1,7 @@
 use vpx_rs::{Encoder, EncoderConfig, RateControl, Timebase};
 
 use crate::client::{
-    camera::{self, CameraController, HEIGHT, SharedFrame, WIDTH, encode_frame},
+    camera::{self, encode_frame, CameraController, SharedFrame, HEIGHT, WIDTH},
     commands::broadcast_frame,
     peer::{PeerState, SharedPeerState},
     rtp::{RtpPacket, RtpSession},
@@ -12,13 +12,13 @@ use std::{
     net::UdpSocket,
     num::NonZero,
     sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, RecvTimeoutError, Sender},
+        atomic::{AtomicBool, Ordering}, mpsc::{Receiver, RecvTimeoutError, Sender}, Arc
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+use image::{self};
 
 fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
     if let Some(peer) = state.get_peer_by_addr(addr) {
@@ -38,6 +38,8 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
         }
     }
 }
+
+
 
 pub fn start_receiver_thread(
     socket: Arc<UdpSocket>,
@@ -84,64 +86,66 @@ pub fn start_receiver_thread(
                     {
                         let peer_id = peer.id.clone();
                         state.update_last_seen(&peer_id);
-
                         continue;
                     }
 
-                    // Enviar como RTP
+                    // 🔹 Si el paquete es RTP
                     if RtpPacket::is_rtp(&buffer[..size]) {
-                        match RtpPacket::from_bytes(&buffer[..size]) {
-                            Ok(rtp_packet) => {
-                                // Actualizar last_seen del peer
-                                if let Ok(mut state) = peer_state.lock()
-                                    && let Some(peer) = state.get_peer_by_addr(&addr)
-                                {
+                        if let Ok(rtp_packet) = RtpPacket::from_bytes(&buffer[..size]) {
+                            if let Ok(mut state) = peer_state.lock() {
+                                if let Some(peer) = state.get_peer_by_addr(&addr) {
                                     let peer_id = peer.id.clone();
                                     state.update_last_seen(&peer_id);
-                                }
 
-                                // Intentar decodificar el payload como UTF-8
-                                if let Ok(msg) = String::from_utf8(rtp_packet.payload.clone()) {
-                                    let _ = msg_tx.send((addr, msg));
-                                } else {
-                                    // Payload binario
-                                    println!(
-                                        "\n[RTP] Recibido payload binario de {} ({} bytes, seq={}, ts={}, ssrc={})",
-                                        addr,
-                                        rtp_packet.payload.len(),
-                                        rtp_packet.header.sequence_number,
-                                        rtp_packet.header.timestamp,
-                                        rtp_packet.header.ssrc
-                                    );
-                                    print!("> ");
-                                    let _ = io::stdout().flush();
+                                    // 🔸 Intentar decodificar la imagen desde el payload
+                                    if let Ok(img) = image::load_from_memory(&rtp_packet.payload) {
+                                        let rgb = img.to_rgb8();
+
+                                        // Buscar el SharedFrame correspondiente al peer
+                                        if let Some(shared_frame) = state.peers_frames.get(&peer_id)
+                                        {
+                                            let (lock, cvar) = &**shared_frame;
+                                            if let Ok(mut frame_lock) = lock.lock() {
+                                                *frame_lock = Some(rgb);
+                                                cvar.notify_all();
+                                            }
+                                        } else {
+                                            eprintln!(
+                                                "[RTP] No se encontró frame para peer '{}'",
+                                                peer_id.0
+                                            );
+                                        }
+                                    } else {
+                                        eprintln!(
+                                            "[RTP] No se pudo decodificar imagen del peer '{}'",
+                                            peer_id.0
+                                        );
+                                    }
                                 }
-                            }
-                            Err(e) => {
-                                eprintln!("\n[Error] No se pudo parsear RTP de {}: {}", addr, e);
-                                print!("> ");
-                                let _ = io::stdout().flush();
                             }
                         }
                         continue;
                     }
 
-                    // Mensaje sin RTP (raw)
+                    // 🔸 Si no es RTP, mostrarlo como texto raw
                     if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
                         let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
                     }
                 }
+
                 Err(e)
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         || e.kind() == std::io::ErrorKind::TimedOut =>
                 {
                     continue;
                 }
+
                 Err(_) => break,
             }
         }
     })
 }
+
 
 pub fn start_keepalive_thread(
     socket: Arc<UdpSocket>,
@@ -264,14 +268,12 @@ pub fn start_display_thread(
     })
 }
 
-pub fn start_camera_thread(shared_frame: SharedFrame, camera_controller: Arc<CameraController>){
-
+pub fn start_camera_thread(shared_frame: SharedFrame, camera_controller: Arc<CameraController>) {
     thread::spawn(move || {
         if let Err(e) = camera::start_camera(camera_controller, shared_frame) {
             eprintln!("[Camera Error] {}", e);
         }
     });
-
 }
 pub fn start_sender_packets_thread(
     frame: SharedFrame,
