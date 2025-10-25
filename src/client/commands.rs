@@ -263,38 +263,73 @@ pub fn read_multiline_input_blocking() -> Result<String, io::Error> {
 }
 
 pub fn broadcast_frame(
-    frame: Vec<u8>,
+    encoded: Vec<u8>,
     rtp_session: &Arc<RtpSession>,
     socket: &Arc<UdpSocket>,
     peer_state: &SharedPeerState,
 ) -> Result<(), Error> {
+    const MAX_PAYLOAD_SIZE: usize = 1200; // MTU seguro para UDP
+
     let state = lock_peer_state(peer_state)?;
     let active = state.get_active_peers();
-    let rtp_packet = rtp_session.create_packet(frame);
-    let rtp_bytes = rtp_packet.to_bytes();
-    let mut sent_count = 0;
 
     if active.is_empty() {
-        return Err(Error::ConnectionFailed(
-            "No hay peers activos. Usa /add para agregar peers o espera a que se conecten"
-                .to_string(),
-        ));
+        return Err(Error::ConnectionFailed("No hay peers activos".to_string()));
     }
 
-    for peer in active {
-        if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
-            sent_count += 1;
-        } else {
-            eprintln!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag);
+    // Obtener timestamp actual (será el mismo para todos los fragmentos)
+    let timestamp = rtp_session.current_timestamp();
+
+    // Fragmentar el frame VP8 en chunks
+    let chunks: Vec<&[u8]> = encoded.chunks(MAX_PAYLOAD_SIZE).collect();
+    let total_chunks = chunks.len();
+
+    println!(
+        "[DEBUG] Frame VP8 de {} bytes fragmentado en {} paquetes",
+        encoded.len(),
+        total_chunks
+    );
+
+    for (i, chunk) in chunks.iter().enumerate() {
+        let is_last = i == total_chunks - 1;
+
+        // Crear paquete RTP con el fragmento
+        let mut rtp_packet = rtp_session.create_packet(chunk.to_vec());
+        rtp_packet.header.timestamp = timestamp;
+        rtp_packet.header.marker = is_last;
+
+        let rtp_bytes = rtp_packet.to_bytes();
+
+        // Enviar a todos los peers activos
+        for peer in &active {
+            if let Err(e) = socket.send_to(&rtp_bytes, peer.remote_addr) {
+                eprintln!(
+                    "[Advertencia] Error enviando fragmento {} a '{}': {}",
+                    i + 1,
+                    peer.ice_ufrag,
+                    e
+                );
+            }
+        }
+
+        if is_last {
+            println!(
+                "[DEBUG] Paquete {} de {} enviado con MARKER=true",
+                i + 1,
+                total_chunks
+            );
         }
     }
 
     println!(
-        "[RTP broadcast a {} peers] seq={}, ts={}",
-        sent_count, rtp_packet.header.sequence_number, rtp_packet.header.timestamp
+        "[RTP] Frame completo enviado a {} peers en {} paquetes (ts={})",
+        active.len(),
+        total_chunks,
+        timestamp
     );
 
-    rtp_session.advance_timestamp(20);
+    // Avanzar timestamp para el próximo frame (33ms @ 30fps)
+    rtp_session.advance_timestamp(33); // 33ms entre frames
 
     Ok(())
 }

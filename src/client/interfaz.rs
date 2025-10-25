@@ -45,8 +45,6 @@ impl GuiApp {
         }
     }
 
-
-    
     pub fn update_remote_shared_frame_from_rtp(
         &mut self,
         peer_id: &str,
@@ -163,13 +161,15 @@ impl eframe::App for GuiApp {
                     self.status = "Cerrando...".to_string();
                 }
             });
+
+            // Cámara local
             let (frame_lock, _) = &*self.local_frame_camera;
             if let Ok(frame_lock) = frame_lock.lock() {
                 if let Some(frame) = &*frame_lock {
                     let (w, h) = frame.dimensions();
                     let color_image =
                         egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
-                    // Creamos o actualizamos la textura
+
                     if self.texture_handle.is_none() {
                         self.texture_handle = Some(ctx.load_texture(
                             "cam_preview",
@@ -189,50 +189,79 @@ impl eframe::App for GuiApp {
             }
 
             ui.separator();
-            // ui.label(format!("Estado: {}", self.status));
             ui.heading("Cámaras remotas");
 
-            for (peer_id, shared_frame) in &self.remote_frames {
-                let (lock, _) = &**shared_frame;
-                if let Ok(frame_lock) = lock.lock() {
-                    if let Some(frame) = &*frame_lock {
-                        let (w, h) = frame.dimensions();
-                        let color_image =
-                            egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
+            // 🔸 Leer frames directamente desde peer_state
+            if let Ok(state) = self.peer_state.lock() {
+                println!("[GUI DEBUG] Peers conectados: {}", state.peers_frames.len());
 
-                        // Crear o actualizar textura
-                        let entry = self.remote_textures.entry(peer_id.clone());
-                        let tex = entry.or_insert_with(|| {
-                            ctx.load_texture(
-                                peer_id,
-                                color_image.clone(),
-                                egui::TextureOptions::LINEAR,
-                            )
-                        });
-                        tex.set(color_image, egui::TextureOptions::LINEAR);
+                if state.peers_frames.is_empty() {
+                    ui.label("No hay peers conectados");
+                }
 
-                        ui.group(|ui| {
-                            ui.label(format!("Peer: {}", peer_id));
-                            ui.add(
-                                egui::Image::new(&*tex).fit_to_exact_size(egui::vec2(320.0, 240.0)),
+                for (peer_id, shared_frame) in &state.peers_frames {
+                    println!("[GUI DEBUG] Procesando peer: {}", peer_id.0);
+
+                    let (lock, _) = &**shared_frame;
+                    match lock.lock() {
+                        Ok(frame_lock) => {
+                            if let Some(frame) = &*frame_lock {
+                                println!(
+                                    "[GUI DEBUG] Frame disponible para peer {}: {}x{}",
+                                    peer_id.0,
+                                    frame.width(),
+                                    frame.height()
+                                );
+
+                                let (w, h) = frame.dimensions();
+                                let color_image = egui::ColorImage::from_rgb(
+                                    [w as usize, h as usize],
+                                    frame.as_raw(),
+                                );
+
+                                // Crear o actualizar textura
+                                let peer_id_str = peer_id.0.clone();
+                                let entry = self.remote_textures.entry(peer_id_str.clone());
+                                let tex = entry.or_insert_with(|| {
+                                    println!(
+                                        "[GUI DEBUG] Creando nueva textura para peer {}",
+                                        peer_id_str
+                                    );
+                                    ctx.load_texture(
+                                        &peer_id_str,
+                                        color_image.clone(),
+                                        egui::TextureOptions::LINEAR,
+                                    )
+                                });
+                                tex.set(color_image, egui::TextureOptions::LINEAR);
+
+                                ui.group(|ui| {
+                                    ui.label(format!("Peer: {}", peer_id_str));
+                                    ui.add(
+                                        egui::Image::new(&*tex)
+                                            .fit_to_exact_size(egui::vec2(320.0, 240.0)),
+                                    );
+                                });
+                            } else {
+                                println!("[GUI DEBUG] Peer {} no tiene frame aún", peer_id.0);
+                                ui.label(format!("Peer {}: esperando frame...", peer_id.0));
+                            }
+                        }
+                        Err(e) => {
+                            println!(
+                                "[GUI DEBUG] Error obteniendo lock para peer {}: {:?}",
+                                peer_id.0, e
                             );
-                        });
-                    } else {
-                        ui.label(format!("Peer {}: esperando frame...", peer_id));
+                            ui.label(format!("Peer {}: error de lock", peer_id.0));
+                        }
                     }
                 }
+            } else {
+                println!("[GUI DEBUG] No se pudo obtener lock de peer_state");
+                ui.label("Error: no se pudo acceder al estado de peers");
             }
         });
 
-        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        ctx.request_repaint_after(std::time::Duration::from_millis(33)); // 30 FPS
     }
 }
-
-
-// pub fn asd(){ 
-//     // 🔹 Actualizar GUI con nuevo frame (si está disponible globalmente)
-//     // Por ejemplo, si tenés acceso a gui_app a través de un Arc<Mutex<GuiApp>>:
-//     if let Ok(mut gui) = gui_app.lock() {
-//         let _ = gui.update_remote_shared_frame_from_rtp(&peer_id.0, &rtp_packet);
-//     }
-// }

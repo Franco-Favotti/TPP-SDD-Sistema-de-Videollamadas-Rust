@@ -124,10 +124,13 @@ pub fn encode_frame(
     let width = frame.width();
     let height = frame.height();
 
+    println!("[DEBUG ENCODE] Codificando frame {}x{}", width, height);
+
     // Paso 1: convertir RGB → YUV420p (planar)
     let yuv_bytes = rgb2yuv420::convert_rgb_to_yuv420p(frame.as_raw(), width, height, 3);
+    println!("[DEBUG ENCODE] YUV bytes generados: {}", yuv_bytes.len());
 
-    // Paso 3: preparar el frame
+    // Paso 2: preparar el frame
     let image = YUVImageData::<u8>::from_raw_data(
         ImageFormat::I420,
         width as usize,
@@ -135,27 +138,114 @@ pub fn encode_frame(
         &yuv_bytes,
     )?;
 
-    // Paso 4: codificar
+    // Paso 3: codificar
     let packets = encoder.encode(
         0, // frame_counter
         1, // duration
         image,
-        EncodingDeadline::GoodQuality, // balance entre latencia y calidad
+        EncodingDeadline::GoodQuality,
         EncoderFrameFlags::empty(),
     )?;
 
-    // Paso 5: juntar todos los bytes de salida
+    // Paso 4: juntar todos los bytes de salida
     let mut encoded = Vec::new();
+    let mut packet_count = 0;
+
     for packet in packets {
         if let Packet::CompressedFrame(f) = packet {
+            println!(
+                "[DEBUG ENCODE] Packet {}: {} bytes",
+                packet_count,
+                f.data.len()
+            );
             encoded.extend_from_slice(&f.data);
+            packet_count += 1;
         }
+    }
+
+    println!(
+        "[DEBUG ENCODE] {} paquetes VP8, {} bytes totales",
+        packet_count,
+        encoded.len()
+    );
+
+    // Verificar header VP8
+    if encoded.len() >= 16 {
+        println!("[DEBUG ENCODE] Header VP8: {:02X?}", &encoded[..16]);
     }
 
     Ok(encoded)
 }
 
-pub fn decoded_vp8() {}
+pub fn decode_vp8(
+    decoder: &mut vpx_rs::Decoder,
+    encoded_data: &[u8],
+) -> Result<ImageBuffer<Rgb<u8>, Vec<u8>>, Box<dyn std::error::Error>> {
+    // Decodificar el frame VP8
+    let mut frames = decoder.decode(encoded_data)?;
+
+    // Obtener el primer frame decodificado usando next()
+    let decoded_image = frames.next().ok_or("No se pudo decodificar ningún frame")?;
+
+    // Extraer dimensiones
+    let width = decoded_image.width();
+    let height = decoded_image.height();
+
+    // Obtener los datos YUV según el tipo (8-bit o 16-bit)
+    let yuv_data = match decoded_image.data() {
+        vpx_rs::dec::DecodedImageData::Data8b(data) => data,
+        vpx_rs::dec::DecodedImageData::Data16b(_) => {
+            return Err("Formato de 16-bit no soportado".into());
+        }
+    };
+
+    // Obtener los planos YUV
+    let planes = yuv_data.planes();
+    let y_plane = planes.y;
+    let y_stride = planes.y_stride();
+
+    // Extraer los planos U y V según si están separados o entrelazados
+    let (u_plane, u_stride, v_plane, _v_stride) = match &planes.uv {
+        vpx_rs::image::UVImagePlanes::Separate(uv_planes) => (
+            uv_planes.u,
+            uv_planes.u_stride(),
+            uv_planes.v,
+            uv_planes.v_stride(),
+        ),
+        vpx_rs::image::UVImagePlanes::Interleaved(_) => {
+            return Err("Formato entrelazado UV no soportado actualmente".into());
+        }
+    };
+
+    // Crear buffer RGB
+    let mut rgb_data = Vec::with_capacity((width * height * 3) as usize);
+
+    // Convertir YUV420 a RGB
+    for y in 0..height {
+        for x in 0..width {
+            let y_idx = (y * y_stride as u32 + x) as usize;
+            let uv_idx = ((y / 2) * u_stride as u32 + (x / 2)) as usize;
+
+            let y_val = y_plane[y_idx] as i32;
+            let u_val = u_plane[uv_idx] as i32 - 128;
+            let v_val = v_plane[uv_idx] as i32 - 128;
+
+            // Conversión YUV a RGB
+            let r = (y_val + (1.402 * v_val as f32) as i32).clamp(0, 255) as u8;
+            let g = (y_val - (0.344 * u_val as f32) as i32 - (0.714 * v_val as f32) as i32)
+                .clamp(0, 255) as u8;
+            let b = (y_val + (1.772 * u_val as f32) as i32).clamp(0, 255) as u8;
+
+            rgb_data.push(r);
+            rgb_data.push(g);
+            rgb_data.push(b);
+        }
+    }
+
+    // Crear ImageBuffer desde los datos RGB
+    ImageBuffer::from_raw(width, height, rgb_data)
+        .ok_or_else(|| "No se pudo crear ImageBuffer desde datos RGB".into())
+}
 
 pub fn start_camera(
     controller: Arc<CameraController>,

@@ -21,10 +21,19 @@ pub struct PeerInfo {
 }
 
 #[derive(Debug)]
+pub struct VP8FrameBuffer {
+    pub data: Vec<u8>,
+    pub timestamp: u32,
+    pub started: bool,
+}
+
+#[derive(Debug)]
 pub struct PeerState {
     pub local_sdp: Sdp,
     pub peers: HashMap<PeerId, PeerInfo>,
-    pub peers_frames: HashMap<PeerId, SharedFrame>
+    pub peers_frames: HashMap<PeerId, SharedFrame>,
+    pub peers_decoder: HashMap<PeerId, vpx_rs::Decoder>,
+    pub peers_vp8_buffers: HashMap<PeerId, VP8FrameBuffer>,
 }
 
 impl PeerState {
@@ -33,6 +42,8 @@ impl PeerState {
             local_sdp,
             peers: HashMap::new(),
             peers_frames: HashMap::new(),
+            peers_decoder: HashMap::new(),
+            peers_vp8_buffers: HashMap::new(),
         }
     }
 
@@ -57,7 +68,26 @@ impl PeerState {
             remote_sdp.ice_ufrag, remote_addr
         );
 
-        self.peers_frames.insert(peer_id.clone(), Arc::new((Mutex::new(None), Condvar::new())));
+        self.peers_frames.insert(
+            peer_id.clone(),
+            Arc::new((Mutex::new(None), Condvar::new())),
+        );
+
+        match vpx_rs::Decoder::new(vpx_rs::DecoderConfig::new(
+            vpx_rs::dec::CodecId::VP8,
+            crate::client::camera::WIDTH,
+            crate::client::camera::HEIGHT,
+        )) {
+            Ok(decoder) => {
+                self.peers_decoder.insert(peer_id.clone(), decoder);
+            }
+            Err(e) => {
+                return Err(Error::CodecError(format!(
+                    "Error creando decoder VP8 para peer '{}': {}",
+                    remote_sdp.ice_ufrag, e
+                )));
+            }
+        }
 
         Ok(peer_id)
     }
