@@ -20,7 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use image::{self};
+//use image::{self};
 
 fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
     if let Some(peer) = state.get_peer_by_addr(addr) {

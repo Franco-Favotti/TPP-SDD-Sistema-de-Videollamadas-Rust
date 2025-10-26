@@ -48,6 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(camera_controller),
         shared_frame.clone(),
         running.clone(),
+        conexion.username.clone(),
     );
 
     eframe::run_native(

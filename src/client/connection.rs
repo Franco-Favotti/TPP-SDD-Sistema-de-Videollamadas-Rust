@@ -1,3 +1,4 @@
+use crate::client::interfaz::pedir_username;
 use local_ip_address::local_ip;
 use std::net::SocketAddr;
 use std::{
@@ -32,11 +33,12 @@ pub struct Connection {
     pub sdp_local: Sdp,
     pub rtp_session: Arc<RtpSession>,
     pub socket: Arc<UdpSocket>,
+    pub username: String,
 }
 
 impl Connection {
     pub fn new_interactive() -> Result<Self, Error> {
-        print!("Ingresa tu nombre de usuario: ");
+        /*print!("Ingresa tu nombre de usuario: ");
         io::stdout()
             .flush()
             .map_err(|e| Error::CriticalIO(format!("Error flushing: {}", e)))?;
@@ -45,8 +47,14 @@ impl Connection {
         io::stdin()
             .read_line(&mut username)
             .map_err(|e| Error::CriticalIO(format!("Error leyendo username: {}", e)))?;
-        let username = username.trim();
-
+        let username = username.trim();*/
+        let username = match pedir_username() {
+            Some(name) => name,
+            None => {
+                eprintln!("No se ingresó nombre de usuario. Saliendo...");
+                std::process::exit(0);
+            }
+        };
         let local_ip = match local_ip() {
             Ok(ip) => ip,
             Err(_) => match "127.0.0.1".parse() {
@@ -84,7 +92,7 @@ impl Connection {
 
         let socket = Arc::new(socket);
 
-        let sdp_local = Sdp::generate(local_ip, local_port, username);
+        let sdp_local = Sdp::generate(local_ip, local_port, &username);
         let ssrc = RtpSession::generate_ssrc();
 
         let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
@@ -99,6 +107,7 @@ impl Connection {
             sdp_local,
             rtp_session,
             socket,
+            username,
         })
     }
 

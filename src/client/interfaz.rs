@@ -4,10 +4,95 @@ use crate::client::rtp::RtpPacket;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
 use arboard::Clipboard;
-use eframe::egui;
+use eframe::{NativeOptions, egui};
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool};
 use std::sync::{Condvar, Mutex};
+
+#[derive(Default)]
+pub struct LoginWindow {
+    username: String,
+    accepted: bool,
+}
+
+impl LoginWindow {
+    pub fn new() -> Self {
+        Self {
+            username: String::new(),
+            accepted: false,
+        }
+    }
+
+    pub fn username(&self) -> String {
+        self.username.clone()
+    }
+
+    pub fn accepted(&self) -> bool {
+        self.accepted
+    }
+}
+pub struct LoginApp {
+    state: Arc<Mutex<LoginWindow>>,
+}
+
+impl LoginApp {
+    pub fn new(state: Arc<Mutex<LoginWindow>>) -> Self {
+        Self { state }
+    }
+}
+
+impl eframe::App for LoginApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let mut s = self.state.lock().unwrap();
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.heading("Bienvenido a Bogosoft");
+                ui.add_space(20.0);
+                ui.label("Ingrese su nombre de usuario para continuar:");
+
+                ui.add(
+                    egui::TextEdit::singleline(&mut s.username)
+                        .hint_text("Ejemplo: user_a")
+                        .desired_width(200.0),
+                );
+
+                ui.add_space(10.0);
+
+                if ui.button("Aceptar").clicked() && !s.username.trim().is_empty() {
+                    s.accepted = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+
+                ui.add_space(10.0);
+                if ui.button("Cancelar").clicked() {
+                    std::process::exit(0);
+                }
+            });
+        });
+    }
+}
+
+pub fn pedir_username() -> Option<String> {
+    let shared = Arc::new(Mutex::new(LoginWindow::new()));
+    let shared_for_app = shared.clone();
+
+    eframe::run_native(
+        "Bogosoft - Login",
+        NativeOptions::default(),
+        Box::new(move |_cc| {
+            Ok(Box::new(LoginApp::new(shared_for_app.clone())) as Box<dyn eframe::App>)
+        }),
+    )
+    .ok();
+
+    let final_state = shared.lock().unwrap();
+    if final_state.accepted() {
+        Some(final_state.username().trim().to_string())
+    } else {
+        None
+    }
+}
 
 pub struct GuiApp {
     local_sdp: String,
@@ -20,6 +105,7 @@ pub struct GuiApp {
     running: Arc<AtomicBool>,
     remote_textures: HashMap<String, egui::TextureHandle>, // ID del peer → textura
     remote_frames: HashMap<String, SharedFrame>,           // último frame decodificado
+    username: String,
 }
 
 impl GuiApp {
@@ -29,6 +115,7 @@ impl GuiApp {
         camera_controller: Option<Arc<CameraController>>,
         local_frame_camera: SharedFrame,
         running: Arc<AtomicBool>,
+        username: String,
     ) -> Self {
         let local_sdp = sdp.to_string();
         Self {
@@ -42,6 +129,7 @@ impl GuiApp {
             running,
             remote_textures: HashMap::new(),
             remote_frames: HashMap::new(),
+            username,
         }
     }
 
@@ -117,6 +205,10 @@ impl GuiApp {
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading(format!("Usuario: {}", self.username));
+            });
+            ui.separator();
             ui.heading("Bogosoft - Interfaz WebRTC");
 
             ui.horizontal(|ui| {
