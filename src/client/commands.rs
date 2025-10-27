@@ -303,30 +303,10 @@ pub fn broadcast_frame(
         // Enviar a todos los peers activos
         for peer in &active {
             if let Err(e) = socket.send_to(&rtp_bytes, peer.remote_addr) {
-                eprintln!(
-                    "[Advertencia] Error enviando fragmento {} a '{}': {}",
-                    i + 1,
-                    peer.ice_ufrag,
-                    e
-                );
             }
         }
 
-        if is_last {
-            println!(
-                "[DEBUG] Paquete {} de {} enviado con MARKER=true",
-                i + 1,
-                total_chunks
-            );
-        }
     }
-
-    println!(
-        "[RTP] Frame completo enviado a {} peers en {} paquetes (ts={})",
-        active.len(),
-        total_chunks,
-        timestamp
-    );
 
     // Avanzar timestamp para el próximo frame (33ms @ 30fps)
     rtp_session.advance_timestamp(33); // 33ms entre frames

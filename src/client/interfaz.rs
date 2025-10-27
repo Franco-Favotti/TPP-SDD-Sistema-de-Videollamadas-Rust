@@ -197,7 +197,6 @@ impl GuiApp {
         };
 
         self.status = format!("Peer '{}' agregado", remote_sdp.ice_ufrag);
-        println!("[GUI] Estado: {}", self.status);
         Ok(())
     }
 }
@@ -283,27 +282,19 @@ impl eframe::App for GuiApp {
             ui.separator();
             ui.heading("Cámaras remotas");
 
-            // 🔸 Leer frames directamente desde peer_state
+            // Leer frames directamente desde peer_state
             if let Ok(state) = self.peer_state.lock() {
-                println!("[GUI DEBUG] Peers conectados: {}", state.peers_frames.len());
 
                 if state.peers_frames.is_empty() {
                     ui.label("No hay peers conectados");
                 }
 
                 for (peer_id, shared_frame) in &state.peers_frames {
-                    println!("[GUI DEBUG] Procesando peer: {}", peer_id.0);
 
                     let (lock, _) = &**shared_frame;
                     match lock.lock() {
                         Ok(frame_lock) => {
                             if let Some(frame) = &*frame_lock {
-                                println!(
-                                    "[GUI DEBUG] Frame disponible para peer {}: {}x{}",
-                                    peer_id.0,
-                                    frame.width(),
-                                    frame.height()
-                                );
 
                                 let (w, h) = frame.dimensions();
                                 let color_image = egui::ColorImage::from_rgb(
@@ -315,10 +306,6 @@ impl eframe::App for GuiApp {
                                 let peer_id_str = peer_id.0.clone();
                                 let entry = self.remote_textures.entry(peer_id_str.clone());
                                 let tex = entry.or_insert_with(|| {
-                                    println!(
-                                        "[GUI DEBUG] Creando nueva textura para peer {}",
-                                        peer_id_str
-                                    );
                                     ctx.load_texture(
                                         &peer_id_str,
                                         color_image.clone(),
@@ -335,21 +322,15 @@ impl eframe::App for GuiApp {
                                     );
                                 });
                             } else {
-                                println!("[GUI DEBUG] Peer {} no tiene frame aún", peer_id.0);
                                 ui.label(format!("Peer {}: esperando frame...", peer_id.0));
                             }
                         }
-                        Err(e) => {
-                            println!(
-                                "[GUI DEBUG] Error obteniendo lock para peer {}: {:?}",
-                                peer_id.0, e
-                            );
+                        Err(_) => {
                             ui.label(format!("Peer {}: error de lock", peer_id.0));
                         }
                     }
                 }
             } else {
-                println!("[GUI DEBUG] No se pudo obtener lock de peer_state");
                 ui.label("Error: no se pudo acceder al estado de peers");
             }
         });
