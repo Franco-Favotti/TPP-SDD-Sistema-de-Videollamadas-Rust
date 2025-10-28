@@ -1,4 +1,4 @@
-use crate::client::interfaz::pedir_username;
+use crate::client::ui::login_screen::pedir_username;
 use local_ip_address::local_ip;
 use std::net::SocketAddr;
 use std::{
@@ -49,7 +49,7 @@ impl Connection {
             .map_err(|e| Error::CriticalIO(format!("Error leyendo username: {}", e)))?;
         let username = username.trim();*/
         let username = match pedir_username() {
-            Some(name) => name,
+            Some(name) => name.to_string(),
             None => {
                 eprintln!("No se ingresó nombre de usuario. Saliendo...");
                 std::process::exit(0);

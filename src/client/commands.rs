@@ -302,10 +302,8 @@ pub fn broadcast_frame(
 
         // Enviar a todos los peers activos
         for peer in &active {
-            if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {
-            }
+            if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {}
         }
-
     }
 
     // Avanzar timestamp para el próximo frame (33ms @ 30fps)
