@@ -183,13 +183,13 @@ pub fn encode_frame(
 
     // Paso 4: juntar todos los bytes
     let mut encoded = Vec::new();
-    let mut packet_count = 0;
+    let mut _packet_count = 0;
 
     for packet in packets {
         if let Packet::CompressedFrame(f) = packet {
             
             encoded.extend_from_slice(&f.data);
-            packet_count += 1;
+            _packet_count += 1;
         }
     }
 
@@ -282,10 +282,7 @@ pub fn start_camera(
     let cameras = match query(ApiBackend::Video4Linux) {
         Ok(cam_list) => cam_list
             .into_iter()
-            .filter(|info| match info.index() {
-                CameraIndex::Index(0) => true,
-                _ => false,
-            })
+            .filter(|info| matches!(info.index(), CameraIndex::Index(0)))
             .collect::<Vec<_>>(),
         Err(e) => {
             eprintln!("[ERROR] No se pudieron listar cámaras: {:?}", e);

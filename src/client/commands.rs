@@ -302,7 +302,7 @@ pub fn broadcast_frame(
 
         // Enviar a todos los peers activos
         for peer in &active {
-            if let Err(e) = socket.send_to(&rtp_bytes, peer.remote_addr) {
+            if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {
             }
         }
 
