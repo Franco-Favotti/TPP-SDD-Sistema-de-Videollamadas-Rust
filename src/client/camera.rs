@@ -3,7 +3,7 @@ use nokhwa::utils::{
     ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
     Resolution,
 };
-use vpx_rs::{Encoder, EncoderFrameFlags, EncodingDeadline, ImageFormat, Packet, YUVImageData};
+use vpx_rs::{Encoder, EncoderFrameFlags, EncodingDeadline, ImageFormat, Packet, YUVImageData, YUVImageDataOwned};
 
 use nokhwa::{Camera, query};
 use std::error::Error;
@@ -12,7 +12,6 @@ use std::sync::{Arc, Condvar, Mutex};
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 480;
 
-/// Estructura compartida para el control del estado de la cámara.
 pub struct CameraController {
     pub running: Arc<Mutex<bool>>,
 }
@@ -57,7 +56,6 @@ impl Default for CameraController {
     }
 }
 
-/// Intenta abrir la cámara con varios formatos y retorna la cámara abierta
 fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
     let formatos = [FrameFormat::MJPEG, FrameFormat::YUYV];
 
@@ -89,7 +87,6 @@ fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
         }
     }
 
-    // Fallback a cualquier formato
     match Camera::new(
         index.clone(),
         RequestedFormat::new::<nokhwa::pixel_format::RgbFormat>(RequestedFormatType::None),
@@ -117,159 +114,185 @@ fn try_camera(index: CameraIndex, resolution: Resolution) -> Option<Camera> {
     }
 }
 
-fn rgb_to_yuv420p(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
+pub fn rgb_to_yuv420p(rgb_data: &[u8], width: u32, height: u32) -> Vec<u8> {
     let w = width as usize;
     let h = height as usize;
 
-    let mut y = vec![0u8; w * h];
-    let mut u = vec![0u8; w * h / 4];
-    let mut v = vec![0u8; w * h / 4];
+    if w % 2 != 0 || h % 2 != 0 {
+        eprintln!("Advertencia: Las dimensiones deben ser pares para YUV 4:2:0.");
+        return Vec::new();
+    }
+
+    let y_size = w * h;
+    let uv_w = w / 2;
+    let uv_h = h / 2;
+    let uv_size = uv_w * uv_h;
+
+    let mut yuv_buffer = vec![0u8; y_size + uv_size * 2];
+    let (y_plane, uv_planes) = yuv_buffer.split_at_mut(y_size);
+    let (u_plane, v_plane) = uv_planes.split_at_mut(uv_size);
 
     for j in 0..h {
         for i in 0..w {
-            let idx = (j * w + i) * 3;
-            let r = rgb[idx] as f32;
-            let g = rgb[idx + 1] as f32;
-            let b = rgb[idx + 2] as f32;
+            let rgb_idx = (j * w + i) * 3;
+            let r = rgb_data[rgb_idx] as i32;
+            let g = rgb_data[rgb_idx + 1] as i32;
+            let b = rgb_data[rgb_idx + 2] as i32;
 
-            let yy = (0.257 * r + 0.504 * g + 0.098 * b + 16.0).clamp(0.0, 255.0) as u8;
-            let uu = (-0.148 * r - 0.291 * g + 0.439 * b + 128.0).clamp(0.0, 255.0) as u8;
-            let vv = (0.439 * r - 0.368 * g - 0.071 * b + 128.0).clamp(0.0, 255.0) as u8;
-
-            y[j * w + i] = yy;
-
-            if j % 2 == 0 && i % 2 == 0 {
-                let uv_idx = (j / 2) * (w / 2) + (i / 2);
-                u[uv_idx] = uu;
-                v[uv_idx] = vv;
-            }
+            let y_val = ((299 * r + 587 * g + 114 * b + 500) / 1000).clamp(0, 255) as u8;
+            y_plane[j * w + i] = y_val;
         }
     }
 
-    let mut out = Vec::with_capacity(y.len() + u.len() + v.len());
-    out.extend_from_slice(&y);
-    out.extend_from_slice(&u);
-    out.extend_from_slice(&v);
-    out
+    for j in 0..uv_h {
+        for i in 0..uv_w {
+            let x0 = i * 2;
+            let y0 = j * 2;
+
+            let mut r_sum: i32 = 0;
+            let mut g_sum: i32 = 0;
+            let mut b_sum: i32 = 0;
+
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let xx = x0 + dx;
+                    let yy = y0 + dy;
+                    let idx = (yy * w + xx) * 3;
+                    r_sum += rgb_data[idx] as i32;
+                    g_sum += rgb_data[idx + 1] as i32;
+                    b_sum += rgb_data[idx + 2] as i32;
+                }
+            }
+
+            let r_avg = r_sum / 4;
+            let g_avg = g_sum / 4;
+            let b_avg = b_sum / 4;
+
+            let u_val = ((-169 * r_avg - 331 * g_avg + 500 * b_avg + 128000) / 1000).clamp(0, 255) as u8;
+            let v_val = ((500 * r_avg - 419 * g_avg - 81 * b_avg + 128000) / 1000).clamp(0, 255) as u8;
+
+            let uv_idx = j * uv_w + i;
+            u_plane[uv_idx] = u_val;
+            v_plane[uv_idx] = v_val;
+        }
+    }
+
+    yuv_buffer
 }
 
-/// Encode: RGB → VP8 bytes
-pub fn encode_frame(
-    encoder: &mut Encoder<u8>,
-    frame: &ImageBuffer<Rgb<u8>, Vec<u8>>,
+pub fn encode_frame_vpx(
+    encoder: &mut Encoder<u8>, 
+    frame_rgb: &ImageBuffer<Rgb<u8>, Vec<u8>>,
+    pts: i64, 
+    duration: u64, 
+    deadline: EncodingDeadline,
+    flags: EncoderFrameFlags,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    let width = frame.width();
-    let height = frame.height();
+    
+    let width = frame_rgb.width();
+    let height = frame_rgb.height();
+    let width_usize = width as usize;
+    let height_usize = height as usize;
 
-    // Paso 1: convertir RGB → YUV420p (planar)
-    let yuv_bytes = rgb_to_yuv420p(frame.as_raw(), width, height);
+    let yuv_bytes = rgb_to_yuv420p(frame_rgb.as_raw(), width, height);
+    if yuv_bytes.is_empty() {
+         return Err("Fallo en la conversión a YUV 4:2:0. Dimensiones inválidas.".into());
+    }
 
-    // Paso 2: preparar frame YUV
-    let image = YUVImageData::<u8>::from_raw_data(
+    let vpx_image_owned = YUVImageDataOwned::from_raw_data_vec(
         ImageFormat::I420,
-        width as usize,
-        height as usize,
-        &yuv_bytes,
+        width_usize,
+        height_usize,
+        yuv_bytes,
+    ).map_err(|e| format!("Fallo al crear YUVImageDataOwned: {:?}", e))?;
+    
+    let image_data_ref = YUVImageData::from_raw_data(
+        ImageFormat::I420, 
+        width_usize, 
+        height_usize, 
+        vpx_image_owned.as_raw_data()
     )?;
 
-    // Paso 3: codificar
-    let packets = encoder.encode(
-        0,
-        1,
-        image,
-        EncodingDeadline::GoodQuality,
-        EncoderFrameFlags::empty(),
+    let mut encoded_data = Vec::new();
+
+    let packet_iter = encoder.encode(
+        pts,          
+        duration,     
+        image_data_ref.clone(), 
+        deadline,     
+        flags,        
     )?;
-
-    // Paso 4: juntar todos los bytes
-    let mut encoded = Vec::new();
-    let mut _packet_count = 0;
-
-    for packet in packets {
-        if let Packet::CompressedFrame(f) = packet {
-            
-            encoded.extend_from_slice(&f.data);
-            _packet_count += 1;
+    
+    for packet in packet_iter {
+        if let Packet::CompressedFrame(frame) = packet {
+            encoded_data.extend_from_slice(&frame.data);
         }
     }
 
-    Ok(encoded)
+    Ok(encoded_data)
 }
 
 pub fn decode_vp8(
     decoder: &mut vpx_rs::Decoder,
     encoded_data: &[u8],
-) -> Result<ImageBuffer<Rgb<u8>, Vec<u8>>, Box<dyn std::error::Error>> {
-    
-
-    // Decodificar los frames (iterador)
+) -> Result<ImageBuffer<Rgb<u8>, Vec<u8>>, Box<dyn Error>> {
     let mut frames = decoder.decode(encoded_data)?;
     let decoded_image = frames.next().ok_or("No se pudo decodificar ningún frame")?;
 
-    // Obtener los planos de la imagen
+    let visible_w = decoded_image.width() as usize;
+    let visible_h = decoded_image.height() as usize;
+
     let yuv_data = match decoded_image.data() {
         vpx_rs::dec::DecodedImageData::Data8b(data) => data,
         _ => return Err("Formato de 16-bit no soportado".into()),
     };
 
     let planes = yuv_data.planes();
-    let width = planes.y_stride(); // stride ≈ ancho visible
-    let height = planes.y.len() / planes.y_stride();
 
-    // Planos YUV
     let y_plane = planes.y;
-    let y_stride = planes.y_stride();
+    let y_stride = planes.y_stride() as usize;
 
     let (u_plane, u_stride, v_plane, v_stride) = match &planes.uv {
         vpx_rs::image::UVImagePlanes::Separate(uv_planes) => (
             uv_planes.u,
-            uv_planes.u_stride(),
+            uv_planes.u_stride() as usize,
             uv_planes.v,
-            uv_planes.v_stride(),
+            uv_planes.v_stride() as usize,
         ),
         _ => return Err("Formato UV entrelazado no soportado".into()),
     };
 
-    // Convertir YUV420p → RGB (con protección de bordes)
-    let mut rgb_data = vec![0u8; width * height * 3];
+    let mut rgb_data = vec![0u8; visible_w * visible_h * 3];
 
-    for y in 0..height {
+    for y in 0..visible_h {
         let y_row_start = y * y_stride;
-        let uv_row_index = y / 2;
-        let u_row_start = uv_row_index * u_stride;
-        let v_row_start = uv_row_index * v_stride;
+        let uv_row = y / 2;
+        let u_row_start = uv_row * u_stride;
+        let v_row_start = uv_row * v_stride;
 
-        for x in 0..width {
-            // Evitar lecturas fuera de los límites (por si width/height no son pares)
-            if y_row_start + x >= y_plane.len() {
-                continue;
-            }
-
+        for x in 0..visible_w {
             let y_val = y_plane[y_row_start + x] as f32;
-
             let u_idx = u_row_start + (x / 2).min(u_stride - 1);
             let v_idx = v_row_start + (x / 2).min(v_stride - 1);
-
-            let u_val = u_plane.get(u_idx).copied().unwrap_or(128) as f32 - 128.0;
-            let v_val = v_plane.get(v_idx).copied().unwrap_or(128) as f32 - 128.0;
+            let u_val = u_plane[u_idx] as f32 - 128.0;
+            let v_val = v_plane[v_idx] as f32 - 128.0;
 
             let c = (y_val - 16.0).max(0.0);
             let r = (1.164 * c + 1.596 * v_val).clamp(0.0, 255.0) as u8;
             let g = (1.164 * c - 0.392 * u_val - 0.813 * v_val).clamp(0.0, 255.0) as u8;
             let b = (1.164 * c + 2.017 * u_val).clamp(0.0, 255.0) as u8;
 
-            let idx = (y * width + x) * 3;
+            let idx = (y * visible_w + x) * 3;
             rgb_data[idx] = r;
             rgb_data[idx + 1] = g;
             rgb_data[idx + 2] = b;
         }
     }
 
-
-    // Crear imagen RGB
-    Ok(ImageBuffer::from_raw(width as u32, height as u32, rgb_data)
+    Ok(ImageBuffer::from_raw(visible_w as u32, visible_h as u32, rgb_data)
         .ok_or("No se pudo crear ImageBuffer")?)
 }
+
 
 
 pub fn start_camera(
@@ -278,7 +301,6 @@ pub fn start_camera(
 ) -> Result<(), Box<dyn Error>> {
     let resolution = Resolution::new(WIDTH, HEIGHT);
 
-    // Listar cámaras físicas
     let cameras = match query(ApiBackend::Video4Linux) {
         Ok(cam_list) => cam_list
             .into_iter()
@@ -296,7 +318,6 @@ pub fn start_camera(
 
     let mut cam_ref: Option<Camera> = None;
 
-    // Intentar abrir la primera cámara disponible
     for info in cameras.into_iter() {
         let index = info.index();
         println!("Intentando abrir cámara con índice {:?}", index);
@@ -329,7 +350,6 @@ pub fn start_camera(
             *frame_lock = Some(frame);
         }
 
-        // Notifica a los threads que se envio un frame
         condvar.notify_all();
     }
 }

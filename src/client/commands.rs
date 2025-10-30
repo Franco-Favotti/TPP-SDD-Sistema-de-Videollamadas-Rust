@@ -268,46 +268,34 @@ pub fn broadcast_frame(
     socket: &Arc<UdpSocket>,
     peer_state: &SharedPeerState,
 ) -> Result<(), Error> {
-    const MAX_PAYLOAD_SIZE: usize = 1200; // MTU seguro para UDP
+    const MAX_PAYLOAD_SIZE: usize = 1400; 
 
     let state = lock_peer_state(peer_state)?;
     let active = state.get_active_peers();
-
     if active.is_empty() {
         return Err(Error::ConnectionFailed("No hay peers activos".to_string()));
     }
-
-    // Obtener timestamp actual (será el mismo para todos los fragmentos)
     let timestamp = rtp_session.current_timestamp();
-
-    // Fragmentar el frame VP8 en chunks
     let chunks: Vec<&[u8]> = encoded.chunks(MAX_PAYLOAD_SIZE).collect();
     let total_chunks = chunks.len();
 
-    println!(
-        "[DEBUG] Frame VP8 de {} bytes fragmentado en {} paquetes",
-        encoded.len(),
-        total_chunks
-    );
-
     for (i, chunk) in chunks.iter().enumerate() {
         let is_last = i == total_chunks - 1;
-
-        // Crear paquete RTP con el fragmento
         let mut rtp_packet = rtp_session.create_packet(chunk.to_vec());
         rtp_packet.header.timestamp = timestamp;
         rtp_packet.header.marker = is_last;
 
         let rtp_bytes = rtp_packet.to_bytes();
 
-        // Enviar a todos los peers activos
         for peer in &active {
-            if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {}
+            if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {
+                eprintln!("[UDP Send Error] Fallo al enviar paquete a {:?}", peer.remote_addr);
+            }
         }
+        std::thread::sleep(std::time::Duration::from_micros(100));
     }
 
-    // Avanzar timestamp para el próximo frame (33ms @ 30fps)
-    rtp_session.advance_timestamp(33); // 33ms entre frames
-
+    rtp_session.advance_timestamp(3000); 
+    
     Ok(())
 }

@@ -1,26 +1,19 @@
-use vpx_rs::{Encoder, EncoderConfig, RateControl, Timebase};
+use vpx_rs::{Encoder, EncoderConfig, EncoderFrameFlags, RateControl, Timebase};
 
 use crate::client::{
-    camera::{self, CameraController, HEIGHT, SharedFrame, WIDTH, decode_vp8, encode_frame},
+    camera::{self, CameraController, HEIGHT, SharedFrame, WIDTH, decode_vp8, encode_frame_vpx},
     commands::broadcast_frame,
     peer::{PeerState, SharedPeerState, VP8FrameBuffer},
     rtp::{RtpPacket, RtpSession},
     stun::create_binding_request,
 };
 use std::{
-    io::{self, Write},
-    net::UdpSocket,
-    num::NonZero,
-    sync::{
+    collections::HashMap, io::{self, Write}, net::UdpSocket, num::NonZero, sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender},
-    },
-    thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    }, thread::{self, JoinHandle}, time::{Duration, Instant}
 };
-
-//use image::{self};
 
 fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
     if let Some(peer) = state.get_peer_by_addr(addr) {
@@ -49,11 +42,24 @@ pub fn start_receiver_thread(
 ) -> JoinHandle<()> {
     thread::spawn(move || {
         let mut buffer = [0u8; 2048];
-
+        
+        let cleanup_handle = {
+            let peer_state = peer_state.clone();
+            let running = running.clone();
+            thread::spawn(move || {
+                while running.load(Ordering::SeqCst) {
+                    thread::sleep(Duration::from_millis(100)); 
+                    if let Ok(mut state) = peer_state.lock() {
+                        state.cleanup_stale_frames(Duration::from_millis(500)); 
+                    }
+                }
+            })
+        };
+        
         while running.load(Ordering::SeqCst) {
             match socket.recv_from(&mut buffer) {
                 Ok((size, addr)) => {
-                    // STUN Binding Request - responder automáticamente
+                    // --- 1. Manejo de STUN/Keepalive (SIN CAMBIOS) ---
                     if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
                         let mut response = Vec::new();
                         response.extend_from_slice(&[0x01, 0x01]);
@@ -68,151 +74,122 @@ pub fn start_receiver_thread(
                         continue;
                     }
 
-                    // STUN Response
-                    if size >= 20
-                        && buffer[0] == 0x01
-                        && buffer[1] == 0x01
-                        && let Ok(mut state) = peer_state.lock()
+                    if size >= 20 && buffer[0] == 0x01 && buffer[1] == 0x01
+                        || (size == 9 && &buffer[..9] == b"KEEPALIVE")
                     {
-                        activate_peer(&mut state, &addr);
-                        continue;
-                    }
-
-                    // Keepalive
-                    if size == 9
-                        && &buffer[..9] == b"KEEPALIVE"
-                        && let Ok(mut state) = peer_state.lock()
-                        && let Some(peer) = state.get_peer_by_addr(&addr)
-                    {
-                        let peer_id = peer.id.clone();
-                        state.update_last_seen(&peer_id);
-                        continue;
-                    }
-
-                    // Si el paquete es RTP
-                    if RtpPacket::is_rtp(&buffer[..size]) {
-                        println!("[DEBUG] Paquete RTP detectado, tamaño: {}", size);
-
-                        if let Ok(rtp_packet) = RtpPacket::from_bytes(&buffer[..size]) {
-                            println!(
-                                "[DEBUG] RTP parseado - timestamp: {}, marker: {}, payload size: {}",
-                                rtp_packet.header.timestamp,
-                                rtp_packet.header.marker,
-                                rtp_packet.payload.len()
-                            );
-
-                            if let Ok(mut state) = peer_state.lock() {
-                                if let Some(peer) = state.get_peer_by_addr(&addr) {
-                                    let peer_id = peer.id.clone();
-                                    println!("[DEBUG] Peer encontrado: {}", peer_id.0);
-                                    state.update_last_seen(&peer_id);
-
-                                    let should_decode = {
-                                        let vp8_buffer = state
-                                            .peers_vp8_buffers
-                                            .entry(peer_id.clone())
-                                            .or_insert(VP8FrameBuffer {
-                                                data: Vec::new(),
-                                                timestamp: 0,
-                                                started: false,
-                                            });
-
-                                        if rtp_packet.header.timestamp != vp8_buffer.timestamp {
-                                            println!(
-                                                "[DEBUG] Nuevo frame detectado - timestamp: {} -> {}",
-                                                vp8_buffer.timestamp, rtp_packet.header.timestamp
-                                            );
-                                            vp8_buffer.data.clear();
-                                            vp8_buffer.timestamp = rtp_packet.header.timestamp;
-                                            vp8_buffer.started = true;
-                                        }
-
-                                        if vp8_buffer.started {
-                                            vp8_buffer.data.extend_from_slice(&rtp_packet.payload);
-                                            println!(
-                                                "[DEBUG] Buffer acumulado: {} bytes",
-                                                vp8_buffer.data.len()
-                                            );
-                                        }
-
-                                        rtp_packet.header.marker
-                                    };
-
-                                    if should_decode {
-                                        println!(
-                                            "[DEBUG] Marker bit TRUE - intentando decodificar"
-                                        );
-
-                                        let vp8_data = state
-                                            .peers_vp8_buffers
-                                            .get(&peer_id)
-                                            .map(|buf| buf.data.clone())
-                                            .unwrap_or_default();
-
-                                        println!(
-                                            "[DEBUG] Datos VP8 a decodificar: {} bytes",
-                                            vp8_data.len()
-                                        );
-
-                                        if let Some(decoder) = state.peers_decoder.get_mut(&peer_id)
-                                        {
-                                            println!(
-                                                "[DEBUG] Decoder encontrado, decodificando..."
-                                            );
-                                            match decode_vp8(decoder, &vp8_data) {
-                                                Ok(rgb) => {
-                                                    println!(
-                                                        "[DEBUG] Frame decodificado exitosamente: {}x{}",
-                                                        rgb.width(),
-                                                        rgb.height()
-                                                    );
-                                                    if let Some(shared_frame) =
-                                                        state.peers_frames.get(&peer_id)
-                                                    {
-                                                        let (lock, cvar) = &**shared_frame;
-                                                        if let Ok(mut frame_lock) = lock.lock() {
-                                                            *frame_lock = Some(rgb);
-                                                            cvar.notify_all();
-                                                            println!(
-                                                                "[DEBUG] Frame actualizado y notificado"
-                                                            );
-                                                        }
-                                                    }
-                                                }
-                                                Err(e) => {
-                                                    eprintln!(
-                                                        "[RTP] Error decodificando VP8 del peer '{}': {:?}",
-                                                        peer_id.0, e
-                                                    );
-                                                }
-                                            }
-                                        } else {
-                                            println!(
-                                                "[DEBUG] ERROR: No se encontró decoder para peer"
-                                            );
-                                        }
-
-                                        if let Some(vp8_buffer) =
-                                            state.peers_vp8_buffers.get_mut(&peer_id)
-                                        {
-                                            vp8_buffer.data.clear();
-                                            vp8_buffer.started = false;
-                                            println!("[DEBUG] Buffer limpiado");
-                                        }
-                                    }
-                                } else {
-                                    println!("[DEBUG] No se encontró peer para addr: {}", addr);
-                                }
-                            } else {
-                                println!("[DEBUG] No se pudo obtener lock de peer_state");
-                            }
-                        } else {
-                            println!("[DEBUG] Error parseando RTP packet");
+                        if let Ok(mut state) = peer_state.lock() {
+                            activate_peer(&mut state, &addr); 
                         }
                         continue;
                     }
 
-                    // Si no es RTP, mostrarlo como texto raw
+
+                    // --- 2. Manejo de Paquetes RTP (Video VP8) ---
+
+                    if RtpPacket::is_rtp(&buffer[..size]) {
+                        
+                        let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
+                            Ok(p) => p,
+                            Err(_) => continue, 
+                        };
+                        
+                        let peer_id_clone;
+                        let peer_frame_clone;
+                        let mut decoder_to_use;
+                        let frame_to_decode_data; 
+                        let should_decode;
+
+                        { 
+                            let mut state = match peer_state.lock() {
+                                Ok(s) => s,
+                                Err(_) => continue,
+                            };
+
+                            let peer = match state.get_peer_by_addr(&addr) {
+                                Some(p) => p,
+                                None => continue,
+                            };
+                            
+                            peer_id_clone = peer.id.clone();
+                            state.update_last_seen(&peer_id_clone); 
+                            
+                            let peer_frames = state
+                                .peers_rtp_frames
+                                .entry(peer_id_clone.clone())
+                                .or_insert_with(HashMap::new);
+                                
+                            let vp8_buffer = peer_frames
+                                .entry(rtp_packet.header.timestamp)
+                                .or_insert(VP8FrameBuffer {
+                                    data: Vec::new(),
+                                    timestamp: rtp_packet.header.timestamp,
+                                    started: true,
+                                    received_time: Instant::now(),
+                                });
+                                
+                            vp8_buffer.data.extend_from_slice(&rtp_packet.payload);
+
+                            should_decode = rtp_packet.header.marker;
+                            
+                            if should_decode {
+                                frame_to_decode_data = peer_frames.remove(&rtp_packet.header.timestamp)
+                                    .unwrap_or_else(|| {
+                                        VP8FrameBuffer{data: Vec::new(), timestamp: 0, started: false, received_time: Instant::now()}
+                                    });
+                                
+                                decoder_to_use = state.peers_decoder.remove(&peer_id_clone)
+                                    .unwrap_or_else(|| {
+                                        vpx_rs::Decoder::new(vpx_rs::DecoderConfig::new(
+                                            vpx_rs::dec::CodecId::VP8,
+                                            camera::WIDTH,
+                                            camera::HEIGHT,
+                                        )).unwrap()
+                                    });
+                                
+                                peer_frame_clone = state.peers_frames.get(&peer_id_clone).cloned();
+
+                            } else {
+                                continue; 
+                            }
+                        }
+                        
+                        if should_decode {
+                            let mut rgb_frame = None;
+                            
+                            match decode_vp8(&mut decoder_to_use, &frame_to_decode_data.data) { 
+                                Ok(rgb) => {
+                                    rgb_frame = Some(rgb);
+                                }
+                                Err(e) => {
+                                    eprintln!(
+                                        "[RTP] Error decodificando VP8 del peer '{}' (TS {}): {:?}",
+                                        peer_id_clone.0, frame_to_decode_data.timestamp, e
+                                    );
+                                }
+                            }
+                            
+                            if let (Some(rgb), Some(shared_frame)) = (rgb_frame, peer_frame_clone) {
+                                let (lock, cvar) = &*shared_frame;
+                                if let Ok(mut frame_lock) = lock.lock() {
+                                    *frame_lock = Some(rgb);
+                                    cvar.notify_all();
+                                }
+                            }
+                        }
+
+                        {
+                            let mut state = match peer_state.lock() {
+                                Ok(s) => s,
+                                Err(_) => continue,
+                            };
+
+                            state.peers_decoder.insert(peer_id_clone, decoder_to_use);
+                        }
+                        
+                        continue;
+                    }
+
+                    // --- 3. Manejo de Mensajes Raw/Texto ---
                     if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
                         let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
                     }
@@ -225,9 +202,11 @@ pub fn start_receiver_thread(
                     continue;
                 }
 
-                Err(_) => break,
+                Err(_) => break, 
             }
         }
+        
+        let _ = cleanup_handle.join();
     })
 }
 
@@ -359,43 +338,6 @@ pub fn start_camera_thread(shared_frame: SharedFrame, camera_controller: Arc<Cam
         }
     });
 }
-/*pub fn start_sender_packets_thread(
-    frame: SharedFrame,
-    socket: Arc<UdpSocket>,
-    rtp_session: Arc<RtpSession>,
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    std::thread::spawn(move || {
-        let config = EncoderConfig::<u8>::new(
-            vpx_rs::enc::CodecId::VP8,
-            WIDTH,
-            HEIGHT,
-            Timebase {
-                num: NonZero::new(1).unwrap(),
-                den: NonZero::new(30).unwrap(),
-            },
-            RateControl::ConstantBitRate(8000),
-        )
-        .unwrap();
-
-        let mut encoder = Encoder::new(config).unwrap();
-
-        let (lock, condvar) = &*frame;
-
-        while running.load(Ordering::SeqCst) {
-            let mut frame_lock = lock.lock().unwrap();
-            frame_lock = condvar.wait(frame_lock).unwrap();
-            if let Some(frame) = frame_lock.as_ref()
-                && let Ok(encoded) = encode_frame(&mut encoder, frame)
-            {
-                let _ = broadcast_frame(encoded, &rtp_session, &socket, &peer_state);
-            }
-
-            std::thread::sleep(Duration::from_millis(33));
-        }
-    })
-}*/
 
 pub fn start_sender_packets_thread(
     frame: SharedFrame,
@@ -404,39 +346,80 @@ pub fn start_sender_packets_thread(
     peer_state: SharedPeerState,
     running: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
+    const FPS: u32 = 30;
+
     std::thread::spawn(move || {
-        let mut config = EncoderConfig::<u8>::new(
-            vpx_rs::enc::CodecId::VP8,
-            WIDTH,
-            HEIGHT,
-            Timebase {
-                num: NonZero::new(1).unwrap(),
-                den: NonZero::new(30).unwrap(),
-            },
-            RateControl::ConstantBitRate(8000),
-        )
-        .unwrap();
-
-        config.lag_in_frames = 0;
-        config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
-            min_dist: 0,
-            max_dist: 30,
-        };
-
-        let mut encoder = Encoder::new(config).unwrap();
         let (lock, condvar) = &*frame;
+        let mut frame_count = 0i64;
+        let target_frame_duration = Duration::from_millis(1000 / FPS as u64);
+
+        let mut encoder_opt: Option<Encoder<u8>> = None;
+        let mut current_width: u32 = 0;
+        let mut current_height: u32 = 0;
 
         while running.load(Ordering::SeqCst) {
+            let start_time = Instant::now();
+
             let mut frame_lock = lock.lock().unwrap();
             frame_lock = condvar.wait(frame_lock).unwrap();
 
-            if let Some(frame) = frame_lock.as_ref()
-                && let Ok(encoded) = encode_frame(&mut encoder, frame)
-            {
-                let _ = broadcast_frame(encoded, &rtp_session, &socket, &peer_state);
+            if let Some(frame) = frame_lock.as_ref() {
+                let w = frame.width();
+                let h = frame.height();
+
+                if encoder_opt.is_none() || w != current_width || h != current_height {
+                    encoder_opt = None;
+                    current_width = w;
+                    current_height = h;
+
+                    let mut config = EncoderConfig::<u8>::new(
+                        vpx_rs::enc::CodecId::VP8,
+                        w,
+                        h,
+                        Timebase {
+                            num: NonZero::new(1).unwrap(),
+                            den: NonZero::new(FPS).unwrap(),
+                        },
+                        RateControl::ConstantBitRate(300_000),
+                    ).unwrap();
+                    config.lag_in_frames = 0;
+                    config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
+                        min_dist: 0,
+                        max_dist: FPS,
+                    };
+                    match Encoder::<u8>::new(config) {
+                        Ok(enc) => encoder_opt = Some(enc),
+                        Err(e) => {
+                            eprintln!("[VP8] Error creando encoder para {}x{}: {:?}", w, h, e);
+                            continue;
+                        }
+                    }
+                }
+
+                if let Some(ref mut encoder) = encoder_opt {
+                    let deadline = vpx_rs::EncodingDeadline::Realtime;
+                    let mut flags = EncoderFrameFlags::empty();
+                    if frame_count == 0 {
+                        flags |= EncoderFrameFlags::FORCE_KF;
+                    }
+
+                    match encode_frame_vpx(encoder, frame, frame_count, 1, deadline, flags) {
+                        Ok(encoded) => {
+                            let _ = broadcast_frame(encoded, &rtp_session, &socket, &peer_state);
+                        }
+                        Err(e) => {
+                            eprintln!("[VP8 Encoder Error] Fallo al codificar frame {}: {}", frame_count, e);
+                        }
+                    }
+                }
             }
 
-            std::thread::sleep(Duration::from_millis(33));
+            let elapsed = start_time.elapsed();
+            if elapsed < target_frame_duration {
+                std::thread::sleep(target_frame_duration - elapsed);
+            }
+
+            frame_count += 1;
         }
     })
 }

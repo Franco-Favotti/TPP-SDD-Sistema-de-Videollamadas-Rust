@@ -81,27 +81,6 @@ impl Sdp {
             .first()
             .map(|c| SocketAddr::new(c.address, c.port))
     }
-
-    pub fn set_candidate_port(&mut self, port: u16) {
-        if let Some(candidate) = self.candidates.first_mut() {
-            candidate.port = port;
-        } else {
-            // Si no hay candidatos, crear uno por defecto en localhost
-            self.candidates.push(IceCandidate {
-                foundation: "1".to_string(),
-                component_id: 1,
-                transport: "UDP".to_string(),
-                priority: 2130706431,
-                address: "127.0.0.1".parse().unwrap(),
-                port,
-                typ: "host".to_string(),
-            });
-        }
-
-        // Actualizar tambiÃ©n el media_port y connection_address para consistencia
-        self.media_port = port;
-        self.connection_address = "127.0.0.1".to_string();
-    }
 }
 
 impl fmt::Display for Sdp {

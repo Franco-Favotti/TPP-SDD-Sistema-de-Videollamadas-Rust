@@ -9,7 +9,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
-    //time::Duration,
 };
 
 use crate::client::threads::start_sender_packets_thread;
@@ -123,12 +122,12 @@ impl Connection {
 
         let recv_handle =
             start_receiver_thread(socket.clone(), peer_state.clone(), running.clone(), msg_tx);
-        let keepalive_handle =
-            start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
-        let reconnect_handle =
-            start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
-        let cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
-        let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
+        //let keepalive_handle =
+        //    start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
+        //let reconnect_handle =
+        //    start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
+        //let cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
+        //let display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
         start_camera_thread(shared_frame.clone(), camera_controller.clone());
         let sender_packets = start_sender_packets_thread(
             shared_frame.clone(),
@@ -142,10 +141,10 @@ impl Connection {
 
         running.store(false, Ordering::SeqCst);
         let _ = recv_handle.join();
-        let _ = keepalive_handle.join();
-        let _ = reconnect_handle.join();
-        let _ = cleanup_handle.join();
-        let _ = display_handle.join();
+        //let _ = keepalive_handle.join();
+        //let _ = reconnect_handle.join();
+        //let _ = cleanup_handle.join();
+        //let _ = display_handle.join();
         let _ = sender_packets.join();
 
         Ok(())

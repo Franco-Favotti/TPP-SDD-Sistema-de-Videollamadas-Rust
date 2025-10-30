@@ -53,7 +53,6 @@ impl VideoScreen {
                 });
             }
 
-            // Cámara local
             let (frame_lock, _) = &*self.local_frame_camera;
             if let Ok(frame_lock) = frame_lock.lock() {
                 if let Some(frame) = &*frame_lock {
@@ -88,6 +87,14 @@ impl VideoScreen {
                         && let Some(frame) = &*frame_lock
                     {
                         let (w, h) = frame.dimensions();
+                        println!(
+                            "Frame {}x{}, raw size: {}, expected: {}",
+                            w,
+                            h,
+                            frame.as_raw().len(),
+                            (w * h * 3) as usize
+                        );
+
                         let color_image =
                             egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
                         let peer_id_str = peer_id.0.clone();

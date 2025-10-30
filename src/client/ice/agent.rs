@@ -1,5 +1,3 @@
-///logica del struct IceAgent
-
 use crate::client::ice::{
     candidate::{CandidatePair, CheckState},
     state::IceState,

@@ -1,5 +1,3 @@
-/// estados de ICE
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum IceState {
     New,

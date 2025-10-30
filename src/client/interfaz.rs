@@ -6,21 +6,16 @@ use crate::client::camera::{CameraController, SharedFrame};
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 
-// Importamos las pantallas
 use crate::client::ui::{
     login_screen::pedir_username, sdp_screen::SdpScreen, video_screen::VideoScreen,
 };
 
-/// Estados posibles de la interfaz
 #[derive(PartialEq)]
 enum ScreenState {
     Login,
     Sdp,
     Video,
 }
-
-/// Controlador principal de la interfaz gráfica.
-/// Decide qué pantalla mostrar y mantiene los datos compartidos.
 pub struct GuiApp {
     screen: ScreenState,
     username: Option<String>,
@@ -63,7 +58,6 @@ impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         match self.screen {
             ScreenState::Login => {
-                // Si todavía no se pidió username, abrir la ventana
                 if self.username.is_none() {
                     self.username = pedir_username();
                 }
@@ -76,7 +70,6 @@ impl eframe::App for GuiApp {
             }
 
             ScreenState::Sdp => {
-                // Inicializamos la pantalla si aún no existe
                 if self.sdp_screen.is_none() {
                     self.sdp_screen = Some(SdpScreen::new(
                         &self.sdp_local,
@@ -86,9 +79,7 @@ impl eframe::App for GuiApp {
                     ));
                 }
 
-                // Obtenemos referencia mutable a la pantalla
                 if let Some(sdp_screen) = &mut self.sdp_screen {
-                    // Si devuelve true, pasamos a Video
                     if sdp_screen.update(ctx) {
                         self.video_screen = Some(VideoScreen::new(
                             self.peer_state.clone(),
@@ -108,7 +99,6 @@ impl eframe::App for GuiApp {
             }
         }
 
-        // Redibuja cada 33 ms (≈30 FPS)
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
 }

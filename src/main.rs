@@ -11,14 +11,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conexion =
         Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?;
     let shared_frame: SharedFrame = Arc::new((
-        Mutex::new(None), // el frame inicial (None)
-        Condvar::new(),   // la condición (inicia "falsa", sin señal)
+        Mutex::new(None),
+        Condvar::new(),
     ));
 
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
-
-    //conexion.sdp_local.set_candidate_port(local_addr.port());
 
     let peer_state = create_peer_state(conexion.sdp_local.clone());
 

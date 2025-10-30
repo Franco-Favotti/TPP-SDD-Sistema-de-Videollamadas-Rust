@@ -25,6 +25,7 @@ pub struct VP8FrameBuffer {
     pub data: Vec<u8>,
     pub timestamp: u32,
     pub started: bool,
+    pub received_time: Instant,
 }
 
 #[derive(Debug)]
@@ -34,6 +35,7 @@ pub struct PeerState {
     pub peers_frames: HashMap<PeerId, SharedFrame>,
     pub peers_decoder: HashMap<PeerId, vpx_rs::Decoder>,
     pub peers_vp8_buffers: HashMap<PeerId, VP8FrameBuffer>,
+    pub peers_rtp_frames: HashMap<PeerId, HashMap<u32, VP8FrameBuffer>>
 }
 
 impl PeerState {
@@ -44,6 +46,7 @@ impl PeerState {
             peers_frames: HashMap::new(),
             peers_decoder: HashMap::new(),
             peers_vp8_buffers: HashMap::new(),
+            peers_rtp_frames: HashMap::new(),
         }
     }
 
@@ -96,7 +99,6 @@ impl PeerState {
         if let Some(peer) = self.peers.get_mut(peer_id) {
             peer.is_active = true;
             peer.last_seen = Instant::now();
-            println!("[Peer] '{}' marcado como activo", peer.ice_ufrag);
         }
     }
 
@@ -133,6 +135,28 @@ impl PeerState {
         });
 
         removed
+    }
+
+    pub fn cleanup_stale_frames(&mut self, timeout: Duration) {
+        let now = Instant::now();
+
+        for peer_id in self.peers.keys() {
+            if let Some(peer_frames) = self.peers_rtp_frames.get_mut(peer_id) {
+                peer_frames.retain(|&ts, buffer| {
+                    if now.duration_since(buffer.received_time) > timeout {
+                        eprintln!(
+                            "[Jitter Buffer] Frame {} (Peer {}) descartado: Timeout ({}ms)",
+                            ts,
+                            peer_id.0,
+                            timeout.as_millis()
+                        );
+                        false
+                    } else {
+                        true
+                    }
+                });
+            }
+        }
     }
 }
 
