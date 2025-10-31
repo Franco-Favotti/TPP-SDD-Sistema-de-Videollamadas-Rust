@@ -35,7 +35,7 @@ pub struct PeerState {
     pub peers_frames: HashMap<PeerId, SharedFrame>,
     pub peers_decoder: HashMap<PeerId, vpx_rs::Decoder>,
     pub peers_vp8_buffers: HashMap<PeerId, VP8FrameBuffer>,
-    pub peers_rtp_frames: HashMap<PeerId, HashMap<u32, VP8FrameBuffer>>
+    pub peers_rtp_frames: HashMap<PeerId, HashMap<u32, VP8FrameBuffer>>,
 }
 
 impl PeerState {
@@ -164,4 +164,184 @@ pub type SharedPeerState = Arc<Mutex<PeerState>>;
 
 pub fn create_peer_state(local_sdp: Sdp) -> SharedPeerState {
     Arc::new(Mutex::new(PeerState::new(local_sdp)))
+}
+
+#[cfg(test)]
+mod peer_tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::thread;
+    use std::time::Duration;
+
+    fn create_test_sdp(ufrag: &str, port: u16) -> Sdp {
+        let direcc_ip = "127.0.0.1".parse().unwrap();
+        let sdp = Sdp::generate(direcc_ip, port, ufrag);
+        sdp
+    }
+
+    fn create_test_local_sdp() -> Sdp {
+        create_test_sdp("local_user", 5000)
+    }
+
+    #[test]
+    fn test_peer_id_creation() {
+        let peer_id = PeerId("test_peer".to_string());
+        assert_eq!(peer_id.0, "test_peer");
+    }
+
+    #[test]
+    fn test_peer_id_equality() {
+        let peer1 = PeerId("peer1".to_string());
+        let peer2 = PeerId("peer1".to_string());
+        let peer3 = PeerId("peer3".to_string());
+
+        assert_eq!(peer1, peer2);
+        assert_ne!(peer1, peer3);
+    }
+
+    #[test]
+    fn test_peer_id_hash() {
+        use std::collections::HashSet;
+
+        let mut set = HashSet::new();
+        set.insert(PeerId("peer1".to_string()));
+        set.insert(PeerId("peer2".to_string()));
+        set.insert(PeerId("peer1".to_string())); // Duplicado
+
+        assert_eq!(set.len(), 2);
+    }
+
+    #[test]
+    fn test_peer_info_creation() {
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let peer_info = PeerInfo {
+            id: PeerId("test".to_string()),
+            remote_addr: addr,
+            ice_ufrag: "test_ufrag".to_string(),
+            last_seen: Instant::now(),
+            is_active: false,
+        };
+
+        assert_eq!(peer_info.id.0, "test");
+        assert_eq!(peer_info.remote_addr, addr);
+        assert_eq!(peer_info.ice_ufrag, "test_ufrag");
+        assert!(!peer_info.is_active);
+    }
+
+    #[test]
+    fn test_peer_state_new() {
+        let local_sdp = create_test_local_sdp();
+        let state = PeerState::new(local_sdp.clone());
+
+        assert_eq!(state.local_sdp.ice_ufrag, local_sdp.ice_ufrag);
+        assert!(state.peers.is_empty());
+        assert!(state.peers_frames.is_empty());
+        assert!(state.peers_decoder.is_empty());
+        assert!(state.peers_vp8_buffers.is_empty());
+    }
+
+    #[test]
+    fn test_add_peer_success() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let remote_sdp = create_test_sdp("remote_peer", 6000);
+        let result = state.add_peer(&remote_sdp);
+
+        assert!(result.is_ok());
+        let peer_id = result.unwrap();
+        assert_eq!(peer_id.0, "remote_peer");
+        assert_eq!(state.peers.len(), 1);
+        assert!(state.peers.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn test_add_peer_creates_frame_buffer() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let remote_sdp = create_test_sdp("peer_with_frame", 7000);
+        let peer_id = state.add_peer(&remote_sdp).unwrap();
+
+        assert!(state.peers_frames.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn test_add_peer_creates_decoder() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let remote_sdp = create_test_sdp("peer_with_decoder", 8000);
+        let peer_id = state.add_peer(&remote_sdp).unwrap();
+
+        assert!(state.peers_decoder.contains_key(&peer_id));
+    }
+
+    #[test]
+    fn test_add_multiple_peers() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let peer1_sdp = create_test_sdp("peer1", 6000);
+        let peer2_sdp = create_test_sdp("peer2", 7000);
+        let peer3_sdp = create_test_sdp("peer3", 8000);
+
+        let peer1_id = state.add_peer(&peer1_sdp).unwrap();
+        let peer2_id = state.add_peer(&peer2_sdp).unwrap();
+        let peer3_id = state.add_peer(&peer3_sdp).unwrap();
+
+        assert_eq!(state.peers.len(), 3);
+        assert_ne!(peer1_id, peer2_id);
+        assert_ne!(peer2_id, peer3_id);
+    }
+
+    #[test]
+    fn test_mark_active() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let remote_sdp = create_test_sdp("inactive_peer", 9000);
+        let peer_id = state.add_peer(&remote_sdp).unwrap();
+
+        // Inicialmente inactivo
+        assert!(!state.peers.get(&peer_id).unwrap().is_active);
+
+        // Marcar como activo
+        state.mark_active(&peer_id);
+        assert!(state.peers.get(&peer_id).unwrap().is_active);
+    }
+
+    #[test]
+    fn test_mark_active_updates_last_seen() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let remote_sdp = create_test_sdp("timing_peer", 10000);
+        let peer_id = state.add_peer(&remote_sdp).unwrap();
+
+        let initial_time = state.peers.get(&peer_id).unwrap().last_seen;
+
+        thread::sleep(Duration::from_millis(10));
+        state.mark_active(&peer_id);
+
+        let updated_time = state.peers.get(&peer_id).unwrap().last_seen;
+        assert!(updated_time > initial_time);
+    }
+
+    #[test]
+    fn test_update_last_seen() {
+        let local_sdp = create_test_local_sdp();
+        let mut state = PeerState::new(local_sdp);
+
+        let remote_sdp = create_test_sdp("seen_peer", 11000);
+        let peer_id = state.add_peer(&remote_sdp).unwrap();
+
+        let initial_time = state.peers.get(&peer_id).unwrap().last_seen;
+
+        thread::sleep(Duration::from_millis(10));
+        state.update_last_seen(&peer_id);
+
+        let updated_time = state.peers.get(&peer_id).unwrap().last_seen;
+        assert!(updated_time > initial_time);
+    }
 }

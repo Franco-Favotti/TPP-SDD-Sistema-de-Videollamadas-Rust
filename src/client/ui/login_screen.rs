@@ -1,4 +1,4 @@
-use eframe::{egui, NativeOptions};
+use eframe::{NativeOptions, egui};
 use std::sync::{Arc, Mutex};
 
 /// Estado interno de la ventana de login.
@@ -87,5 +87,91 @@ pub fn pedir_username() -> Option<String> {
         Some(final_state.username().trim().to_string())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod login_window_tests {
+    use super::*;
+
+    #[test]
+    fn test_login_window_new() {
+        let window = LoginWindow::new();
+        assert!(window.username().is_empty());
+        assert!(!window.accepted());
+    }
+
+    #[test]
+    fn test_login_window_default() {
+        let window = LoginWindow::default();
+        assert!(window.username().is_empty());
+        assert!(!window.accepted());
+    }
+
+    #[test]
+    fn test_login_window_username_getter() {
+        let mut window = LoginWindow::new();
+        window.username = "alice".to_string();
+        assert_eq!(window.username(), "alice");
+    }
+
+    #[test]
+    fn test_login_window_accepted_getter() {
+        let mut window = LoginWindow::new();
+        window.accepted = true;
+        assert!(window.accepted());
+    }
+
+    #[test]
+    fn test_login_window_state_changes() {
+        let mut window = LoginWindow::new();
+
+        assert!(window.username.is_empty());
+        assert!(!window.accepted);
+
+        window.username = "testuser".to_string();
+        window.accepted = true;
+
+        assert_eq!(window.username, "testuser");
+        assert!(window.accepted);
+    }
+
+    #[test]
+    fn test_login_window_empty_username() {
+        let window = LoginWindow::new();
+        assert_eq!(window.username(), "");
+    }
+
+    #[test]
+    fn test_login_window_long_username() {
+        let mut window = LoginWindow::new();
+        let long_name = "a".repeat(1000);
+        window.username = long_name.clone();
+        assert_eq!(window.username(), long_name);
+    }
+
+    #[test]
+    fn test_login_window_special_characters() {
+        let mut window = LoginWindow::new();
+        window.username = "user@#$%^&*()".to_string();
+        assert_eq!(window.username(), "user@#$%^&*()");
+    }
+
+    #[test]
+    fn test_login_window_utf8_username() {
+        let mut window = LoginWindow::new();
+        window.username = "用户名🎮".to_string();
+        assert_eq!(window.username(), "用户名🎮");
+    }
+
+    #[test]
+    fn test_login_window_accepted_toggle() {
+        let mut window = LoginWindow::new();
+
+        assert!(!window.accepted());
+        window.accepted = true;
+        assert!(window.accepted());
+        window.accepted = false;
+        assert!(!window.accepted());
     }
 }

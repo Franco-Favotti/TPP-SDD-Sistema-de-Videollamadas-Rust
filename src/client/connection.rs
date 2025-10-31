@@ -199,3 +199,109 @@ impl Connection {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::sync::Arc;
+
+    #[test]
+    fn test_connection_sdp_generation() {
+        // Mock de pedir_username para testing
+        // En un entorno real, necesitarías mockear la función pedir_username
+        // Por ahora, este test asume que se puede crear una Connection
+
+        let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+        let local_port = 5000u16;
+        let username = "test_user";
+
+        let sdp = Sdp::generate(local_ip, local_port, username);
+
+        // Verificar que el SDP contiene información esperada
+        assert!(sdp.to_string().contains(username));
+        assert!(sdp.to_string().contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn test_socket_binding() {
+        // Test de binding de socket UDP
+        let socket_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 0);
+
+        let socket = UdpSocket::bind(socket_addr);
+        assert!(socket.is_ok());
+
+        let socket = socket.unwrap();
+        let local_addr = socket.local_addr();
+        assert!(local_addr.is_ok());
+
+        let local_addr = local_addr.unwrap();
+        assert_eq!(local_addr.ip(), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+    }
+
+    #[test]
+    fn test_connection_clone() {
+        let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+        let sdp = Sdp::generate(local_ip, 5000, "test_user");
+        let ssrc = RtpSession::generate_ssrc();
+        let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
+
+        let conn = Connection {
+            sdp_local: sdp.clone(),
+            rtp_session: rtp_session.clone(),
+            socket: socket.clone(),
+            username: "test_user".to_string(),
+        };
+
+        let conn_clone = conn.clone();
+
+        // Verificar que el clone funciona correctamente
+        assert_eq!(conn.username, conn_clone.username);
+        assert_eq!(Arc::strong_count(&conn.rtp_session), 3); // Original + clone + test var
+    }
+
+    #[test]
+    fn test_atomic_bool_operations() {
+        let running = Arc::new(AtomicBool::new(true));
+        assert!(running.load(Ordering::SeqCst));
+
+        running.store(false, Ordering::SeqCst);
+        assert!(!running.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn test_mpsc_channel_creation() {
+        let (tx, rx) = mpsc::channel::<String>();
+
+        tx.send("test_message".to_string()).unwrap();
+        let received = rx.recv().unwrap();
+
+        assert_eq!(received, "test_message");
+    }
+
+    #[test]
+    fn test_local_ip_fallback() {
+        // Test del fallback a localhost cuando no se puede obtener IP local
+        let fallback_ip: Result<IpAddr, _> = "127.0.0.1".parse();
+        assert!(fallback_ip.is_ok());
+        assert_eq!(
+            fallback_ip.unwrap(),
+            IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))
+        );
+    }
+
+    #[test]
+    fn test_username_validation() {
+        let valid_usernames = vec!["user123", "test_user", "alice"];
+        let invalid_usernames = vec!["", "   ", "\n"];
+
+        for username in valid_usernames {
+            assert!(!username.trim().is_empty());
+        }
+
+        for username in invalid_usernames {
+            assert!(username.trim().is_empty());
+        }
+    }
+}

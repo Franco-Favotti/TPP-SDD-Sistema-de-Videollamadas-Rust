@@ -124,3 +124,166 @@ impl VideoScreen {
         });
     }
 }
+
+#[cfg(test)]
+mod video_screen_tests {
+    use super::*;
+    use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
+    //use std::collections::HashMap;
+    use crate::client::camera::{CameraController, SharedFrame /* , WIDTH, HEIGHT*/};
+    use crate::client::peer::{PeerState, SharedPeerState};
+    use crate::client::sdp::Sdp;
+    //use image::{ImageBuffer, Rgb};
+
+    fn create_test_sdp() -> Sdp {
+        /*let mut sdp = Sdp::new();
+        sdp.ice_ufrag = "test_user".to_string();
+        sdp.media_port = 5000;
+        sdp.connection_address = "127.0.0.1".to_string();
+        sdp*/
+        let direcc_ip = "127.0.0.1".parse().unwrap();
+        let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
+        sdp
+    }
+
+    fn create_test_peer_state() -> SharedPeerState {
+        let local_sdp = create_test_sdp();
+        Arc::new(Mutex::new(PeerState::new(local_sdp)))
+    }
+
+    fn create_test_shared_frame() -> SharedFrame {
+        Arc::new((Mutex::new(None), Condvar::new()))
+    }
+
+    #[test]
+    fn test_video_screen_creation() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let screen = VideoScreen::new(peer_state, shared_frame, None, running);
+
+        assert!(screen.remote_textures.is_empty());
+        assert_eq!(screen.status, "Transmisión activa");
+    }
+
+    #[test]
+    fn test_video_screen_initial_state() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let screen = VideoScreen::new(peer_state, shared_frame, None, running.clone());
+
+        assert!(running.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(screen.camera_controller.is_none());
+        assert_eq!(screen.status, "Transmisión activa");
+    }
+
+    #[test]
+    fn test_video_screen_with_camera_controller() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+        let camera = Some(Arc::new(CameraController::new()));
+
+        let screen = VideoScreen::new(peer_state, shared_frame, camera.clone(), running);
+
+        assert!(screen.camera_controller.is_some());
+        if let Some(ctrl) = &screen.camera_controller {
+            assert!(!ctrl.is_running());
+        }
+    }
+
+    #[test]
+    fn test_video_screen_without_camera_controller() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let screen = VideoScreen::new(peer_state, shared_frame, None, running);
+
+        assert!(screen.camera_controller.is_none());
+    }
+
+    #[test]
+    fn test_video_screen_remote_textures_empty() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let screen = VideoScreen::new(peer_state, shared_frame, None, running);
+
+        assert!(screen.remote_textures.is_empty());
+        assert_eq!(screen.remote_textures.len(), 0);
+    }
+
+    #[test]
+    fn test_video_screen_status_updates() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let mut screen = VideoScreen::new(peer_state, shared_frame, None, running);
+
+        screen.status = "Cámara activada".to_string();
+        assert_eq!(screen.status, "Cámara activada");
+
+        screen.status = "Cámara desactivada".to_string();
+        assert_eq!(screen.status, "Cámara desactivada");
+    }
+    #[test]
+    fn test_video_screen_camera_start_simulation() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+        let camera = Arc::new(CameraController::new());
+
+        let mut screen = VideoScreen::new(peer_state, shared_frame, Some(camera.clone()), running);
+
+        if let Some(ctrl) = &screen.camera_controller {
+            ctrl.start_camera();
+            screen.status = "Camara: ON".to_string();
+
+            assert!(ctrl.is_running());
+            assert_eq!(screen.status, "Camara: ON");
+        }
+    }
+
+    #[test]
+    fn test_video_screen_camera_stop_simulation() {
+        let peer_state = create_test_peer_state();
+        let shared_frame = create_test_shared_frame();
+        let running = Arc::new(AtomicBool::new(true));
+        let camera = Arc::new(CameraController::new());
+
+        let mut screen = VideoScreen::new(peer_state, shared_frame, Some(camera.clone()), running);
+
+        if let Some(ctrl) = &screen.camera_controller {
+            ctrl.start_camera();
+            assert!(ctrl.is_running());
+
+            ctrl.stop_camera();
+            screen.status = "Camara: OFF".to_string();
+
+            assert!(!ctrl.is_running());
+            assert_eq!(screen.status, "Camara: OFF");
+        }
+    }
+
+    #[test]
+    fn test_video_screen_multiple_instances() {
+        let peer_state1 = create_test_peer_state();
+        let peer_state2 = create_test_peer_state();
+        let shared_frame1 = create_test_shared_frame();
+        let shared_frame2 = create_test_shared_frame();
+        let running1 = Arc::new(AtomicBool::new(true));
+        let running2 = Arc::new(AtomicBool::new(true));
+
+        let screen1 = VideoScreen::new(peer_state1, shared_frame1, None, running1);
+        let screen2 = VideoScreen::new(peer_state2, shared_frame2, None, running2);
+
+        assert!(screen1.remote_textures.is_empty());
+        assert!(screen2.remote_textures.is_empty());
+    }
+}

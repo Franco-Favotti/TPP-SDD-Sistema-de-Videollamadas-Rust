@@ -268,7 +268,7 @@ pub fn broadcast_frame(
     socket: &Arc<UdpSocket>,
     peer_state: &SharedPeerState,
 ) -> Result<(), Error> {
-    const MAX_PAYLOAD_SIZE: usize = 1400; 
+    const MAX_PAYLOAD_SIZE: usize = 1400;
 
     let state = lock_peer_state(peer_state)?;
     let active = state.get_active_peers();
@@ -289,13 +289,16 @@ pub fn broadcast_frame(
 
         for peer in &active {
             if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {
-                eprintln!("[UDP Send Error] Fallo al enviar paquete a {:?}", peer.remote_addr);
+                eprintln!(
+                    "[UDP Send Error] Fallo al enviar paquete a {:?}",
+                    peer.remote_addr
+                );
             }
         }
         std::thread::sleep(std::time::Duration::from_micros(100));
     }
 
-    rtp_session.advance_timestamp(3000); 
-    
+    rtp_session.advance_timestamp(3000);
+
     Ok(())
 }

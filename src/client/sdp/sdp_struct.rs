@@ -120,3 +120,195 @@ impl fmt::Display for Sdp {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod sdp_struct_tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    #[test]
+    fn test_ice_candidate_creation() {
+        let candidate = IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        };
+
+        assert_eq!(candidate.foundation, "1");
+        assert_eq!(candidate.component_id, 1);
+        assert_eq!(candidate.transport, "UDP");
+        assert_eq!(candidate.priority, 2130706431);
+        assert_eq!(candidate.port, 5000);
+        assert_eq!(candidate.typ, "host");
+    }
+
+    #[test]
+    fn test_sdp_default() {
+        let sdp = Sdp::default();
+
+        assert_eq!(sdp.version, 0);
+        assert!(sdp.origin_username.is_empty());
+        assert!(sdp.candidates.is_empty());
+        assert_eq!(sdp.media_port, 0);
+    }
+
+    #[test]
+    fn test_sdp_generate() {
+        let local_ip: IpAddr = "192.168.1.100".parse().unwrap();
+        let port = 5000;
+        let username = "alice";
+
+        let sdp = Sdp::generate(local_ip, port, username);
+
+        assert_eq!(sdp.version, 0);
+        assert_eq!(sdp.origin_username, "alice");
+        assert_eq!(sdp.media_port, port);
+        assert_eq!(sdp.ice_ufrag, "user_alice");
+        assert!(sdp.ice_pwd.starts_with("pass_"));
+        assert_eq!(sdp.candidates.len(), 1);
+    }
+
+    #[test]
+    fn test_sdp_generate_candidate() {
+        let local_ip: IpAddr = "10.0.0.1".parse().unwrap();
+        let port = 8000;
+        let username = "bob";
+
+        let sdp = Sdp::generate(local_ip, port, username);
+
+        let candidate = &sdp.candidates[0];
+        assert_eq!(candidate.address, local_ip);
+        assert_eq!(candidate.port, port);
+        assert_eq!(candidate.typ, "host");
+    }
+
+    #[test]
+    fn test_sdp_get_candidate_addr_some() {
+        let mut sdp = Sdp::default();
+        sdp.candidates.push(IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        });
+
+        let addr = sdp.get_candidate_addr();
+        assert!(addr.is_some());
+        assert_eq!(addr.unwrap().port(), 5000);
+    }
+
+    #[test]
+    fn test_sdp_get_candidate_addr_none() {
+        let sdp = Sdp::default();
+        let addr = sdp.get_candidate_addr();
+        assert!(addr.is_none());
+    }
+
+    #[test]
+    fn test_sdp_display_format() {
+        let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
+        let sdp = Sdp::generate(local_ip, 5000, "alice");
+
+        let sdp_str = sdp.to_string();
+
+        assert!(sdp_str.contains("v=0"));
+        assert!(sdp_str.contains("o=alice"));
+        assert!(sdp_str.contains("m=application 5000"));
+        assert!(sdp_str.contains("a=ice-ufrag:user_alice"));
+        assert!(sdp_str.contains("a=candidate:"));
+    }
+
+    #[test]
+    fn test_sdp_display_multiple_candidates() {
+        let mut sdp = Sdp::default();
+        sdp.candidates.push(IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        });
+        sdp.candidates.push(IceCandidate {
+            foundation: "2".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706430,
+            address: "192.168.1.2".parse().unwrap(),
+            port: 5001,
+            typ: "host".to_string(),
+        });
+
+        let sdp_str = sdp.to_string();
+        let candidate_lines: Vec<&str> = sdp_str
+            .lines()
+            .filter(|l| l.starts_with("a=candidate:"))
+            .collect();
+
+        assert_eq!(candidate_lines.len(), 2);
+    }
+
+    #[test]
+    fn test_sdp_ice_options_format() {
+        let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
+        let sdp = Sdp::generate(local_ip, 5000, "alice");
+
+        let sdp_str = sdp.to_string();
+        assert!(sdp_str.contains("a=ice-options:trickle"));
+    }
+
+    #[test]
+    fn test_ice_candidate_clone() {
+        let candidate = IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        };
+
+        let cloned = candidate.clone();
+        assert_eq!(candidate.foundation, cloned.foundation);
+        assert_eq!(candidate.port, cloned.port);
+    }
+
+    #[test]
+    fn test_sdp_clone() {
+        let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
+        let sdp = Sdp::generate(local_ip, 5000, "alice");
+
+        let cloned = sdp.clone();
+        assert_eq!(sdp.origin_username, cloned.origin_username);
+        assert_eq!(sdp.media_port, cloned.media_port);
+        assert_eq!(sdp.candidates.len(), cloned.candidates.len());
+    }
+
+    #[test]
+    fn test_sdp_generate_unique_session_ids() {
+        let ip: IpAddr = "192.168.1.1".parse().unwrap();
+        let sdp1 = Sdp::generate(ip, 5000, "alice");
+        let sdp2 = Sdp::generate(ip, 5000, "bob");
+
+        // Los session_id deberÃ­an ser diferentes (basados en timestamp)
+        assert_ne!(sdp1.session_id, sdp2.session_id);
+    }
+
+    #[test]
+    fn test_sdp_ipv6_support() {
+        let ipv6: IpAddr = "fe80::1".parse().unwrap();
+        let sdp = Sdp::generate(ipv6, 5000, "alice");
+
+        assert_eq!(sdp.candidates[0].address, ipv6);
+        assert!(sdp.to_string().contains("fe80::1"));
+    }
+}

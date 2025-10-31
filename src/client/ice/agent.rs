@@ -167,3 +167,217 @@ impl IceAgent {
             })
     }
 }
+
+#[cfg(test)]
+mod ice_agent_tests {
+    use super::*;
+    use crate::client::sdp::Sdp;
+    use std::net::IpAddr;
+
+    fn create_test_sdp(username: &str, port: u16) -> Sdp {
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        Sdp::generate(ip, port, username)
+    }
+
+    #[test]
+    fn test_ice_agent_creation_controlling() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let result = IceAgent::new(local_sdp, remote_sdp, true);
+        assert!(result.is_ok());
+
+        let agent = result.unwrap();
+        assert!(agent.controlling);
+    }
+
+    #[test]
+    fn test_ice_agent_creation_controlled() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let result = IceAgent::new(local_sdp, remote_sdp, false);
+        assert!(result.is_ok());
+
+        let agent = result.unwrap();
+        assert!(!agent.controlling);
+    }
+
+    #[test]
+    fn test_ice_agent_initial_state() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+
+        let state = agent.state.lock().unwrap();
+        assert!(matches!(*state, IceState::New));
+    }
+
+    #[test]
+    fn test_ice_agent_generate_candidate_pairs() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        let result = agent.generate_candidate_pairs();
+
+        assert!(result.is_ok());
+        let pairs = agent.candidate_pairs.lock().unwrap();
+        assert!(!pairs.is_empty());
+    }
+
+    #[test]
+    fn test_ice_agent_pair_priority_calculation() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        agent.generate_candidate_pairs().unwrap();
+
+        let pairs = agent.candidate_pairs.lock().unwrap();
+        assert!(!pairs.is_empty());
+        assert!(pairs[0].priority > 0);
+    }
+
+    #[test]
+    fn test_ice_agent_pairs_sorted_by_priority() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        agent.generate_candidate_pairs().unwrap();
+
+        let pairs = agent.candidate_pairs.lock().unwrap();
+        if pairs.len() > 1 {
+            for i in 0..pairs.len() - 1 {
+                assert!(pairs[i].priority >= pairs[i + 1].priority);
+            }
+        }
+    }
+
+    #[test]
+    fn test_ice_agent_no_local_candidate() {
+        let mut local_sdp = create_test_sdp("alice", 5000);
+        local_sdp.candidates.clear();
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let result = IceAgent::new(local_sdp, remote_sdp, true);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_ice_agent_get_selected_socket_no_pair() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        let result = agent.get_selected_socket();
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_ice_agent_get_remote_addr_no_pair() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        let result = agent.get_remote_addr();
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_ice_agent_socket_creation() {
+        let local_sdp = create_test_sdp("alice", 0); // Port 0 = cualquier puerto disponible
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let result = IceAgent::new(local_sdp, remote_sdp, true);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_ice_agent_multiple_local_candidates() {
+        let mut local_sdp = create_test_sdp("alice", 5000);
+        local_sdp.candidates.push(IceCandidate {
+            foundation: "2".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706430,
+            address: "127.0.0.1".parse().unwrap(),
+            port: 5001,
+            typ: "host".to_string(),
+        });
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        agent.generate_candidate_pairs().unwrap();
+
+        let pairs = agent.candidate_pairs.lock().unwrap();
+        assert_eq!(pairs.len(), 2); // 2 local * 1 remote = 2 pairs
+    }
+
+    #[test]
+    fn test_ice_agent_multiple_remote_candidates() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let mut remote_sdp = create_test_sdp("bob", 6000);
+        remote_sdp.candidates.push(IceCandidate {
+            foundation: "2".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706430,
+            address: "127.0.0.1".parse().unwrap(),
+            port: 6001,
+            typ: "host".to_string(),
+        });
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+        agent.generate_candidate_pairs().unwrap();
+
+        let pairs = agent.candidate_pairs.lock().unwrap();
+        assert_eq!(pairs.len(), 2); // 1 local * 2 remote = 2 pairs
+    }
+
+    #[test]
+    fn test_ice_agent_state_transitions() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent = IceAgent::new(local_sdp, remote_sdp, true).unwrap();
+
+        // Estado inicial
+        {
+            let state = agent.state.lock().unwrap();
+            assert!(matches!(*state, IceState::New));
+        }
+
+        // No podemos probar connectivity checks sin red real,
+        // pero podemos verificar que el estado se puede cambiar
+        {
+            *agent.state.lock().unwrap() = IceState::Checking;
+            let state = agent.state.lock().unwrap();
+            assert!(matches!(*state, IceState::Checking));
+        }
+    }
+
+    #[test]
+    fn test_ice_agent_controlling_vs_controlled_priority() {
+        let local_sdp = create_test_sdp("alice", 5000);
+        let remote_sdp = create_test_sdp("bob", 6000);
+
+        let agent_controlling = IceAgent::new(local_sdp.clone(), remote_sdp.clone(), true).unwrap();
+        let agent_controlled = IceAgent::new(local_sdp, remote_sdp, false).unwrap();
+
+        agent_controlling.generate_candidate_pairs().unwrap();
+        agent_controlled.generate_candidate_pairs().unwrap();
+
+        let pairs_controlling = agent_controlling.candidate_pairs.lock().unwrap();
+        let pairs_controlled = agent_controlled.candidate_pairs.lock().unwrap();
+
+        // Las prioridades deberían ser diferentes según el rol
+        if !pairs_controlling.is_empty() && !pairs_controlled.is_empty() {
+            assert_ne!(pairs_controlling[0].priority, pairs_controlled[0].priority);
+        }
+    }
+}

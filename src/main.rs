@@ -10,10 +10,7 @@ use std::thread;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let conexion =
         Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?;
-    let shared_frame: SharedFrame = Arc::new((
-        Mutex::new(None),
-        Condvar::new(),
-    ));
+    let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
 
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
