@@ -1,9 +1,11 @@
 use eframe::egui;
 use std::collections::HashMap;
+use std::net::UdpSocket;
 use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::client::camera::{CameraController, SharedFrame};
 use crate::client::peer::SharedPeerState;
+use crate::client::rtp::RtpSession;
 use crate::client::sdp::Sdp;
 
 use crate::client::ui::{
@@ -28,6 +30,8 @@ pub struct GuiApp {
     remote_textures: HashMap<String, egui::TextureHandle>,
     sdp_screen: Option<SdpScreen>,
     video_screen: Option<VideoScreen>,
+    socket: Arc<UdpSocket>,
+    rtp_session: Arc<RtpSession>,
 }
 
 impl GuiApp {
@@ -38,6 +42,8 @@ impl GuiApp {
         local_frame_camera: SharedFrame,
         running: Arc<AtomicBool>,
         username: String,
+        socket: Arc<UdpSocket>,
+        rtp_session: Arc<RtpSession>,
     ) -> Self {
         Self {
             screen: ScreenState::Login,
@@ -50,6 +56,8 @@ impl GuiApp {
             remote_textures: HashMap::new(),
             sdp_screen: None,
             video_screen: None,
+            socket,
+            rtp_session,
         }
     }
 }
@@ -76,6 +84,7 @@ impl eframe::App for GuiApp {
                         self.peer_state.clone(),
                         self.running.clone(),
                         self.camera_controller.clone(),
+                        self.rtp_session.clone()
                     ));
                 }
 
@@ -86,6 +95,8 @@ impl eframe::App for GuiApp {
                             self.local_frame_camera.clone(),
                             self.camera_controller.clone(),
                             self.running.clone(),
+                            self.socket.clone(),
+                            self.rtp_session.clone(),
                         ));
                         self.screen = ScreenState::Video;
                     }

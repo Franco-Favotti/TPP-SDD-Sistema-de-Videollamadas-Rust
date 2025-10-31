@@ -37,16 +37,6 @@ pub struct Connection {
 
 impl Connection {
     pub fn new_interactive() -> Result<Self, Error> {
-        /*print!("Ingresa tu nombre de usuario: ");
-        io::stdout()
-            .flush()
-            .map_err(|e| Error::CriticalIO(format!("Error flushing: {}", e)))?;
-
-        let mut username = String::new();
-        io::stdin()
-            .read_line(&mut username)
-            .map_err(|e| Error::CriticalIO(format!("Error leyendo username: {}", e)))?;
-        let username = username.trim();*/
         let username = match pedir_username() {
             Some(name) => name.to_string(),
             None => {

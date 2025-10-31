@@ -137,10 +137,17 @@ impl RtpPacket {
             return false;
         }
 
-        // Verificar que la versión sea 2
         let version = bytes[0] >> 6;
-        version == 2
+        if version != 2 {
+            return false;
+        }
+
+        let pt = bytes[1] & 0x7F; // RTCP usa valores > 127 si se interpretara igual
+
+        // RTP usa payload types fuera del rango RTCP
+        !(200..=204).contains(&pt)
     }
+
 }
 
 /// Sesión RTP que mantiene el estado para enviar/recibir paquetes

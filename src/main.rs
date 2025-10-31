@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?;
     let shared_frame: SharedFrame = Arc::new((
         Mutex::new(None),
-        Condvar::new(),
+        Condvar::new(), 
     ));
 
     let running = Arc::new(AtomicBool::new(true));
@@ -47,6 +47,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shared_frame.clone(),
         running.clone(),
         conexion.username.clone(),
+        conexion.socket.clone(),
+        conexion.rtp_session.clone()
     );
 
     eframe::run_native(
