@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    net::SocketAddr,
+    net::{SocketAddr, UdpSocket},
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
@@ -156,6 +156,30 @@ impl PeerState {
                     }
                 });
             }
+        }
+    }
+
+    pub fn disconnect_all_peers_and_cleanup(&mut self, socket: &UdpSocket, ssrc: u32) {
+        let active_peers: Vec<(PeerId, SocketAddr)> = self
+            .peers
+            .iter()
+            .filter(|(_, info)| info.is_active)
+            .map(|(id, info)| (id.clone(), info.remote_addr))
+            .collect();
+
+        for (peer_id, addr) in active_peers {
+
+            // Limpieza local por peer
+            self.peers.remove(&peer_id);
+            self.peers_frames.remove(&peer_id);
+            self.peers_decoder.remove(&peer_id);
+            self.peers_vp8_buffers.remove(&peer_id);
+            self.peers_rtp_frames.remove(&peer_id);
+        }
+
+        // Como medida de seguridad, también desactivar cualquier peer restante
+        for (_id, p) in self.peers.iter_mut() {
+            p.is_active = false;
         }
     }
 }

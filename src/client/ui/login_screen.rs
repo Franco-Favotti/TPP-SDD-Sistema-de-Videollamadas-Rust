@@ -1,7 +1,6 @@
 use eframe::{NativeOptions, egui};
 use std::sync::{Arc, Mutex};
 
-///Estado interno de la ventana de login.
 #[derive(Default)]
 pub struct LoginWindow {
     username: String,
@@ -25,7 +24,6 @@ impl LoginWindow {
     }
 }
 
-///Aplicación de login simple (pantalla inicial)
 pub struct LoginApp {
     state: Arc<Mutex<LoginWindow>>,
 }
@@ -68,7 +66,6 @@ impl eframe::App for LoginApp {
     }
 }
 
-///Abre una ventana de login y devuelve el nombre de usuario ingresado (si fue aceptado)
 pub fn pedir_username() -> Option<String> {
     let shared = Arc::new(Mutex::new(LoginWindow::new()));
     let shared_for_app = shared.clone();

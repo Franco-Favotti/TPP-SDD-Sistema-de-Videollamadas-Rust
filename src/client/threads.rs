@@ -5,6 +5,7 @@ use crate::client::{
     commands::broadcast_frame,
     peer::{PeerState, SharedPeerState, VP8FrameBuffer},
     rtp::{RtpPacket, RtpSession},
+    rtcp::{RtcpPacket, RtcpPacketType},
     stun::create_binding_request,
 };
 //use std::sync::mpsc;
@@ -66,7 +67,7 @@ pub fn start_receiver_thread(
         while running.load(Ordering::SeqCst) {
             match socket.recv_from(&mut buffer) {
                 Ok((size, addr)) => {
-                    // --- 1. Manejo de STUN/Keepalive (SIN CAMBIOS) ---
+                    // --- 1. Manejo de STUN/Keepalive ---
                     if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
                         let mut response = Vec::new();
                         response.extend_from_slice(&[0x01, 0x01]);
@@ -90,9 +91,42 @@ pub fn start_receiver_thread(
                         continue;
                     }
 
-                    // --- 2. Manejo de Paquetes RTP (Video VP8) ---
 
+                    // --- 4. Manejo de Paquetes RTCP ---
+                    println!("Antes de entrar a is_rtcp");
+                    if RtcpPacket::is_rtcp(&buffer[..size]){
+                        println!("Despues de entrar a is_rtcp");
+                        let rtcp_packet = RtcpPacket::from_bytes(&buffer[..size]);
+
+                        let tipo = rtcp_packet.header.packet_type;
+                        let ssrc = rtcp_packet.ssrc;
+                        println!("[RTCP] Paquete BYE recibido de SSRC {}. ", ssrc);
+                        match tipo { 
+                            RtcpPacketType::Bye => {
+                                // Aca deberiamos sacar al peer del hashmap de peers 
+                                    
+                                let _state = match peer_state.lock() {
+                                    Ok(s) => s, 
+                                    Err(_) => continue,
+                                };
+                                
+                                // state.peers.remove();
+                                
+
+                            }
+                            _ => {
+
+                            }
+                        }
+
+                        
+                    }
+
+
+                    // --- 2. Manejo de Paquetes RTP (Video VP8) ---
+                    println!("Antes de entrar a is_rtp");
                     if RtpPacket::is_rtp(&buffer[..size]) {
+                        println!("Despues de entrar a is_rtp");
                         let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
                             Ok(p) => p,
                             Err(_) => continue,
@@ -204,6 +238,9 @@ pub fn start_receiver_thread(
                     if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
                         let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
                     }
+
+
+
                 }
 
                 Err(e)

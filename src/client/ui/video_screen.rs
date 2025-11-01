@@ -1,8 +1,10 @@
 use crate::client::camera::{CameraController, SharedFrame};
 use crate::client::peer::SharedPeerState;
+use crate::client::rtp::RtpSession;
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool};
+use crate::client::rtcp;
 
 pub struct VideoScreen {
     pub peer_state: SharedPeerState,
@@ -11,6 +13,8 @@ pub struct VideoScreen {
     pub remote_textures: HashMap<String, egui::TextureHandle>,
     pub status: String,
     pub running: Arc<AtomicBool>,
+    pub socket: Arc<std::net::UdpSocket>,
+    pub rtp_session: Arc<RtpSession>,
 }
 
 impl VideoScreen {
@@ -19,6 +23,8 @@ impl VideoScreen {
         local_frame_camera: SharedFrame,
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
+        socket: Arc<std::net::UdpSocket>,
+        rtp_session: Arc<RtpSession>,
     ) -> Self {
         Self {
             peer_state,
@@ -27,6 +33,8 @@ impl VideoScreen {
             remote_textures: HashMap::new(),
             status: "Transmisión activa".into(),
             running,
+            socket,
+            rtp_session,
         }
     }
 
@@ -49,6 +57,27 @@ impl VideoScreen {
                         self.running
                             .store(false, std::sync::atomic::Ordering::SeqCst);
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    if ui.button("Finalizar llamada").clicked() {
+                        // Detenemos la cámara primero
+                        if let Some(ctrl) = &self.camera_controller {
+                            ctrl.stop_camera();
+                        }
+
+                        // Enviamos RTCP BYE a todos los peers activos
+                        if let Ok(state) = self.peer_state.lock() {
+                            for peer_info in state.get_active_peers() {
+                                let _ = rtcp::send_bye(
+                                    &self.socket,
+                                    &peer_info.remote_addr.to_string(),
+                                    self.rtp_session.ssrc(),
+                                    Some(format!("Cierre de sesión con {}", peer_info.id.0)),
+                                );
+                                println!("[RTCP] Enviado BYE a {}", peer_info.remote_addr);
+                            }
+                        }
+
+
                     }
                 });
             }
@@ -87,13 +116,6 @@ impl VideoScreen {
                         && let Some(frame) = &*frame_lock
                     {
                         let (w, h) = frame.dimensions();
-                        println!(
-                            "Frame {}x{}, raw size: {}, expected: {}",
-                            w,
-                            h,
-                            frame.as_raw().len(),
-                            (w * h * 3) as usize
-                        );
 
                         let color_image =
                             egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());

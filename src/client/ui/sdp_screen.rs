@@ -1,4 +1,4 @@
-use crate::client::camera::CameraController;
+use crate::client::{camera::CameraController, rtp::RtpSession};
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
@@ -14,6 +14,7 @@ pub struct SdpScreen {
     pub running: Arc<AtomicBool>,
     pub camera_controller: Option<Arc<CameraController>>,
     pub connected: bool,
+    rtp_session: Arc<RtpSession>,
 }
 
 impl SdpScreen {
@@ -22,6 +23,7 @@ impl SdpScreen {
         peer_state: SharedPeerState,
         running: Arc<AtomicBool>,
         camera_controller: Option<Arc<CameraController>>,
+        rtp_session: Arc<RtpSession>,
     ) -> Self {
         Self {
             local_sdp: sdp.to_string(),
@@ -31,6 +33,7 @@ impl SdpScreen {
             running,
             camera_controller,
             connected: false,
+            rtp_session
         }
     }
 
