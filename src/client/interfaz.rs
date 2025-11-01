@@ -1,11 +1,10 @@
 use eframe::egui;
 use std::collections::HashMap;
-use std::net::UdpSocket;
 use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::client::camera::{CameraController, SharedFrame};
+use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
-use crate::client::rtp::RtpSession;
 use crate::client::sdp::Sdp;
 
 use crate::client::ui::{
@@ -30,8 +29,7 @@ pub struct GuiApp {
     remote_textures: HashMap<String, egui::TextureHandle>,
     sdp_screen: Option<SdpScreen>,
     video_screen: Option<VideoScreen>,
-    socket: Arc<UdpSocket>,
-    rtp_session: Arc<RtpSession>,
+    connection: Connection,
 }
 
 impl GuiApp {
@@ -42,8 +40,7 @@ impl GuiApp {
         local_frame_camera: SharedFrame,
         running: Arc<AtomicBool>,
         username: String,
-        socket: Arc<UdpSocket>,
-        rtp_session: Arc<RtpSession>,
+        connection: Connection,
     ) -> Self {
         Self {
             screen: ScreenState::Login,
@@ -56,8 +53,7 @@ impl GuiApp {
             remote_textures: HashMap::new(),
             sdp_screen: None,
             video_screen: None,
-            socket,
-            rtp_session,
+            connection,
         }
     }
 }
@@ -84,40 +80,39 @@ impl eframe::App for GuiApp {
                         self.peer_state.clone(),
                         self.running.clone(),
                         self.camera_controller.clone(),
-                        self.rtp_session.clone()
+                        self.connection.rtp_session.clone(),
                     ));
                 }
 
-                if let Some(sdp_screen) = &mut self.sdp_screen {
-                    if sdp_screen.update(ctx) {
-                        self.video_screen = Some(VideoScreen::new(
-                            self.peer_state.clone(),
-                            self.local_frame_camera.clone(),
-                            self.camera_controller.clone(),
-                            self.running.clone(),
-                            self.socket.clone(),
-                            self.rtp_session.clone(),
-                        ));
-                        self.screen = ScreenState::Video;
-                    }
+                if let Some(sdp_screen) = &mut self.sdp_screen
+                    && sdp_screen.update(ctx)
+                {
+                    self.video_screen = Some(VideoScreen::new(
+                        self.peer_state.clone(),
+                        self.local_frame_camera.clone(),
+                        self.camera_controller.clone(),
+                        self.running.clone(),
+                        self.connection.clone(),
+                    ));
+                    self.screen = ScreenState::Video;
                 }
             }
 
             ScreenState::Video => {
-                if let Some(video_screen) = &mut self.video_screen {
-                    if video_screen.update(ctx) {
-                        // Volvemos a la pantalla SDP
-                        self.screen = ScreenState::Sdp;
-                        self.sdp_screen = Some(crate::client::ui::sdp_screen::SdpScreen::new(
-                            &self.sdp_local,
-                            self.peer_state.clone(),
-                            self.running.clone(),
-                            self.camera_controller.clone(),
-                            self.rtp_session.clone(),
-                        ));
-                        // Liberar la pantalla de video
-                        self.video_screen = None;
-                    }
+                if let Some(video_screen) = &mut self.video_screen
+                    && video_screen.update(ctx)
+                {
+                    // Volvemos a la pantalla SDP
+                    self.screen = ScreenState::Sdp;
+                    self.sdp_screen = Some(crate::client::ui::sdp_screen::SdpScreen::new(
+                        &self.sdp_local,
+                        self.peer_state.clone(),
+                        self.running.clone(),
+                        self.camera_controller.clone(),
+                        self.connection.rtp_session.clone(),
+                    ));
+                    // Liberar la pantalla de video
+                    self.video_screen = None;
                 }
             }
         }
@@ -126,7 +121,7 @@ impl eframe::App for GuiApp {
     }
 }
 
-/* 
+/*
 #[cfg(test)]
 mod gui_tests {
     use super::*;

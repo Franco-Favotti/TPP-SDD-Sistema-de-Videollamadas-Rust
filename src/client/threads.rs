@@ -4,8 +4,8 @@ use crate::client::{
     camera::{self, CameraController, SharedFrame, decode_vp8, encode_frame_vpx},
     commands::broadcast_frame,
     peer::{PeerState, SharedPeerState, VP8FrameBuffer},
-    rtp::{RtpPacket, RtpSession},
     rtcp::{RtcpPacket, RtcpPacketType},
+    rtp::{RtpPacket, RtpSession},
     stun::create_binding_request,
 };
 //use std::sync::mpsc;
@@ -91,25 +91,20 @@ pub fn start_receiver_thread(
                         continue;
                     }
 
-
                     // --- 4. Manejo de Paquetes RTCP ---
-                    if RtcpPacket::is_rtcp(&buffer[..size]){
+                    if RtcpPacket::is_rtcp(&buffer[..size]) {
                         let rtcp_packet = RtcpPacket::from_bytes(&buffer[..size]);
 
-                        let tipo = rtcp_packet.header.packet_type;
+                        let rtcp_type = rtcp_packet.header.packet_type;
                         let ssrc = rtcp_packet.ssrc;
-                        match tipo { 
-                            RtcpPacketType::Bye => {
-                                if let Ok(mut state) = peer_state.lock() {
-                                    if let Some(peer) = state.get_peer_by_ssrc(ssrc) {
-                                        let peer_id = peer.id.clone(); 
-                                        state.remove_peer(&peer_id);
-                                    }
-                                }
-                            }
-                            _ => {}
-                        }   
-                    }else if RtpPacket::is_rtp(&buffer[..size]) {
+                        if rtcp_type == RtcpPacketType::Bye
+                            && let Ok(mut state) = peer_state.lock()
+                            && let Some(peer) = state.get_peer_by_ssrc(ssrc)
+                        {
+                            let peer_id = peer.id.clone();
+                            state.remove_peer(&peer_id);
+                        }
+                    } else if RtpPacket::is_rtp(&buffer[..size]) {
                         let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
                             Ok(p) => p,
                             Err(_) => continue,
@@ -135,10 +130,10 @@ pub fn start_receiver_thread(
                                 continue;
                             }
 
-                            let peer = match state.get_peer_by_addr(&addr) {
-                                Some(p) => p,
-                                None => continue,
-                            };
+                            // let peer = match state.get_peer_by_addr(&addr) {
+                            //     Some(p) => p,
+                            //     None => continue,
+                            // };
 
                             let peer_frames = state
                                 .peers_rtp_frames
@@ -226,9 +221,6 @@ pub fn start_receiver_thread(
                     if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
                         let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
                     }
-
-
-
                 }
 
                 Err(e)
@@ -504,7 +496,7 @@ mod tests {
     ///Verifica que una respuesta STUN de éxito tenga formato correcto
     #[test]
     fn test_stun_response_validation() {
-        let stun_response = vec![
+        let stun_response = [
             0x01, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];

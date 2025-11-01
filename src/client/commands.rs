@@ -326,7 +326,7 @@ mod tests {
     ///Crea un estado de peers vacio para las pruebas
     fn setup_test_peer_state() -> SharedPeerState {
         let direcc_ip = "127.0.0.1".parse().unwrap();
-        let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
+        let sdp = Sdp::generate(direcc_ip, 5000, "test_user");
         Arc::new(Mutex::new(PeerState::new(sdp)))
     }
 

@@ -1,10 +1,10 @@
 use crate::client::camera::{CameraController, SharedFrame};
+use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
-use crate::client::rtp::RtpSession;
+use crate::client::rtcp;
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicBool};
-use crate::client::rtcp;
 
 pub struct VideoScreen {
     pub peer_state: SharedPeerState,
@@ -13,8 +13,7 @@ pub struct VideoScreen {
     pub remote_textures: HashMap<String, egui::TextureHandle>,
     pub status: String,
     pub running: Arc<AtomicBool>,
-    pub socket: Arc<std::net::UdpSocket>,
-    pub rtp_session: Arc<RtpSession>,
+    pub connection: Connection,
 }
 
 impl VideoScreen {
@@ -23,8 +22,7 @@ impl VideoScreen {
         local_frame_camera: SharedFrame,
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
-        socket: Arc<std::net::UdpSocket>,
-        rtp_session: Arc<RtpSession>,
+        connection: Connection,
     ) -> Self {
         Self {
             peer_state,
@@ -33,15 +31,14 @@ impl VideoScreen {
             remote_textures: HashMap::new(),
             status: "Transmisión activa".into(),
             running,
-            socket,
-            rtp_session,
+            connection,
         }
     }
 
     /// Devuelve true si la UI debe volver a la pantalla SDP (llamada finalizada)
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
         let mut should_go_to_sdp = false;
-         egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Bogosoft - Videollamada");
             ui.separator();
 
@@ -70,9 +67,9 @@ impl VideoScreen {
                         if let Ok(mut state) = self.peer_state.lock() {
                             for peer_info in state.get_active_peers() {
                                 let _ = rtcp::send_bye(
-                                    &self.socket,
+                                    &self.connection.socket,
                                     &peer_info.remote_addr.to_string(),
-                                    self.rtp_session.ssrc(),
+                                    self.connection.rtp_session.ssrc(),
                                     Some(format!("Cierre de sesión con {}", peer_info.id.0)),
                                 );
                                 println!("[RTCP] Enviado BYE a {}", peer_info.remote_addr);
@@ -86,9 +83,9 @@ impl VideoScreen {
                         // Limpiar texturas remotas y avisar al GUI que vuelva a SDP
                         self.remote_textures.clear();
                         should_go_to_sdp = true;
-                     }
-                 });
-             }
+                    }
+                });
+            }
 
             let (frame_lock, _) = &*self.local_frame_camera;
             if let Ok(frame_lock) = frame_lock.lock() {
@@ -154,10 +151,10 @@ impl VideoScreen {
         });
 
         should_go_to_sdp
-     }
- }
+    }
+}
 
-/* 
+/*
 #[cfg(test)]
 mod video_screen_tests {
     use super::*;

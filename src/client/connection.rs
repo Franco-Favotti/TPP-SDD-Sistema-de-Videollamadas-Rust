@@ -19,10 +19,7 @@ use crate::{
         peer::SharedPeerState,
         rtp::RtpSession,
         sdp::Sdp,
-        threads::{
-            start_camera_thread, start_cleanup_thread, start_display_thread,
-            start_keepalive_thread, start_receiver_thread, start_reconnect_thread,
-        },
+        threads::{start_camera_thread, start_receiver_thread},
     },
     errors::Error,
 };
@@ -108,7 +105,7 @@ impl Connection {
         shared_frame: SharedFrame,
         camera_controller: Arc<CameraController>,
     ) -> Result<(), Error> {
-        let (msg_tx, msg_rx) = mpsc::channel();
+        let (msg_tx, _) = mpsc::channel();
 
         let recv_handle =
             start_receiver_thread(socket.clone(), peer_state.clone(), running.clone(), msg_tx);

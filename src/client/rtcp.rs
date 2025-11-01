@@ -2,7 +2,7 @@ use std::io::{self};
 use std::net::UdpSocket;
 
 /// Tipos de paquetes RTCP según RFC 3550
-#[derive(Debug, Clone, Copy,PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RtcpPacketType {
     Sr = 200,   // Sender Report
     Rr = 201,   // Receiver Report
@@ -14,33 +14,33 @@ pub enum RtcpPacketType {
 /// Cabecera genérica de RTCP (común a todos los tipos)
 #[derive(Debug, Clone)]
 pub struct RtcpHeader {
-    pub version: u8,        // normalmente 2
+    pub version: u8, // normalmente 2
     pub padding: bool,
-    pub report_count: u8,   // número de bloques de reporte o SSRCs
+    pub report_count: u8, // número de bloques de reporte o SSRCs
     pub packet_type: RtcpPacketType,
-    pub length: u16,        // longitud en palabras de 32 bits menos 1
+    pub length: u16, // longitud en palabras de 32 bits menos 1
 }
 
 /// Paquete RTCP genérico (por ahora solo usamos BYE)
 #[derive(Debug, Clone)]
 pub struct RtcpPacket {
     pub header: RtcpHeader,
-    pub ssrc: u32,    // identificadores de las fuentes
+    pub ssrc: u32, // identificadores de las fuentes
     pub reason: Option<String>,
 }
 
 impl RtcpPacket {
     /// Crea un paquete RTCP BYE listo para enviar
-      pub fn new_bye(ssrc: u32, reason: Option<String>) -> Self {
+    pub fn new_bye(ssrc: u32, reason: Option<String>) -> Self {
         let reason_bytes = reason
             .as_ref()
-            .map(|r| r.as_bytes().len() + 1) // 1 byte para len
+            .map(|r| r.len() + 1) // 1 byte para len
             .unwrap_or(0);
 
         // 4 bytes header + 4 bytes SSRC + razón
         let total_bytes = 4 + 4 + reason_bytes;
 
-        let length_words = (total_bytes + 3) / 4; // redondeo
+        let length_words = total_bytes.div_ceil(4);
         let length = (length_words - 1) as u16;
 
         Self {
@@ -119,7 +119,7 @@ impl RtcpPacket {
         if packet_type == RtcpPacketType::Bye && bytes.len() > 8 {
             let reason_len = bytes[8] as usize;
             if bytes.len() >= 9 + reason_len {
-                let r = &bytes[9 .. 9 + reason_len];
+                let r = &bytes[9..9 + reason_len];
                 reason = Some(String::from_utf8_lossy(r).to_string());
             }
         }
@@ -137,7 +137,6 @@ impl RtcpPacket {
         }
     }
 
-
     pub fn is_rtcp(bytes: &[u8]) -> bool {
         if bytes.len() < 4 {
             return false;
@@ -151,11 +150,15 @@ impl RtcpPacket {
         let pt = bytes[1];
         (200..=204).contains(&pt)
     }
-
 }
 
 /// Envia un paquete RTCP BYE
-pub fn send_bye(socket: &UdpSocket, addr: &str, ssrc: u32, reason: Option<String>) -> io::Result<()> {
+pub fn send_bye(
+    socket: &UdpSocket,
+    addr: &str,
+    ssrc: u32,
+    reason: Option<String>,
+) -> io::Result<()> {
     let bye_packet = RtcpPacket::new_bye(ssrc, reason);
     bye_packet.send(socket, addr)
 }

@@ -249,14 +249,14 @@ pub fn decode_vp8(
     let planes = yuv_data.planes();
 
     let y_plane = planes.y;
-    let y_stride = planes.y_stride() as usize;
+    let y_stride = planes.y_stride();
 
     let (u_plane, u_stride, v_plane, v_stride) = match &planes.uv {
         vpx_rs::image::UVImagePlanes::Separate(uv_planes) => (
             uv_planes.u,
-            uv_planes.u_stride() as usize,
+            uv_planes.u_stride(),
             uv_planes.v,
-            uv_planes.v_stride() as usize,
+            uv_planes.v_stride(),
         ),
         _ => return Err("Formato UV entrelazado no soportado".into()),
     };
@@ -508,7 +508,7 @@ mod tests {
     ///Verifica que los formatos de frame disponibles sean los esperados
     #[test]
     fn test_camera_format_frame_formats() {
-        let formats = vec![FrameFormat::MJPEG, FrameFormat::YUYV];
+        let formats = [FrameFormat::MJPEG, FrameFormat::YUYV];
         assert_eq!(formats.len(), 2);
     }
 
@@ -570,7 +570,7 @@ mod tests {
     ///Verifica acceso a pixeles en ImageBuffer RGB
     #[test]
     fn test_rgb_image_buffer_pixel_access() {
-        let img = ImageBuffer::from_fn(WIDTH, HEIGHT, |x, y| {
+        let img = ImageBuffer::from_fn(WIDTH, HEIGHT, |x, _| {
             if x < WIDTH / 2 {
                 Rgb([255, 0, 0])
             } else {

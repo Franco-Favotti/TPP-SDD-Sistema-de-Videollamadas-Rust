@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    net::{SocketAddr, UdpSocket},
+    net::SocketAddr,
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
@@ -201,14 +201,13 @@ impl PeerState {
         self.peers_vp8_buffers.clear();
         self.peers_rtp_frames.clear();
     }
-    }
+}
 
 pub type SharedPeerState = Arc<Mutex<PeerState>>;
 
 pub fn create_peer_state(local_sdp: Sdp) -> SharedPeerState {
     Arc::new(Mutex::new(PeerState::new(local_sdp)))
 }
-
 
 #[cfg(test)]
 mod peer_tests {
@@ -219,8 +218,7 @@ mod peer_tests {
 
     fn create_test_sdp(ufrag: &str, port: u16) -> Sdp {
         let direcc_ip = "127.0.0.1".parse().unwrap();
-        let sdp = Sdp::generate(direcc_ip, port, ufrag);
-        sdp
+        Sdp::generate(direcc_ip, port, ufrag)
     }
 
     fn create_test_local_sdp() -> Sdp {
@@ -268,7 +266,7 @@ mod peer_tests {
             ice_ufrag: "test_ufrag".to_string(),
             last_seen: Instant::now(),
             is_active: false,
-            ssrc: None, 
+            ssrc: None,
         };
 
         assert_eq!(peer_info.id.0, "test");

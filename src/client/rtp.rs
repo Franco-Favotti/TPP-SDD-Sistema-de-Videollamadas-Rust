@@ -147,7 +147,6 @@ impl RtpPacket {
         // RTP usa payload types fuera del rango RTCP
         !(200..=204).contains(&pt)
     }
-
 }
 
 /// Sesión RTP que mantiene el estado para enviar/recibir paquetes
