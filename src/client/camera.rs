@@ -121,7 +121,7 @@ pub fn rgb_to_yuv420p(rgb_data: &[u8], width: u32, height: u32) -> Vec<u8> {
     let w = width as usize;
     let h = height as usize;
 
-    if w % 2 != 0 || h % 2 != 0 {
+    if !w.is_multiple_of(2) || !h.is_multiple_of(2) {
         eprintln!("Advertencia: Las dimensiones deben ser pares para YUV 4:2:0.");
         return Vec::new();
     }
