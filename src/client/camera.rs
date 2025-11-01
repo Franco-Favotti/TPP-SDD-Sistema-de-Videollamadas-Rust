@@ -360,18 +360,21 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Condvar, Mutex};
 
+    ///Verifica que el controlador de camara se crea apagado
     #[test]
     fn test_camera_controller_creation() {
         let controller = CameraController::new();
         assert!(!controller.is_running());
     }
 
+    ///Verifica el comportamiento por defecto del controlador
     #[test]
     fn test_camera_controller_default() {
         let controller = CameraController::default();
         assert!(!controller.is_running());
     }
 
+    ///Verifica que la camara puede iniciarse y detenerse correctamente
     #[test]
     fn test_camera_controller_start_stop() {
         let controller = CameraController::new();
@@ -383,33 +386,32 @@ mod tests {
         assert!(!controller.is_running());
     }
 
+    ///Verifica que multiples llamadas a start_camera no generen error
     #[test]
     fn test_camera_controller_multiple_starts() {
         let controller = CameraController::new();
 
         controller.start_camera();
-        controller.start_camera(); // Doble start
+        controller.start_camera(); // doble start
 
         assert!(controller.is_running());
     }
 
+    ///Verifica la conversion RGB->YUV con dimensiones pares validas
     #[test]
     fn test_rgb_to_yuv420p_dimensions() {
-        // Test con dimensiones pares válidas
         let width = 4u32;
         let height = 4u32;
         let rgb_data = vec![0u8; (width * height * 3) as usize];
 
         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-
-        // YUV 4:2:0 debería tener: Y (w*h) + U (w*h/4) + V (w*h/4)
         let expected_size = (width * height + (width * height / 2)) as usize;
         assert_eq!(yuv.len(), expected_size);
     }
 
+    ///Verifica que la conversion falle con dimensiones impares
     #[test]
     fn test_rgb_to_yuv420p_odd_dimensions() {
-        // Test con dimensiones impares (debería devolver vec vacío)
         let width = 3u32;
         let height = 3u32;
         let rgb_data = vec![0u8; (width * height * 3) as usize];
@@ -418,34 +420,31 @@ mod tests {
         assert_eq!(yuv.len(), 0);
     }
 
+    ///Verifica la conversion de un pixel negro (debe generar bajo valor Y)
     #[test]
     fn test_rgb_to_yuv420p_black_pixel() {
-        // Test conversión de pixel negro
         let width = 2u32;
         let height = 2u32;
-        let rgb_data = vec![0u8; (width * height * 3) as usize]; // Todo negro
+        let rgb_data = vec![0u8; (width * height * 3) as usize];
 
         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
         assert!(!yuv.is_empty());
-
-        // Pixel negro en Y debería ser cercano a 16
         assert!(yuv[0] <= 20);
     }
 
+    ///Verifica la conversion de un pixel blanco (alto valor Y)
     #[test]
     fn test_rgb_to_yuv420p_white_pixel() {
-        // Test conversión de pixel blanco
         let width = 2u32;
         let height = 2u32;
-        let rgb_data = vec![255u8; (width * height * 3) as usize]; // Todo blanco
+        let rgb_data = vec![255u8; (width * height * 3) as usize];
 
         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
         assert!(!yuv.is_empty());
-
-        // Pixel blanco en Y debería ser cercano a 235
         assert!(yuv[0] >= 230);
     }
 
+    ///Verifica el tamaño correcto de los planos Y, U y V
     #[test]
     fn test_rgb_to_yuv420p_plane_sizes() {
         let width = 4u32;
@@ -453,7 +452,6 @@ mod tests {
         let rgb_data = vec![128u8; (width * height * 3) as usize];
 
         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-
         let y_size = (width * height) as usize;
         let u_size = (width * height / 4) as usize;
         let v_size = (width * height / 4) as usize;
@@ -461,6 +459,7 @@ mod tests {
         assert_eq!(yuv.len(), y_size + u_size + v_size);
     }
 
+    ///Verifica la creacion de un frame compartido
     #[test]
     fn test_shared_frame_creation() {
         let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
@@ -470,6 +469,7 @@ mod tests {
         assert!(frame.is_none());
     }
 
+    ///Verifica la actualizacion del frame compartido
     #[test]
     fn test_shared_frame_update() {
         let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
@@ -487,6 +487,7 @@ mod tests {
         assert!(frame.is_some());
     }
 
+    ///Verifica la creacion de un ImageBuffer con las dimensiones correctas
     #[test]
     fn test_image_buffer_creation() {
         let img = ImageBuffer::from_fn(WIDTH, HEIGHT, |_x, _y| Rgb([0, 0, 0]));
@@ -496,6 +497,7 @@ mod tests {
         assert_eq!(img.len(), (WIDTH * HEIGHT * 3) as usize);
     }
 
+    ///Verifica que la estructura Resolution funciona correctamente
     #[test]
     fn test_resolution_struct() {
         let resolution = Resolution::new(WIDTH, HEIGHT);
@@ -503,16 +505,16 @@ mod tests {
         assert_eq!(resolution.height(), HEIGHT);
     }
 
+    ///Verifica que los formatos de frame disponibles sean los esperados
     #[test]
     fn test_camera_format_frame_formats() {
-        // Test que los formatos están disponibles
         let formats = vec![FrameFormat::MJPEG, FrameFormat::YUYV];
         assert_eq!(formats.len(), 2);
     }
 
+    ///Verifica que dos conversiones consecutivas generen el mismo resultado
     #[test]
     fn test_yuv_conversion_consistency() {
-        // Test de ida y vuelta (debería ser consistente)
         let width = 4u32;
         let height = 4u32;
         let rgb_data = vec![128u8; (width * height * 3) as usize];
@@ -523,22 +525,22 @@ mod tests {
         assert_eq!(yuv1, yuv2);
     }
 
+    ///Verifica que los valores RGB sean clampeados correctamente
     #[test]
     fn test_rgb_values_clamping() {
-        // Test que los valores RGB se clampean correctamente en la conversión
         let width = 2u32;
         let height = 2u32;
 
-        // Valores extremos
         let mut rgb_data = Vec::new();
         for _ in 0..(width * height) {
-            rgb_data.extend_from_slice(&[0, 128, 255]); // Min, Mid, Max
+            rgb_data.extend_from_slice(&[0, 128, 255]);
         }
 
         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
         assert!(!yuv.is_empty());
     }
 
+    ///Verifica que el tipo de indice de camara sea correcto
     #[test]
     fn test_camera_index_type() {
         let index = CameraIndex::Index(0);
@@ -548,6 +550,7 @@ mod tests {
         }
     }
 
+    ///Verifica las banderas del encoder
     #[test]
     fn test_encoder_frame_flags() {
         let flags = EncoderFrameFlags::empty();
@@ -557,19 +560,21 @@ mod tests {
         assert!(!force_kf.is_empty());
     }
 
+    ///Verifica que el tipo de deadline del encoder sea el correcto
     #[test]
     fn test_encoding_deadline_types() {
         let deadline = EncodingDeadline::Realtime;
         assert!(matches!(deadline, EncodingDeadline::Realtime));
     }
 
+    ///Verifica acceso a pixeles en ImageBuffer RGB
     #[test]
     fn test_rgb_image_buffer_pixel_access() {
         let img = ImageBuffer::from_fn(WIDTH, HEIGHT, |x, y| {
             if x < WIDTH / 2 {
-                Rgb([255, 0, 0]) // Rojo
+                Rgb([255, 0, 0])
             } else {
-                Rgb([0, 0, 255]) // Azul
+                Rgb([0, 0, 255])
             }
         });
 
@@ -580,6 +585,7 @@ mod tests {
         assert_eq!(*pixel_right, Rgb([0, 0, 255]));
     }
 
+    ///Verifica que las constantes globales tengan los valores esperados
     #[test]
     fn test_constants_values() {
         assert_eq!(WIDTH, 640);

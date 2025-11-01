@@ -129,18 +129,11 @@ impl VideoScreen {
 mod video_screen_tests {
     use super::*;
     use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
-    //use std::collections::HashMap;
-    use crate::client::camera::{CameraController, SharedFrame /* , WIDTH, HEIGHT*/};
+    use crate::client::camera::{CameraController, SharedFrame};
     use crate::client::peer::{PeerState, SharedPeerState};
     use crate::client::sdp::Sdp;
-    //use image::{ImageBuffer, Rgb};
 
     fn create_test_sdp() -> Sdp {
-        /*let mut sdp = Sdp::new();
-        sdp.ice_ufrag = "test_user".to_string();
-        sdp.media_port = 5000;
-        sdp.connection_address = "127.0.0.1".to_string();
-        sdp*/
         let direcc_ip = "127.0.0.1".parse().unwrap();
         let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
         sdp
@@ -155,6 +148,7 @@ mod video_screen_tests {
         Arc::new((Mutex::new(None), Condvar::new()))
     }
 
+    ///Verifica que al crear una nueva instancia de VideoScreen se inicialicen correctamente los valores por defecto
     #[test]
     fn test_video_screen_creation() {
         let peer_state = create_test_peer_state();
@@ -164,9 +158,10 @@ mod video_screen_tests {
         let screen = VideoScreen::new(peer_state, shared_frame, None, running);
 
         assert!(screen.remote_textures.is_empty());
-        assert_eq!(screen.status, "Transmisión activa");
+        assert_eq!(screen.status, "Transmision activa");
     }
 
+    ///Verifica el estado inicial del VideoScreen, incluyendo la camara y el flag running
     #[test]
     fn test_video_screen_initial_state() {
         let peer_state = create_test_peer_state();
@@ -177,9 +172,10 @@ mod video_screen_tests {
 
         assert!(running.load(std::sync::atomic::Ordering::SeqCst));
         assert!(screen.camera_controller.is_none());
-        assert_eq!(screen.status, "Transmisión activa");
+        assert_eq!(screen.status, "Transmision activa");
     }
 
+    ///Verifica que se pueda crear una instancia de VideoScreen con un controlador de camara activo
     #[test]
     fn test_video_screen_with_camera_controller() {
         let peer_state = create_test_peer_state();
@@ -195,6 +191,7 @@ mod video_screen_tests {
         }
     }
 
+    ///Verifica que el VideoScreen pueda crearse sin un controlador de camara
     #[test]
     fn test_video_screen_without_camera_controller() {
         let peer_state = create_test_peer_state();
@@ -206,6 +203,7 @@ mod video_screen_tests {
         assert!(screen.camera_controller.is_none());
     }
 
+    ///Verifica que el mapa de texturas remotas se inicie vacio
     #[test]
     fn test_video_screen_remote_textures_empty() {
         let peer_state = create_test_peer_state();
@@ -218,6 +216,7 @@ mod video_screen_tests {
         assert_eq!(screen.remote_textures.len(), 0);
     }
 
+    ///Verifica que el estado de texto 'status' pueda actualizarse correctamente
     #[test]
     fn test_video_screen_status_updates() {
         let peer_state = create_test_peer_state();
@@ -226,12 +225,14 @@ mod video_screen_tests {
 
         let mut screen = VideoScreen::new(peer_state, shared_frame, None, running);
 
-        screen.status = "Cámara activada".to_string();
-        assert_eq!(screen.status, "Cámara activada");
+        screen.status = "Camara activada".to_string();
+        assert_eq!(screen.status, "Camara activada");
 
-        screen.status = "Cámara desactivada".to_string();
-        assert_eq!(screen.status, "Cámara desactivada");
+        screen.status = "Camara desactivada".to_string();
+        assert_eq!(screen.status, "Camara desactivada");
     }
+
+    ///Simula el inicio de la camara y verifica que el estado se actualice a ON
     #[test]
     fn test_video_screen_camera_start_simulation() {
         let peer_state = create_test_peer_state();
@@ -250,6 +251,7 @@ mod video_screen_tests {
         }
     }
 
+    ///Simula la detencion de la camara y verifica que el estado se actualice a OFF
     #[test]
     fn test_video_screen_camera_stop_simulation() {
         let peer_state = create_test_peer_state();
@@ -271,6 +273,7 @@ mod video_screen_tests {
         }
     }
 
+    ///Verifica que se puedan crear multiples instancias de VideoScreen independientes
     #[test]
     fn test_video_screen_multiple_instances() {
         let peer_state1 = create_test_peer_state();

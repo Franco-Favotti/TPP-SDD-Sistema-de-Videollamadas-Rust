@@ -1,7 +1,7 @@
 use eframe::{NativeOptions, egui};
 use std::sync::{Arc, Mutex};
 
-/// Estado interno de la ventana de login.
+///Estado interno de la ventana de login.
 #[derive(Default)]
 pub struct LoginWindow {
     username: String,
@@ -25,7 +25,7 @@ impl LoginWindow {
     }
 }
 
-/// Aplicación de login simple (pantalla inicial)
+///Aplicación de login simple (pantalla inicial)
 pub struct LoginApp {
     state: Arc<Mutex<LoginWindow>>,
 }
@@ -68,7 +68,7 @@ impl eframe::App for LoginApp {
     }
 }
 
-/// Abre una ventana de login y devuelve el nombre de usuario ingresado (si fue aceptado)
+///Abre una ventana de login y devuelve el nombre de usuario ingresado (si fue aceptado)
 pub fn pedir_username() -> Option<String> {
     let shared = Arc::new(Mutex::new(LoginWindow::new()));
     let shared_for_app = shared.clone();
@@ -94,6 +94,7 @@ pub fn pedir_username() -> Option<String> {
 mod login_window_tests {
     use super::*;
 
+    ///Verifica que un LoginWindow nuevo tenga nombre vacio y no este aceptado
     #[test]
     fn test_login_window_new() {
         let window = LoginWindow::new();
@@ -101,6 +102,7 @@ mod login_window_tests {
         assert!(!window.accepted());
     }
 
+    ///Verifica que el constructor por defecto inicialice los valores correctamente
     #[test]
     fn test_login_window_default() {
         let window = LoginWindow::default();
@@ -108,13 +110,15 @@ mod login_window_tests {
         assert!(!window.accepted());
     }
 
+    ///Verifica que el getter de username devuelva el valor correcto
     #[test]
     fn test_login_window_username_getter() {
         let mut window = LoginWindow::new();
-        window.username = "alice".to_string();
-        assert_eq!(window.username(), "alice");
+        window.username = "a".to_string();
+        assert_eq!(window.username(), "a");
     }
 
+    ///Verifica que el getter de accepted devuelva true cuando se asigna true
     #[test]
     fn test_login_window_accepted_getter() {
         let mut window = LoginWindow::new();
@@ -122,6 +126,7 @@ mod login_window_tests {
         assert!(window.accepted());
     }
 
+    ///Verifica que el estado interno del LoginWindow pueda cambiar correctamente
     #[test]
     fn test_login_window_state_changes() {
         let mut window = LoginWindow::new();
@@ -136,12 +141,14 @@ mod login_window_tests {
         assert!(window.accepted);
     }
 
+    ///Verifica el caso en que el nombre de usuario es vacio
     #[test]
     fn test_login_window_empty_username() {
         let window = LoginWindow::new();
         assert_eq!(window.username(), "");
     }
 
+    ///Verifica que se puedan manejar nombres de usuario largos
     #[test]
     fn test_login_window_long_username() {
         let mut window = LoginWindow::new();
@@ -150,6 +157,7 @@ mod login_window_tests {
         assert_eq!(window.username(), long_name);
     }
 
+    ///Verifica que se puedan manejar caracteres especiales en el nombre
     #[test]
     fn test_login_window_special_characters() {
         let mut window = LoginWindow::new();
@@ -157,6 +165,7 @@ mod login_window_tests {
         assert_eq!(window.username(), "user@#$%^&*()");
     }
 
+    ///Verifica que se puedan manejar nombres con caracteres UTF-8
     #[test]
     fn test_login_window_utf8_username() {
         let mut window = LoginWindow::new();
@@ -164,6 +173,7 @@ mod login_window_tests {
         assert_eq!(window.username(), "用户名🎮");
     }
 
+    ///Verifica que la propiedad accepted pueda alternarse correctamente
     #[test]
     fn test_login_window_accepted_toggle() {
         let mut window = LoginWindow::new();

@@ -144,6 +144,7 @@ mod sdp_screen_tests {
     use crate::client::sdp::sdp_struct::IceCandidate;
     use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
+    ///Crea un SDP de prueba con direccion IP local y un candidato
     fn create_test_sdp() -> Sdp {
         let direcc_ip = "127.0.0.1".parse().unwrap();
         let mut sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
@@ -159,11 +160,13 @@ mod sdp_screen_tests {
         sdp
     }
 
+    ///Crea un estado de peer compartido para pruebas
     fn create_test_peer_state() -> SharedPeerState {
         let local_sdp = create_test_sdp();
         Arc::new(Mutex::new(PeerState::new(local_sdp)))
     }
 
+    ///Verifica que la pantalla SDP se cree correctamente con los valores iniciales
     #[test]
     fn test_sdp_screen_creation() {
         let sdp = create_test_sdp();
@@ -178,6 +181,7 @@ mod sdp_screen_tests {
         assert!(!screen.connected);
     }
 
+    ///Verifica el estado inicial de los campos de la pantalla SDP
     #[test]
     fn test_sdp_screen_initial_state() {
         let sdp = create_test_sdp();
@@ -191,6 +195,7 @@ mod sdp_screen_tests {
         assert!(!screen.should_go_to_video());
     }
 
+    ///Verifica que se pueda crear una pantalla SDP con controlador de camara
     #[test]
     fn test_sdp_screen_with_camera_controller() {
         let sdp = create_test_sdp();
@@ -203,6 +208,7 @@ mod sdp_screen_tests {
         assert!(screen.camera_controller.is_some());
     }
 
+    ///Verifica que se pueda crear una pantalla SDP sin controlador de camara
     #[test]
     fn test_sdp_screen_without_camera_controller() {
         let sdp = create_test_sdp();
@@ -214,6 +220,7 @@ mod sdp_screen_tests {
         assert!(screen.camera_controller.is_none());
     }
 
+    ///Verifica que el parseo de un SDP remoto valido funcione correctamente
     #[test]
     fn test_parse_and_add_sdp_valid() {
         let local_sdp = create_test_sdp();
@@ -230,6 +237,7 @@ mod sdp_screen_tests {
         assert!(screen.status.contains("agregado"));
     }
 
+    ///Verifica que un SDP invalido genere error al parsear
     #[test]
     fn test_parse_and_add_sdp_invalid() {
         let sdp = create_test_sdp();
@@ -245,6 +253,7 @@ mod sdp_screen_tests {
         assert!(!screen.connected);
     }
 
+    ///Verifica que un texto SDP vacio genere error
     #[test]
     fn test_parse_and_add_sdp_empty() {
         let sdp = create_test_sdp();
@@ -257,6 +266,7 @@ mod sdp_screen_tests {
         assert!(result.is_err());
     }
 
+    ///Verifica que should_go_to_video sea falso cuando no hay conexion
     #[test]
     fn test_should_go_to_video_false() {
         let sdp = create_test_sdp();
@@ -268,6 +278,7 @@ mod sdp_screen_tests {
         assert!(!screen.should_go_to_video());
     }
 
+    ///Verifica que should_go_to_video sea verdadero cuando hay conexion
     #[test]
     fn test_should_go_to_video_true() {
         let sdp = create_test_sdp();
@@ -280,6 +291,7 @@ mod sdp_screen_tests {
         assert!(screen.should_go_to_video());
     }
 
+    ///Verifica que el valor del SDP remoto se actualice correctamente
     #[test]
     fn test_remote_sdp_update() {
         let sdp = create_test_sdp();
@@ -292,6 +304,7 @@ mod sdp_screen_tests {
         assert_eq!(screen.remote_sdp, "test remote sdp");
     }
 
+    ///Verifica que el estado de status se pueda modificar correctamente
     #[test]
     fn test_status_updates() {
         let sdp = create_test_sdp();
@@ -304,6 +317,7 @@ mod sdp_screen_tests {
         assert_eq!(screen.status, "Test status");
     }
 
+    ///Verifica que la bandera de ejecucion (running) pueda cambiar de estado
     #[test]
     fn test_running_flag_access() {
         let running = Arc::new(AtomicBool::new(true));
@@ -314,6 +328,7 @@ mod sdp_screen_tests {
         assert!(!running.load(std::sync::atomic::Ordering::SeqCst));
     }
 
+    ///Verifica que el SDP local contenga la version del protocolo
     #[test]
     fn test_local_sdp_contains_version() {
         let sdp = create_test_sdp();
@@ -325,6 +340,7 @@ mod sdp_screen_tests {
         assert!(screen.local_sdp.contains("v=0"));
     }
 
+    ///Verifica que el SDP local contenga una linea de medio (m=)
     #[test]
     fn test_local_sdp_contains_media() {
         let sdp = create_test_sdp();
@@ -336,6 +352,7 @@ mod sdp_screen_tests {
         assert!(screen.local_sdp.contains("m="));
     }
 
+    ///Verifica que el SDP local contenga el atributo ice-ufrag
     #[test]
     fn test_local_sdp_contains_ice_ufrag() {
         let sdp = create_test_sdp();
@@ -347,6 +364,7 @@ mod sdp_screen_tests {
         assert!(screen.local_sdp.contains("a=ice-ufrag:"));
     }
 
+    ///Verifica que el estado conectado pueda alternarse correctamente
     #[test]
     fn test_connected_state_toggle() {
         let sdp = create_test_sdp();
@@ -362,6 +380,7 @@ mod sdp_screen_tests {
         assert!(!screen.connected);
     }
 
+    ///Verifica que el estado de los peers sea accesible desde el mutex compartido
     #[test]
     fn test_peer_state_shared_access() {
         let peer_state = create_test_peer_state();
@@ -370,6 +389,7 @@ mod sdp_screen_tests {
         assert_eq!(state.peers.len(), 0);
     }
 
+    ///Verifica que se puedan crear multiples pantallas SDP independientes
     #[test]
     fn test_multiple_sdp_screens() {
         let sdp1 = create_test_sdp();
@@ -386,6 +406,7 @@ mod sdp_screen_tests {
         assert!(!screen2.connected);
     }
 
+    ///Verifica que falle el parseo cuando el SDP remoto no tiene candidatos
     #[test]
     fn test_parse_and_add_sdp_no_candidates() {
         let sdp = create_test_sdp();
@@ -400,6 +421,7 @@ mod sdp_screen_tests {
         assert!(result.is_err());
     }
 
+    ///Verifica que el valor inicial del estado sea "Listo"
     #[test]
     fn test_status_initial_value() {
         let sdp = create_test_sdp();

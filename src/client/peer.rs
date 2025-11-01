@@ -184,12 +184,14 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que un PeerId se crea correctamente y almacena su valor como String
     fn test_peer_id_creation() {
         let peer_id = PeerId("test_peer".to_string());
         assert_eq!(peer_id.0, "test_peer");
     }
 
     #[test]
+    ///Verifica que la igualdad de PeerId funciona y que IDs distintos no son iguales
     fn test_peer_id_equality() {
         let peer1 = PeerId("peer1".to_string());
         let peer2 = PeerId("peer1".to_string());
@@ -200,18 +202,20 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que HashSet maneja correctamente PeerIds duplicados
     fn test_peer_id_hash() {
         use std::collections::HashSet;
 
         let mut set = HashSet::new();
         set.insert(PeerId("peer1".to_string()));
         set.insert(PeerId("peer2".to_string()));
-        set.insert(PeerId("peer1".to_string())); // Duplicado
+        set.insert(PeerId("peer1".to_string()));
 
         assert_eq!(set.len(), 2);
     }
 
     #[test]
+    ///Verifica que los campos de PeerInfo se inicializan correctamente
     fn test_peer_info_creation() {
         let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
         let peer_info = PeerInfo {
@@ -229,6 +233,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que PeerState::new inicializa todos los mapas internos vacíos y mantiene el SDP local
     fn test_peer_state_new() {
         let local_sdp = create_test_local_sdp();
         let state = PeerState::new(local_sdp.clone());
@@ -241,6 +246,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que al agregar un peer se inserta correctamente y devuelve un PeerId valido
     fn test_add_peer_success() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);
@@ -256,6 +262,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que al agregar un peer se crea un frame buffer (SharedFrame) para ese peer
     fn test_add_peer_creates_frame_buffer() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);
@@ -267,6 +274,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que al agregar un peer se crea un decoder VP8 para ese peer
     fn test_add_peer_creates_decoder() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);
@@ -278,6 +286,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que se pueden agregar multiples peers y se almacenan de forma independiente
     fn test_add_multiple_peers() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);
@@ -296,6 +305,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que un peer puede marcarse como activo y su estado se actualiza correctamente
     fn test_mark_active() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);
@@ -312,6 +322,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que marcar un peer como activo actualiza tambien su timestamp last_seen
     fn test_mark_active_updates_last_seen() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);
@@ -329,6 +340,7 @@ mod peer_tests {
     }
 
     #[test]
+    ///Verifica que actualizar last_seen manualmente modifica el timestamp del peer
     fn test_update_last_seen() {
         let local_sdp = create_test_local_sdp();
         let mut state = PeerState::new(local_sdp);

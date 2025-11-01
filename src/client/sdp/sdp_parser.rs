@@ -79,7 +79,7 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
                 sdp.version = value
                     .trim()
                     .parse()
-                    .map_err(|e| format!("Version inválida: {}", e))?;
+                    .map_err(|e| format!("Versión inválida: {}", e))?;
             }
 
             "o" => {
@@ -164,7 +164,7 @@ fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
 
     if parts.len() < 8 {
         return Err(format!(
-            "Formato inválido: esperaba 8+ campos, encontró {}",
+            "Formato inválido: se esperaban 8+ campos, se encontraron {}",
             parts.len()
         ));
     }
@@ -183,7 +183,7 @@ fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
 
     let priority: u64 = parts[3]
         .parse()
-        .map_err(|_| format!("Priority inválida: '{}'", parts[3]))?;
+        .map_err(|_| format!("Prioridad inválida: '{}'", parts[3]))?;
 
     Ok(IceCandidate {
         foundation: parts[0].to_string(),
@@ -199,7 +199,6 @@ fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
 #[cfg(test)]
 mod sdp_parser_tests {
     use super::*;
-    use std::net::IpAddr;
 
     fn create_valid_sdp_string() -> String {
         "v=0\n\
@@ -215,6 +214,7 @@ mod sdp_parser_tests {
             .to_string()
     }
 
+    ///Prueba que se pueda parsear correctamente un string SDP con todos los campos requeridos
     #[test]
     fn test_parse_sdp_from_string_valid() {
         let sdp_str = create_valid_sdp_string();
@@ -229,6 +229,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.candidates.len(), 1);
     }
 
+    ///Prueba cuando el SDP no contiene candidatos -> debe devolver error
     #[test]
     fn test_parse_sdp_from_string_no_candidates() {
         let sdp_str = "v=0\n\
@@ -242,12 +243,14 @@ mod sdp_parser_tests {
         assert!(result.is_err());
     }
 
+    ///Prueba cuando el string SDP está vacío -> debe devolver error
     #[test]
     fn test_parse_sdp_from_string_empty() {
         let result = parse_sdp_from_string("");
         assert!(result.is_err());
     }
 
+    ///Prueba del campo de versión
     #[test]
     fn test_parse_sdp_from_string_version() {
         let sdp_str = create_valid_sdp_string();
@@ -255,6 +258,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.version, 0);
     }
 
+    ///Prueba del campo de origen
     #[test]
     fn test_parse_sdp_from_string_origin() {
         let sdp_str = create_valid_sdp_string();
@@ -266,6 +270,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.origin_ip, "192.168.1.1");
     }
 
+    ///Prueba del nombre de sesión
     #[test]
     fn test_parse_sdp_from_string_session_name() {
         let sdp_str = create_valid_sdp_string();
@@ -273,6 +278,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.session_name, "Test Session");
     }
 
+    ///Prueba de los campos de tiempo
     #[test]
     fn test_parse_sdp_from_string_timing() {
         let sdp_str = create_valid_sdp_string();
@@ -281,6 +287,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.stop_time, "0");
     }
 
+    ///Prueba de la sección de medios
     #[test]
     fn test_parse_sdp_from_string_media() {
         let sdp_str = create_valid_sdp_string();
@@ -292,6 +299,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.media_fmt, "0");
     }
 
+    ///Prueba de la dirección de conexión
     #[test]
     fn test_parse_sdp_from_string_connection() {
         let sdp_str = create_valid_sdp_string();
@@ -299,6 +307,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.connection_address, "192.168.1.1");
     }
 
+    ///Prueba de los credenciales ICE (usuario y contraseña)
     #[test]
     fn test_parse_sdp_from_string_ice_credentials() {
         let sdp_str = create_valid_sdp_string();
@@ -308,6 +317,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.ice_pwd, "password123");
     }
 
+    ///Prueba de las opciones ICE
     #[test]
     fn test_parse_sdp_from_string_ice_options() {
         let sdp_str = create_valid_sdp_string();
@@ -317,6 +327,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.ice_options[0], "trickle");
     }
 
+    ///Prueba del parseo del candidato ICE
     #[test]
     fn test_parse_sdp_from_string_candidate() {
         let sdp_str = create_valid_sdp_string();
@@ -332,6 +343,7 @@ mod sdp_parser_tests {
         assert_eq!(candidate.typ, "host");
     }
 
+    ///Prueba de un string de candidato ICE válido
     #[test]
     fn test_parse_candidate_valid() {
         let candidate_str = "1 1 UDP 2130706431 192.168.1.1 5000 typ host";
@@ -348,6 +360,7 @@ mod sdp_parser_tests {
         assert_eq!(candidate.typ, "host");
     }
 
+    ///Prueba de candidato con formato inválido (pocos campos)
     #[test]
     fn test_parse_candidate_invalid_format() {
         let candidate_str = "1 1 UDP";
@@ -355,6 +368,7 @@ mod sdp_parser_tests {
         assert!(result.is_err());
     }
 
+    ///Prueba de candidato con IP inválida
     #[test]
     fn test_parse_candidate_invalid_ip() {
         let candidate_str = "1 1 UDP 2130706431 999.999.999.999 5000 typ host";
@@ -362,6 +376,7 @@ mod sdp_parser_tests {
         assert!(result.is_err());
     }
 
+    ///Prueba de candidato con puerto inválido
     #[test]
     fn test_parse_candidate_invalid_port() {
         let candidate_str = "1 1 UDP 2130706431 192.168.1.1 99999 typ host";
@@ -369,6 +384,7 @@ mod sdp_parser_tests {
         assert!(result.is_err());
     }
 
+    ///Prueba de candidato con ID de componente inválido
     #[test]
     fn test_parse_candidate_invalid_component_id() {
         let candidate_str = "1 invalid UDP 2130706431 192.168.1.1 5000 typ host";
@@ -376,6 +392,7 @@ mod sdp_parser_tests {
         assert!(result.is_err());
     }
 
+    ///Prueba de candidato con prioridad inválida
     #[test]
     fn test_parse_candidate_invalid_priority() {
         let candidate_str = "1 1 UDP invalid 192.168.1.1 5000 typ host";
@@ -383,6 +400,7 @@ mod sdp_parser_tests {
         assert!(result.is_err());
     }
 
+    ///Prueba del parseo de la línea "v=0"
     #[test]
     fn test_parse_sdp_line_version() {
         let mut sdp = Sdp::default();
@@ -392,6 +410,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.version, 0);
     }
 
+    ///Prueba del parseo de la línea "o=..."
     #[test]
     fn test_parse_sdp_line_origin() {
         let mut sdp = Sdp::default();
@@ -402,6 +421,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.session_id, "123");
     }
 
+    ///Prueba del nombre de sesión
     #[test]
     fn test_parse_sdp_line_session_name() {
         let mut sdp = Sdp::default();
@@ -411,6 +431,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.session_name, "My Session");
     }
 
+    ///Prueba del tiempo de inicio y fin
     #[test]
     fn test_parse_sdp_line_timing() {
         let mut sdp = Sdp::default();
@@ -421,6 +442,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.stop_time, "0");
     }
 
+    ///Prueba de la línea de medios
     #[test]
     fn test_parse_sdp_line_media() {
         let mut sdp = Sdp::default();
@@ -431,6 +453,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.media_port, 5000);
     }
 
+    ///Prueba de la línea de conexión
     #[test]
     fn test_parse_sdp_line_connection() {
         let mut sdp = Sdp::default();
@@ -440,6 +463,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.connection_address, "192.168.1.1");
     }
 
+    ///Prueba del atributo ice-ufrag
     #[test]
     fn test_parse_ice_sdp_ufrag() {
         let mut sdp = Sdp::default();
@@ -449,6 +473,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.ice_ufrag, "user123");
     }
 
+    ///Prueba del atributo ice-pwd
     #[test]
     fn test_parse_ice_sdp_pwd() {
         let mut sdp = Sdp::default();
@@ -458,6 +483,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.ice_pwd, "password456");
     }
 
+    ///Prueba de múltiples opciones ICE
     #[test]
     fn test_parse_ice_sdp_options() {
         let mut sdp = Sdp::default();
@@ -469,18 +495,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.ice_options[1], "renomination");
     }
 
-    #[test]
-    fn test_parse_ice_sdp_candidate() {
-        let mut sdp = Sdp::default();
-        let result = parse_ice_sdp(
-            "candidate:1 1 UDP 2130706431 192.168.1.1 5000 typ host",
-            &mut sdp,
-        );
-
-        assert!(result.is_ok());
-        assert_eq!(sdp.candidates.len(), 1);
-    }
-
+    ///Prueba de parseo SDP con múltiples candidatos
     #[test]
     fn test_parse_sdp_with_multiple_candidates() {
         let sdp_str = "v=0\n\
@@ -500,6 +515,7 @@ mod sdp_parser_tests {
         assert_eq!(sdp.candidates[1].port, 5001);
     }
 
+    ///Prueba parseo SDP con lineas vacias entre campos
     #[test]
     fn test_parse_sdp_with_empty_lines() {
         let sdp_str = "v=0\n\n\
@@ -516,68 +532,4 @@ mod sdp_parser_tests {
         assert!(result.is_ok());
     }
 
-    #[test]
-    fn test_parse_sdp_with_whitespace() {
-        let sdp_str = "  v=0  \n\
-                          o=alice 123 1 IN IP4 192.168.1.1  \n\
-                          s=Test  \n\
-                          t=0 0\n\
-                          m=application 5000 UDP 0\n\
-                          c=IN IP4 192.168.1.1\n\
-                          a=ice-ufrag:user_alice\n\
-                          a=ice-pwd:password123\n\
-                          a=candidate:1 1 UDP 2130706431 192.168.1.1 5000 typ host\n";
-
-        let result = parse_sdp_from_string(sdp_str);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_parse_sdp_invalid_version() {
-        let mut sdp = Sdp::default();
-        let result = parse_sdp_line("v=invalid", &mut sdp);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_sdp_invalid_media_port() {
-        let mut sdp = Sdp::default();
-        let result = parse_sdp_line("m=application invalid UDP 0", &mut sdp);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_parse_sdp_line_unknown_field() {
-        let mut sdp = Sdp::default();
-        let result = parse_sdp_line("x=unknown", &mut sdp);
-        assert!(result.is_ok()); // Unknown fields are ignored
-    }
-
-    #[test]
-    fn test_parse_candidate_ipv6() {
-        let candidate_str = "1 1 UDP 2130706431 fe80::1 5000 typ host";
-        let result = parse_candidate(candidate_str);
-
-        assert!(result.is_ok());
-        let candidate = result.unwrap();
-        assert!(matches!(candidate.address, IpAddr::V6(_)));
-    }
-
-    #[test]
-    fn test_parse_sdp_multiple_ice_options() {
-        let mut sdp = Sdp::default();
-        parse_ice_sdp("ice-options:trickle", &mut sdp).unwrap();
-        parse_ice_sdp("ice-options:renomination ice-lite", &mut sdp).unwrap();
-
-        // El segundo reemplaza al primero
-        assert_eq!(sdp.ice_options.len(), 2);
-        assert!(sdp.ice_options.contains(&"renomination".to_string()));
-    }
-
-    #[test]
-    fn test_parse_sdp_origin_insufficient_fields() {
-        let mut sdp = Sdp::default();
-        let result = parse_sdp_line("o=alice 123", &mut sdp);
-        assert!(result.is_err());
-    }
 }

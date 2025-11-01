@@ -444,7 +444,9 @@ mod tests {
     use super::*;
     use crate::client::sdp::Sdp;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+    use std::thread;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
 
     fn create_test_socket() -> Arc<UdpSocket> {
         Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap())
@@ -456,9 +458,9 @@ mod tests {
         Arc::new(Mutex::new(PeerState::new(sdp)))
     }
 
+    ///Verifica que un paquete RTP válido sea reconocido como RTP
     #[test]
     fn test_rtp_packet_validation() {
-        // Test de validación básica de paquetes RTP
         let valid_rtp = vec![
             0x80, 0x60, 0x00, 0x01, // Version, PT, Seq
             0x00, 0x00, 0x00, 0x00, // Timestamp
@@ -472,9 +474,9 @@ mod tests {
         assert!(!RtpPacket::is_rtp(&invalid_rtp));
     }
 
+    ///Verifica el formato mínimo de un STUN Binding Request
     #[test]
     fn test_stun_binding_request_format() {
-        // Test del formato de STUN Binding Request
         let stun_request = create_binding_request().unwrap();
 
         // Verificar header STUN (primeros 2 bytes)
@@ -485,23 +487,24 @@ mod tests {
         assert_eq!(stun_request.len(), 20);
     }
 
+    ///Verifica que una respuesta STUN de éxito tenga formato correcto
     #[test]
     fn test_stun_response_validation() {
-        // Test de validación de respuesta STUN
         let stun_response = vec![
-            0x01, 0x01, // Success Response
-            0x00, 0x00, // Length
-            0x21, 0x12, 0xA4, 0x42, // Magic Cookie
-            0x00, 0x00, 0x00, 0x00, // Transaction ID
+            0x01, 0x01, 
+            0x00, 0x00, 
+            0x21, 0x12, 0xA4, 0x42, 
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
 
-        // Verificar que es una respuesta STUN válida
+        //Verificar que es una respuesta STUN válida
         assert_eq!(stun_response[0], 0x01);
         assert_eq!(stun_response[1], 0x01);
         assert!(stun_response.len() >= 20);
     }
 
+    ///Verifica que el mensaje KEEPALIVE tenga el formato correcto
     #[test]
     fn test_keepalive_message_format() {
         let keepalive = b"KEEPALIVE";
@@ -509,6 +512,7 @@ mod tests {
         assert_eq!(keepalive, b"KEEPALIVE");
     }
 
+    ///Verifica la creación de un VP8FrameBuffer
     #[test]
     fn test_vp8_frame_buffer_creation() {
         let buffer = VP8FrameBuffer {
@@ -523,6 +527,7 @@ mod tests {
         assert_eq!(buffer.data.len(), 0);
     }
 
+    ///Verifica que el VP8FrameBuffer acumula correctamente datos de múltiples payloads
     #[test]
     fn test_vp8_frame_buffer_data_accumulation() {
         let mut buffer = VP8FrameBuffer {
@@ -542,6 +547,7 @@ mod tests {
         assert_eq!(buffer.data, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     }
 
+    ///Verifica que AtomicBool es seguro para hilos y puede ser modificado desde otro hilo
     #[test]
     fn test_atomic_bool_thread_safety() {
         let running = Arc::new(AtomicBool::new(true));
@@ -557,14 +563,16 @@ mod tests {
         handle.join().unwrap();
     }
 
+    ///Verifica que un canal MPSC con timeout devuelve Timeout si no hay mensaje
     #[test]
     fn test_mpsc_channel_with_timeout() {
-        let (_tx, rx) = mpsc::channel::<String>();
+        let (_tx, rx) = channel::<String>();
 
         let result = rx.recv_timeout(Duration::from_millis(10));
         assert!(matches!(result, Err(RecvTimeoutError::Timeout)));
     }
 
+    ///Verifica que la duración de frame para un FPS dado sea correcta
     #[test]
     fn test_encoder_config_fps_settings() {
         const FPS: u32 = 30;
@@ -573,9 +581,49 @@ mod tests {
         assert_eq!(frame_duration.as_millis(), 33);
     }
 
+    ///Verifica que el tamaño del buffer sea el esperado
     #[test]
     fn test_buffer_size_constants() {
         let buffer = [0u8; 2048];
         assert_eq!(buffer.len(), 2048);
     }
+
+    /*///Verifica que activate_peer marca al peer como activo
+    #[test]
+    fn test_activate_peer_marks_active() {
+        let peer_state = create_test_peer_state();
+        let addr: std::net::SocketAddr = "127.0.0.1:12345".parse().unwrap();
+
+        {
+            let mut state = peer_state.lock().unwrap();
+            state.add_peer("peer1".to_string(), addr, "ufrag".to_string());
+        }
+
+        {
+            let mut state = peer_state.lock().unwrap();
+            activate_peer(&mut state, &addr);
+            let peer = state.get_peer_by_addr(&addr).unwrap();
+            assert!(peer.is_active);
+        }
+    }
+
+    ///Verifica que start_keepalive_thread envía mensajes KEEPALIVE
+    #[test]
+    fn test_keepalive_thread_sends() {
+        let socket = create_test_socket();
+        let peer_state = create_test_peer_state();
+        let running = Arc::new(AtomicBool::new(true));
+
+        {
+            let mut state = peer_state.lock().unwrap();
+            state.add_peer("peer1".to_string(), "127.0.0.1:0".parse().unwrap(), "ufrag".to_string());
+        }
+
+        let handle = start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
+
+        
+        thread::sleep(Duration::from_millis(200));
+        running.store(false, Ordering::SeqCst);
+        handle.join().unwrap();
+    }*/
 }
