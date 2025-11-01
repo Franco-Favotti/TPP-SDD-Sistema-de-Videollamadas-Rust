@@ -64,7 +64,7 @@ impl PeerState {
             ice_ufrag: remote_sdp.ice_ufrag.clone(),
             last_seen: Instant::now(),
             is_active: false,
-            ssrc: None, 
+            ssrc: None,
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
@@ -118,8 +118,11 @@ impl PeerState {
         self.peers.values().find(|p| p.remote_addr == *addr)
     }
 
+    pub fn get_peer_by_addr_mut(&mut self, addr: &SocketAddr) -> Option<&mut PeerInfo> {
+        self.peers.values_mut().find(|p| p.remote_addr == *addr)
+    }
+
     pub fn get_peer_by_ssrc(&self, ssrc: u32) -> Option<&PeerInfo> {
-      
         self.peers.values().find(|p| {
             if let Some(peer_ssrc) = p.ssrc {
                 peer_ssrc == ssrc

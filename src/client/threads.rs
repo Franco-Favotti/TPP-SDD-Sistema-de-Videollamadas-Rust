@@ -93,30 +93,23 @@ pub fn start_receiver_thread(
 
 
                     // --- 4. Manejo de Paquetes RTCP ---
-                    println!("Antes de entrar a is_rtcp");
                     if RtcpPacket::is_rtcp(&buffer[..size]){
-                        println!("Despues de entrar a is_rtcp");
                         let rtcp_packet = RtcpPacket::from_bytes(&buffer[..size]);
 
                         let tipo = rtcp_packet.header.packet_type;
                         let ssrc = rtcp_packet.ssrc;
-                        println!("[RTCP] Paquete BYE recibido de SSRC {}. ", ssrc);
                         match tipo { 
                             RtcpPacketType::Bye => {
                                 if let Ok(mut state) = peer_state.lock() {
                                     if let Some(peer) = state.get_peer_by_ssrc(ssrc) {
                                         let peer_id = peer.id.clone(); 
-                                        println!("[RTCP] Peer '{}' se desconectó (BYE recibido)", peer_id.0);
                                         state.remove_peer(&peer_id);
                                     }
                                 }
                             }
                             _ => {}
-                        }
-
-                        
+                        }   
                     }else if RtpPacket::is_rtp(&buffer[..size]) {
-                        println!("Despues de entrar a is_rtp");
                         let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
                             Ok(p) => p,
                             Err(_) => continue,
@@ -134,13 +127,18 @@ pub fn start_receiver_thread(
                                 Err(_) => continue,
                             };
 
+                            if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                                peer.ssrc = Some(rtp_packet.header.ssrc);
+                                peer_id_clone = peer.id.clone();
+                                state.update_last_seen(&peer_id_clone);
+                            } else {
+                                continue;
+                            }
+
                             let peer = match state.get_peer_by_addr(&addr) {
                                 Some(p) => p,
                                 None => continue,
                             };
-
-                            peer_id_clone = peer.id.clone();
-                            state.update_last_seen(&peer_id_clone);
 
                             let peer_frames = state
                                 .peers_rtp_frames
