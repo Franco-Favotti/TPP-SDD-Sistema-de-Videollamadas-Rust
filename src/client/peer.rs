@@ -256,7 +256,7 @@ mod peer_tests {
 
         assert!(result.is_ok());
         let peer_id = result.unwrap();
-        assert_eq!(peer_id.0, "remote_peer");
+        assert_eq!(peer_id.0, "user_remote_peer");
         assert_eq!(state.peers.len(), 1);
         assert!(state.peers.contains_key(&peer_id));
     }

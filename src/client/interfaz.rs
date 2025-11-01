@@ -112,21 +112,28 @@ mod gui_tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Condvar, Mutex};
 
+    ///Crea un objeto SDP de prueba con una IP local y un nombre de usuario fijo.
+    ///Se usa para inicializar el entorno de tests sin depender de la red real.
     fn create_test_sdp() -> Sdp {
         let direcc_ip = "127.0.0.1".parse().unwrap();
         let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
         sdp
     }
 
+    ///Crea un estado de pares compartido para las pruebas.
     fn create_test_peer_state() -> SharedPeerState {
         let local_sdp = create_test_sdp();
         Arc::new(Mutex::new(PeerState::new(local_sdp)))
     }
 
+    ///Crea un marco de video compartido simulado.
     fn create_test_shared_frame() -> SharedFrame {
         Arc::new((Mutex::new(None), Condvar::new()))
     }
 
+    ///Verifica que la aplicacion GUI se cree correctamente.
+    ///Comprueba que el nombre de usuario se guarde y que el SDP local
+    ///tenga los mismos datos que el usado para la inicializacion
     #[test]
     fn test_gui_app_creation() {
         let sdp = create_test_sdp();
@@ -148,6 +155,9 @@ mod gui_tests {
         assert_eq!(app.sdp_local.ice_ufrag, sdp.ice_ufrag);
     }
 
+    ///Comprueba el estado inicial de la aplicacion.
+    ///Se valida que los valores por defecto esten en el estado esperado:
+    ///sin pantallas SDP ni video
     #[test]
     fn test_gui_app_initial_state() {
         let sdp = create_test_sdp();
@@ -169,6 +179,8 @@ mod gui_tests {
         assert!(app.remote_textures.is_empty());
     }
 
+    ///Verifica que la aplicacion pueda crearse con un controlador de camara.
+    ///Se asegura que la camara este presente y que inicialmente no este activa.
     #[test]
     fn test_gui_app_with_camera_controller() {
         let sdp = create_test_sdp();
@@ -192,6 +204,8 @@ mod gui_tests {
         }
     }
 
+    ///Verifica que la aplicacion pueda inicializarse sin un controlador de camara.
+    ///Se espera que el campo camera_controller sea None.
     #[test]
     fn test_gui_app_without_camera_controller() {
         let sdp = create_test_sdp();
@@ -211,6 +225,8 @@ mod gui_tests {
         assert!(app.camera_controller.is_none());
     }
 
+    ///Comprueba que el nombre de usuario se asigne y almacene correctamente
+    ///al crear la instancia de la aplicacion.
     #[test]
     fn test_gui_app_username_handling() {
         let sdp = create_test_sdp();

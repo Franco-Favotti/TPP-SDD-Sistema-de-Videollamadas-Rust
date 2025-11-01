@@ -128,10 +128,10 @@ impl VideoScreen {
 #[cfg(test)]
 mod video_screen_tests {
     use super::*;
-    use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
     use crate::client::camera::{CameraController, SharedFrame};
     use crate::client::peer::{PeerState, SharedPeerState};
     use crate::client::sdp::Sdp;
+    use std::sync::{Arc, Condvar, Mutex, atomic::AtomicBool};
 
     fn create_test_sdp() -> Sdp {
         let direcc_ip = "127.0.0.1".parse().unwrap();
@@ -158,7 +158,7 @@ mod video_screen_tests {
         let screen = VideoScreen::new(peer_state, shared_frame, None, running);
 
         assert!(screen.remote_textures.is_empty());
-        assert_eq!(screen.status, "Transmision activa");
+        assert_eq!(screen.status, "Transmisión activa");
     }
 
     ///Verifica el estado inicial del VideoScreen, incluyendo la camara y el flag running
@@ -172,7 +172,7 @@ mod video_screen_tests {
 
         assert!(running.load(std::sync::atomic::Ordering::SeqCst));
         assert!(screen.camera_controller.is_none());
-        assert_eq!(screen.status, "Transmision activa");
+        assert_eq!(screen.status, "Transmisión activa");
     }
 
     ///Verifica que se pueda crear una instancia de VideoScreen con un controlador de camara activo

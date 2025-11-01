@@ -1,13 +1,13 @@
 use vpx_rs::{Encoder, EncoderConfig, EncoderFrameFlags, RateControl, Timebase};
 
 use crate::client::{
-    camera::{self, CameraController, HEIGHT, SharedFrame, WIDTH, decode_vp8, encode_frame_vpx},
+    camera::{self, CameraController, SharedFrame, decode_vp8, encode_frame_vpx},
     commands::broadcast_frame,
     peer::{PeerState, SharedPeerState, VP8FrameBuffer},
     rtp::{RtpPacket, RtpSession},
     stun::create_binding_request,
 };
-use std::sync::mpsc;
+//use std::sync::mpsc;
 use std::{
     collections::HashMap,
     io::{self, Write},
@@ -442,21 +442,10 @@ pub fn start_sender_packets_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::sdp::Sdp;
-    use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
-    use std::thread;
+    use std::sync::Arc;
     use std::sync::mpsc::{RecvTimeoutError, channel};
-
-    fn create_test_socket() -> Arc<UdpSocket> {
-        Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap())
-    }
-
-    fn create_test_peer_state() -> SharedPeerState {
-        let direcc_ip = "127.0.0.1".parse().unwrap();
-        let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
-        Arc::new(Mutex::new(PeerState::new(sdp)))
-    }
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     ///Verifica que un paquete RTP válido sea reconocido como RTP
     #[test]
@@ -491,11 +480,8 @@ mod tests {
     #[test]
     fn test_stun_response_validation() {
         let stun_response = vec![
-            0x01, 0x01, 
-            0x00, 0x00, 
-            0x21, 0x12, 0xA4, 0x42, 
-            0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
 
         //Verificar que es una respuesta STUN válida
@@ -621,7 +607,7 @@ mod tests {
 
         let handle = start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
 
-        
+
         thread::sleep(Duration::from_millis(200));
         running.store(false, Ordering::SeqCst);
         handle.join().unwrap();

@@ -270,7 +270,7 @@ mod tests {
         assert!(!running.load(Ordering::SeqCst));
     }
 
-    ///Este test verifica que el canal MPSC 
+    ///Este test verifica que el canal MPSC
     ///funcione correctamente, permitiendo enviar y recibir mensajes entre hilos.
     #[test]
     fn test_mpsc_channel_creation() {

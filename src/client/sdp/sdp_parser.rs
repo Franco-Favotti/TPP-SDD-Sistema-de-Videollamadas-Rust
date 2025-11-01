@@ -531,5 +531,4 @@ mod sdp_parser_tests {
         let result = parse_sdp_from_string(sdp_str);
         assert!(result.is_ok());
     }
-
 }

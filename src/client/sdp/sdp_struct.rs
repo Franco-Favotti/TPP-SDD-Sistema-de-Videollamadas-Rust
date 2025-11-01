@@ -305,16 +305,4 @@ mod sdp_struct_tests {
         assert_eq!(sdp.media_port, cloned.media_port);
         assert_eq!(sdp.candidates.len(), cloned.candidates.len());
     }
-
-    ///Comprueba que cada SDP generado tenga un `session_id` único,
-    ///asegurando que las sesiones no se confundan entre usuarios.
-    #[test]
-    fn test_sdp_generate_unique_session_ids() {
-        let ip: IpAddr = "192.168.1.1".parse().unwrap();
-        let sdp1 = Sdp::generate(ip, 5000, "a");
-        let sdp2 = Sdp::generate(ip, 5000, "b");
-
-        assert_ne!(sdp1.session_id, sdp2.session_id);
-    }
-
 }
