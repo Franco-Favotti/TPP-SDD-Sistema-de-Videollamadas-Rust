@@ -38,8 +38,10 @@ impl VideoScreen {
         }
     }
 
-    pub fn update(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    /// Devuelve true si la UI debe volver a la pantalla SDP (llamada finalizada)
+    pub fn update(&mut self, ctx: &egui::Context) -> bool {
+        let mut should_go_to_sdp = false;
+         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Bogosoft - Videollamada");
             ui.separator();
 
@@ -81,9 +83,12 @@ impl VideoScreen {
                         }
 
                         self.status = "Llamada finalizada".to_string();
-                    }
-                });
-            }
+                        // Limpiar texturas remotas y avisar al GUI que vuelva a SDP
+                        self.remote_textures.clear();
+                        should_go_to_sdp = true;
+                     }
+                 });
+             }
 
             let (frame_lock, _) = &*self.local_frame_camera;
             if let Ok(frame_lock) = frame_lock.lock() {
@@ -147,8 +152,10 @@ impl VideoScreen {
             ui.separator();
             ui.label(&self.status);
         });
-    }
-}
+
+        should_go_to_sdp
+     }
+ }
 
 /* 
 #[cfg(test)]

@@ -105,7 +105,19 @@ impl eframe::App for GuiApp {
 
             ScreenState::Video => {
                 if let Some(video_screen) = &mut self.video_screen {
-                    video_screen.update(ctx);
+                    if video_screen.update(ctx) {
+                        // Volvemos a la pantalla SDP
+                        self.screen = ScreenState::Sdp;
+                        self.sdp_screen = Some(crate::client::ui::sdp_screen::SdpScreen::new(
+                            &self.sdp_local,
+                            self.peer_state.clone(),
+                            self.running.clone(),
+                            self.camera_controller.clone(),
+                            self.rtp_session.clone(),
+                        ));
+                        // Liberar la pantalla de video
+                        self.video_screen = None;
+                    }
                 }
             }
         }
