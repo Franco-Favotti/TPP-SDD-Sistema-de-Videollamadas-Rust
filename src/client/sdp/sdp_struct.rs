@@ -120,3 +120,189 @@ impl fmt::Display for Sdp {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod sdp_struct_tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    ///Verifica la creación de un IceCandidate
+    ///comprobando que todos sus campos se inicialicen correctamente
+    ///con los valores esperados
+    #[test]
+    fn test_ice_candidate_creation() {
+        let candidate = IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        };
+
+        assert_eq!(candidate.foundation, "1");
+        assert_eq!(candidate.component_id, 1);
+        assert_eq!(candidate.transport, "UDP");
+        assert_eq!(candidate.priority, 2130706431);
+        assert_eq!(candidate.port, 5000);
+        assert_eq!(candidate.typ, "host");
+    }
+
+    ///Comprueba que el struct `Sdp::default()` inicialice
+    ///todos sus campos en valores por defecto (vacíos o cero)
+    ///sin generar errores.
+    #[test]
+    fn test_sdp_default() {
+        let sdp = Sdp::default();
+
+        assert_eq!(sdp.version, 0);
+        assert!(sdp.origin_username.is_empty());
+        assert!(sdp.candidates.is_empty());
+        assert_eq!(sdp.media_port, 0);
+    }
+
+    ///Verifica que `Sdp::generate()` cree correctamente una descripción SDP
+    ///con dirección IP local, puerto, nombre de usuario, fragmento ICE y contraseña,
+    ///además de incluir un candidato valido.
+    #[test]
+    fn test_sdp_generate() {
+        let local_ip: IpAddr = "192.168.1.100".parse().unwrap();
+        let port = 5000;
+        let username = "a";
+
+        let sdp = Sdp::generate(local_ip, port, username);
+
+        assert_eq!(sdp.version, 0);
+        assert_eq!(sdp.origin_username, "a");
+        assert_eq!(sdp.media_port, port);
+        assert_eq!(sdp.ice_ufrag, "user_a");
+        assert!(sdp.ice_pwd.starts_with("pass_"));
+        assert_eq!(sdp.candidates.len(), 1);
+    }
+
+    ///Comprueba que el candidato generado dentro de un SDP
+    ///tenga la dirección IP, puerto y tipo correctos.
+    #[test]
+    fn test_sdp_generate_candidate() {
+        let local_ip: IpAddr = "10.0.0.1".parse().unwrap();
+        let port = 8000;
+        let username = "b";
+
+        let sdp = Sdp::generate(local_ip, port, username);
+
+        let candidate = &sdp.candidates[0];
+        assert_eq!(candidate.address, local_ip);
+        assert_eq!(candidate.port, port);
+        assert_eq!(candidate.typ, "host");
+    }
+
+    ///Verifica que `get_candidate_addr()` retorne una dirección válida
+    ///cuando existe al menos un candidato en el SDP.
+    #[test]
+    fn test_sdp_get_candidate_addr_some() {
+        let mut sdp = Sdp::default();
+        sdp.candidates.push(IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        });
+
+        let addr = sdp.get_candidate_addr();
+        assert!(addr.is_some());
+        assert_eq!(addr.unwrap().port(), 5000);
+    }
+
+    ///Comprueba que `get_candidate_addr()` retorne `None`
+    ///cuando el SDP no contiene ningún candidato.
+    #[test]
+    fn test_sdp_get_candidate_addr_none() {
+        let sdp = Sdp::default();
+        let addr = sdp.get_candidate_addr();
+        assert!(addr.is_none());
+    }
+
+    ///Verifica que la estructura del SDP contenga las lineas obligatorias del formato SDP,
+    #[test]
+    fn test_sdp_display_format() {
+        let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
+        let sdp = Sdp::generate(local_ip, 5000, "a");
+
+        let sdp_str = sdp.to_string();
+
+        assert!(sdp_str.contains("v=0"));
+        assert!(sdp_str.contains("o=a"));
+        assert!(sdp_str.contains("m=application 5000"));
+        assert!(sdp_str.contains("a=ice-ufrag:user_a"));
+        assert!(sdp_str.contains("a=candidate:"));
+    }
+
+    ///Comprueba que si un SDP tiene multiples candidatos,
+    ///todos se incluyan correctamente en el formato textual final.
+    #[test]
+    fn test_sdp_display_multiple_candidates() {
+        let mut sdp = Sdp::default();
+        sdp.candidates.push(IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        });
+        sdp.candidates.push(IceCandidate {
+            foundation: "2".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706430,
+            address: "192.168.1.2".parse().unwrap(),
+            port: 5001,
+            typ: "host".to_string(),
+        });
+
+        let sdp_str = sdp.to_string();
+        let candidate_lines: Vec<&str> = sdp_str
+            .lines()
+            .filter(|l| l.starts_with("a=candidate:"))
+            .collect();
+
+        assert_eq!(candidate_lines.len(), 2);
+    }
+
+    ///Comprueba que el struct `IceCandidate` se pueda clonar correctamente,
+    ///manteniendo los mismos valores en todos sus campos.
+    #[test]
+    fn test_ice_candidate_clone() {
+        let candidate = IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().unwrap(),
+            port: 5000,
+            typ: "host".to_string(),
+        };
+
+        let cloned = candidate.clone();
+        assert_eq!(candidate.foundation, cloned.foundation);
+        assert_eq!(candidate.port, cloned.port);
+    }
+
+    ///Verifica que el objeto SDP se pueda clonar correctamente
+    ///conservando todos los valores originales, incluidos los candidatos.
+    #[test]
+    fn test_sdp_clone() {
+        let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
+        let sdp = Sdp::generate(local_ip, 5000, "a");
+
+        let cloned = sdp.clone();
+        assert_eq!(sdp.origin_username, cloned.origin_username);
+        assert_eq!(sdp.media_port, cloned.media_port);
+        assert_eq!(sdp.candidates.len(), cloned.candidates.len());
+    }
+}

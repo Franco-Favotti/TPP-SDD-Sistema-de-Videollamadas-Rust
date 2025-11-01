@@ -268,7 +268,7 @@ pub fn broadcast_frame(
     socket: &Arc<UdpSocket>,
     peer_state: &SharedPeerState,
 ) -> Result<(), Error> {
-    const MAX_PAYLOAD_SIZE: usize = 1400; 
+    const MAX_PAYLOAD_SIZE: usize = 1400;
 
     let state = lock_peer_state(peer_state)?;
     let active = state.get_active_peers();
@@ -289,13 +289,286 @@ pub fn broadcast_frame(
 
         for peer in &active {
             if socket.send_to(&rtp_bytes, peer.remote_addr).is_err() {
-                eprintln!("[UDP Send Error] Fallo al enviar paquete a {:?}", peer.remote_addr);
+                eprintln!(
+                    "[UDP Send Error] Fallo al enviar paquete a {:?}",
+                    peer.remote_addr
+                );
             }
         }
         std::thread::sleep(std::time::Duration::from_micros(100));
     }
 
-    rtp_session.advance_timestamp(3000); 
-    
+    rtp_session.advance_timestamp(3000);
+
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::{
+        peer::{PeerState, SharedPeerState},
+        rtp::RtpSession,
+        sdp::Sdp,
+    };
+    use std::net::{SocketAddr, UdpSocket};
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    ///Configura un socket UDP de prueba para enviar o recibir mensajes
+    fn setup_test_socket() -> Arc<UdpSocket> {
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("Failed to bind test socket");
+        Arc::new(socket)
+    }
+
+    ///Crea un estado de peers vacio para las pruebas
+    fn setup_test_peer_state() -> SharedPeerState {
+        let direcc_ip = "127.0.0.1".parse().unwrap();
+        let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
+        Arc::new(Mutex::new(PeerState::new(sdp)))
+    }
+
+    ///Crea una sesion RTP de prueba
+    fn setup_test_rtp_session() -> Arc<RtpSession> {
+        Arc::new(RtpSession::new(12345, 8000))
+    }
+
+    ///Agrega un peer al estado, con opcion de marcarlo como activo o inactivo
+    fn add_test_peer(peer_state: &SharedPeerState, username: &str, active: bool) -> SocketAddr {
+        let addr: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let direcc_ip = "127.0.0.1".parse().unwrap();
+        let sdp = Sdp::generate(direcc_ip, 5000, username);
+
+        let mut state = peer_state.lock().unwrap();
+        let peer_id = state.add_peer(&sdp).unwrap();
+        if active {
+            state.mark_active(&peer_id);
+        }
+        addr
+    }
+
+    ///Verifica que el comando /quit detiene la ejecucion correctamente
+    #[test]
+    fn test_quit_command() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(rtp_session, "/quit", &socket, &peer_state, &running, None);
+
+        assert!(result.is_ok());
+        assert!(!running.load(Ordering::SeqCst));
+    }
+
+    ///Verifica que el comando /exit tambien detiene la ejecucion
+    #[test]
+    fn test_exit_command() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(rtp_session, "/exit", &socket, &peer_state, &running, None);
+
+        assert!(result.is_ok());
+        assert!(!running.load(Ordering::SeqCst));
+    }
+
+    ///Verifica que el comando /list funciona cuando no hay peers
+    #[test]
+    fn test_list_command_empty() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(rtp_session, "/list", &socket, &peer_state, &running, None);
+
+        assert!(result.is_ok());
+    }
+
+    ///Verifica que el comando /list muestra correctamente los peers activos e inactivos
+    #[test]
+    fn test_list_command_with_peers() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        add_test_peer(&peer_state, "peer1", true);
+        add_test_peer(&peer_state, "peer2", false);
+
+        let result = handle_command(rtp_session, "/list", &socket, &peer_state, &running, None);
+
+        assert!(result.is_ok());
+
+        let state = peer_state.lock().unwrap();
+        assert_eq!(state.peers.len(), 2);
+    }
+
+    ///Verifica que /raw devuelve error cuando no hay peers activos
+    #[test]
+    fn test_raw_command_no_active_peers() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(
+            rtp_session,
+            "/raw test message",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+
+        assert!(result.is_err());
+        if let Err(Error::ConnectionFailed(msg)) = result {
+            assert!(msg.contains("No hay peers activos"));
+        }
+    }
+
+    ///Verifica que /raw funciona correctamente cuando hay peers activos
+    #[test]
+    fn test_raw_command_with_active_peer() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        add_test_peer(&peer_state, "peer1", true);
+
+        let result = handle_command(
+            rtp_session,
+            "/raw hello",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+
+        // Puede devolver Ok o un error de red, pero no error logico
+        assert!(result.is_ok() || matches!(result, Err(Error::CriticalIO(_))));
+    }
+
+    ///Verifica que /to devuelve error cuando el formato es invalido
+    #[test]
+    fn test_to_command_invalid_format() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(
+            rtp_session,
+            "/to peer1",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+
+        assert!(result.is_err());
+        if let Err(Error::InvalidMode(msg)) = result {
+            assert!(msg.contains("Uso: /to"));
+        }
+    }
+
+    ///Verifica que /to devuelve error si el peer no existe
+    #[test]
+    fn test_to_command_peer_not_found() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(
+            rtp_session,
+            "/to nonexistent hello",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+
+        assert!(result.is_err());
+        if let Err(Error::ConnectionFailed(msg)) = result {
+            assert!(msg.contains("no encontrado"));
+        }
+    }
+
+    ///Verifica que /to devuelve error si el peer existe pero no esta activo
+    #[test]
+    fn test_to_command_peer_inactive() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        add_test_peer(&peer_state, "peer1", false); // inactivo
+
+        let result = handle_command(
+            rtp_session,
+            "/to peer1 hello",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+        println!("RESULT: {:?}", result);
+        assert!(result.is_err());
+        if let Err(Error::ConnectionFailed(msg)) = result {
+            assert!(msg.contains("no encontrado"));
+        }
+    }
+
+    ///Verifica que /broadcast devuelve error cuando no hay peers activos
+    #[test]
+    fn test_broadcast_command_no_active_peers() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        let result = handle_command(
+            rtp_session,
+            "/broadcast hello",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+
+        assert!(result.is_err());
+        if let Err(Error::ConnectionFailed(msg)) = result {
+            assert!(msg.contains("No hay peers activos"));
+        }
+    }
+
+    ///Verifica que /broadcast envia correctamente a todos los peers activos
+    #[test]
+    fn test_broadcast_command_with_active_peers() {
+        let socket = setup_test_socket();
+        let peer_state = setup_test_peer_state();
+        let rtp_session = setup_test_rtp_session();
+        let running = Arc::new(AtomicBool::new(true));
+
+        add_test_peer(&peer_state, "peer1", true);
+        add_test_peer(&peer_state, "peer1", true);
+
+        let result = handle_command(
+            rtp_session,
+            "/broadcast hello everyone",
+            &socket,
+            &peer_state,
+            &running,
+            None,
+        );
+
+        assert!(result.is_ok() || matches!(result, Err(Error::CriticalIO(_))));
+    }
 }
