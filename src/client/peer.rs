@@ -18,6 +18,7 @@ pub struct PeerInfo {
     pub ice_ufrag: String,
     pub last_seen: Instant,
     pub is_active: bool,
+    pub ssrc: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -63,6 +64,7 @@ impl PeerState {
             ice_ufrag: remote_sdp.ice_ufrag.clone(),
             last_seen: Instant::now(),
             is_active: false,
+            ssrc: None, 
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
@@ -116,6 +118,23 @@ impl PeerState {
         self.peers.values().find(|p| p.remote_addr == *addr)
     }
 
+    pub fn get_peer_by_ssrc(&self, ssrc: u32) -> Option<&PeerInfo> {
+      
+        self.peers.values().find(|p| {
+            if let Some(peer_ssrc) = p.ssrc {
+                peer_ssrc == ssrc
+            } else {
+                false
+            }
+        })
+    }
+
+    pub fn set_peer_ssrc(&mut self, peer_id: &PeerId, ssrc: u32) {
+        if let Some(peer) = self.peers.get_mut(peer_id) {
+            peer.ssrc = Some(ssrc);
+        }
+    }
+
     pub fn get_active_peers(&self) -> Vec<&PeerInfo> {
         self.peers.values().filter(|p| p.is_active).collect()
     }
@@ -159,36 +178,34 @@ impl PeerState {
         }
     }
 
-    pub fn disconnect_all_peers_and_cleanup(&mut self, socket: &UdpSocket, ssrc: u32) {
-        let active_peers: Vec<(PeerId, SocketAddr)> = self
-            .peers
-            .iter()
-            .filter(|(_, info)| info.is_active)
-            .map(|(id, info)| (id.clone(), info.remote_addr))
-            .collect();
-
-        for (peer_id, addr) in active_peers {
-
-            // Limpieza local por peer
-            self.peers.remove(&peer_id);
-            self.peers_frames.remove(&peer_id);
-            self.peers_decoder.remove(&peer_id);
-            self.peers_vp8_buffers.remove(&peer_id);
-            self.peers_rtp_frames.remove(&peer_id);
-        }
-
-        // Como medida de seguridad, también desactivar cualquier peer restante
-        for (_id, p) in self.peers.iter_mut() {
-            p.is_active = false;
+    pub fn remove_peer(&mut self, id: &PeerId) {
+        if self.peers.remove(id).is_some() {
+            self.peers_frames.remove(id);
+            self.peers_decoder.remove(id);
+            self.peers_vp8_buffers.remove(id);
+            self.peers_rtp_frames.remove(id);
+            println!("[PeerState] Peer '{}' eliminado correctamente", id.0);
+        } else {
+            println!("[PeerState] Intento de eliminar peer inexistente: {}", id.0);
         }
     }
-}
+
+    pub fn disconnect_from_all_peers(&mut self) {
+        println!("[Peer] Desconectando todos los peers...");
+        self.peers.clear();
+        self.peers_frames.clear();
+        self.peers_decoder.clear();
+        self.peers_vp8_buffers.clear();
+        self.peers_rtp_frames.clear();
+    }
+    }
 
 pub type SharedPeerState = Arc<Mutex<PeerState>>;
 
 pub fn create_peer_state(local_sdp: Sdp) -> SharedPeerState {
     Arc::new(Mutex::new(PeerState::new(local_sdp)))
 }
+
 
 #[cfg(test)]
 mod peer_tests {
@@ -248,6 +265,7 @@ mod peer_tests {
             ice_ufrag: "test_ufrag".to_string(),
             last_seen: Instant::now(),
             is_active: false,
+            ssrc: None, 
         };
 
         assert_eq!(peer_info.id.0, "test");

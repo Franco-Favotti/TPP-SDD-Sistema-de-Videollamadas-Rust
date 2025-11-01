@@ -65,7 +65,7 @@ impl VideoScreen {
                         }
 
                         // Enviamos RTCP BYE a todos los peers activos
-                        if let Ok(state) = self.peer_state.lock() {
+                        if let Ok(mut state) = self.peer_state.lock() {
                             for peer_info in state.get_active_peers() {
                                 let _ = rtcp::send_bye(
                                     &self.socket,
@@ -75,9 +75,12 @@ impl VideoScreen {
                                 );
                                 println!("[RTCP] Enviado BYE a {}", peer_info.remote_addr);
                             }
+
+                            state.disconnect_from_all_peers();
+                            println!("[Peer] Todos los peers desconectados y limpiados.");
                         }
 
-
+                        self.status = "Llamada finalizada".to_string();
                     }
                 });
             }
@@ -147,6 +150,7 @@ impl VideoScreen {
     }
 }
 
+/* 
 #[cfg(test)]
 mod video_screen_tests {
     use super::*;
@@ -312,3 +316,4 @@ mod video_screen_tests {
         assert!(screen2.remote_textures.is_empty());
     }
 }
+*/

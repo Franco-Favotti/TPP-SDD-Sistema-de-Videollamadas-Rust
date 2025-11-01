@@ -103,29 +103,19 @@ pub fn start_receiver_thread(
                         println!("[RTCP] Paquete BYE recibido de SSRC {}. ", ssrc);
                         match tipo { 
                             RtcpPacketType::Bye => {
-                                // Aca deberiamos sacar al peer del hashmap de peers 
-                                    
-                                let _state = match peer_state.lock() {
-                                    Ok(s) => s, 
-                                    Err(_) => continue,
-                                };
-                                
-                                // state.peers.remove();
-                                
-
+                                if let Ok(mut state) = peer_state.lock() {
+                                    if let Some(peer) = state.get_peer_by_ssrc(ssrc) {
+                                        let peer_id = peer.id.clone(); 
+                                        println!("[RTCP] Peer '{}' se desconectó (BYE recibido)", peer_id.0);
+                                        state.remove_peer(&peer_id);
+                                    }
+                                }
                             }
-                            _ => {
-
-                            }
+                            _ => {}
                         }
 
                         
-                    }
-
-
-                    // --- 2. Manejo de Paquetes RTP (Video VP8) ---
-                    println!("Antes de entrar a is_rtp");
-                    if RtpPacket::is_rtp(&buffer[..size]) {
+                    }else if RtpPacket::is_rtp(&buffer[..size]) {
                         println!("Despues de entrar a is_rtp");
                         let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
                             Ok(p) => p,
