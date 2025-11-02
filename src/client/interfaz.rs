@@ -80,7 +80,6 @@ impl eframe::App for GuiApp {
                         self.peer_state.clone(),
                         self.running.clone(),
                         self.camera_controller.clone(),
-                        self.connection.rtp_session.clone(),
                     ));
                 }
 
@@ -109,7 +108,6 @@ impl eframe::App for GuiApp {
                         self.peer_state.clone(),
                         self.running.clone(),
                         self.camera_controller.clone(),
-                        self.connection.rtp_session.clone(),
                     ));
                     // Liberar la pantalla de video
                     self.video_screen = None;
@@ -121,7 +119,7 @@ impl eframe::App for GuiApp {
     }
 }
 
-/*
+
 #[cfg(test)]
 mod gui_tests {
     use super::*;
@@ -150,6 +148,32 @@ mod gui_tests {
         Arc::new((Mutex::new(None), Condvar::new()))
     }
 
+    fn create_test_connection() -> Connection {
+        use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+        use std::sync::Arc;
+        use crate::client::rtp::RtpSession;
+        use crate::client::sdp::Sdp;
+
+        let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+        let local_port = 5000u16;
+        let username = "test_user".to_string();
+
+
+        let sdp_local = Sdp::generate(local_ip, local_port, &username);
+
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo bindear socket de prueba"));
+
+        let ssrc = RtpSession::generate_ssrc();
+        let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
+
+        Connection {
+            sdp_local,
+            rtp_session,
+            socket,
+            username,
+        }
+    }
+    
     ///Verifica que la aplicacion GUI se cree correctamente.
     ///Comprueba que el nombre de usuario se guarde y que el SDP local
     ///tenga los mismos datos que el usado para la inicializacion
@@ -160,6 +184,8 @@ mod gui_tests {
         let shared_frame = create_test_shared_frame();
         let running = Arc::new(AtomicBool::new(true));
         let username = "test_user".to_string();
+        let connection = create_test_connection();
+
 
         let app = GuiApp::new(
             sdp.clone(),
@@ -168,6 +194,7 @@ mod gui_tests {
             shared_frame,
             running,
             username.clone(),
+            connection
         );
 
         assert_eq!(app.username, Some(username));
@@ -183,6 +210,7 @@ mod gui_tests {
         let peer_state = create_test_peer_state();
         let shared_frame = create_test_shared_frame();
         let running = Arc::new(AtomicBool::new(true));
+        let connection = create_test_connection();
 
         let app = GuiApp::new(
             sdp,
@@ -191,6 +219,7 @@ mod gui_tests {
             shared_frame,
             running,
             "user".to_string(),
+            connection
         );
         assert!(app.username.is_some());
         assert!(app.sdp_screen.is_none());
@@ -207,6 +236,7 @@ mod gui_tests {
         let shared_frame = create_test_shared_frame();
         let running = Arc::new(AtomicBool::new(true));
         let camera = Some(Arc::new(CameraController::new()));
+        let connection = create_test_connection();
 
         let app = GuiApp::new(
             sdp,
@@ -215,6 +245,7 @@ mod gui_tests {
             shared_frame,
             running,
             "user".to_string(),
+            connection,
         );
 
         assert!(app.camera_controller.is_some());
@@ -231,6 +262,8 @@ mod gui_tests {
         let peer_state = create_test_peer_state();
         let shared_frame = create_test_shared_frame();
         let running = Arc::new(AtomicBool::new(true));
+        let connection = create_test_connection();
+
 
         let app = GuiApp::new(
             sdp,
@@ -239,6 +272,7 @@ mod gui_tests {
             shared_frame,
             running,
             "user".to_string(),
+            connection,
         );
 
         assert!(app.camera_controller.is_none());
@@ -252,6 +286,8 @@ mod gui_tests {
         let peer_state = create_test_peer_state();
         let shared_frame = create_test_shared_frame();
         let running = Arc::new(AtomicBool::new(true));
+        let connection = create_test_connection();
+
 
         let app = GuiApp::new(
             sdp,
@@ -259,10 +295,10 @@ mod gui_tests {
             None,
             shared_frame,
             running,
-            "alice".to_string(),
+            "a".to_string(),
+            connection
         );
 
-        assert_eq!(app.username, Some("alice".to_string()));
+        assert_eq!(app.username, Some("a".to_string()));
     }
 }
-*/

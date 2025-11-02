@@ -1,7 +1,7 @@
 use std::io::{self};
 use std::net::UdpSocket;
 
-/// Tipos de paquetes RTCP según RFC 3550
+///Tipos de paquetes RTCP según RFC 3550
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RtcpPacketType {
     Sr = 200,   // Sender Report
@@ -11,7 +11,7 @@ pub enum RtcpPacketType {
     App = 204,  // Application-defined
 }
 
-/// Cabecera genérica de RTCP (común a todos los tipos)
+///Cabecera genérica de RTCP (común a todos los tipos)
 #[derive(Debug, Clone)]
 pub struct RtcpHeader {
     pub version: u8, // normalmente 2
@@ -21,7 +21,7 @@ pub struct RtcpHeader {
     pub length: u16, // longitud en palabras de 32 bits menos 1
 }
 
-/// Paquete RTCP genérico (por ahora solo usamos BYE)
+///Paquete RTCP genérico (por ahora solo usamos BYE)
 #[derive(Debug, Clone)]
 pub struct RtcpPacket {
     pub header: RtcpHeader,
@@ -30,7 +30,7 @@ pub struct RtcpPacket {
 }
 
 impl RtcpPacket {
-    /// Crea un paquete RTCP BYE listo para enviar
+    ///Crea un paquete RTCP BYE listo para enviar
     pub fn new_bye(ssrc: u32, reason: Option<String>) -> Self {
         let reason_bytes = reason
             .as_ref()
@@ -56,7 +56,7 @@ impl RtcpPacket {
         }
     }
 
-    /// Serializa el paquete RTCP a bytes
+    ///Serializa el paquete RTCP a bytes
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
 
@@ -90,7 +90,7 @@ impl RtcpPacket {
         bytes
     }
 
-    /// Envía el paquete RTCP a una dirección UDP
+    ///Envía el paquete RTCP a una dirección UDP
     pub fn send(&self, socket: &UdpSocket, addr: &str) -> io::Result<()> {
         let packet_bytes = self.to_bytes();
         socket.send_to(&packet_bytes, addr)?;
@@ -152,7 +152,7 @@ impl RtcpPacket {
     }
 }
 
-/// Envia un paquete RTCP BYE
+///Envia un paquete RTCP BYE
 pub fn send_bye(
     socket: &UdpSocket,
     addr: &str,
@@ -161,4 +161,124 @@ pub fn send_bye(
 ) -> io::Result<()> {
     let bye_packet = RtcpPacket::new_bye(ssrc, reason);
     bye_packet.send(socket, addr)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::UdpSocket;
+
+    ///Crea un paquete RTCP BYE sin razón y verifica los valores por defecto.
+    #[test]
+    fn test_new_bye_without_reason() {
+        let ssrc = 0x12345678;
+        let packet = RtcpPacket::new_bye(ssrc, None);
+
+        assert_eq!(packet.header.version, 2);
+        assert_eq!(packet.header.padding, false);
+        assert_eq!(packet.header.report_count, 1);
+        assert_eq!(packet.header.packet_type, RtcpPacketType::Bye);
+        assert_eq!(packet.ssrc, ssrc);
+        assert_eq!(packet.reason, None);
+    }
+
+    ///Crea un paquete RTCP BYE con una razón y verifica que se calcule correctamente la longitud.
+    #[test]
+    fn test_new_bye_with_reason() {
+        let reason = Some("Cierre de sesion".to_string());
+        let packet = RtcpPacket::new_bye(0x11223344, reason.clone());
+
+        assert_eq!(packet.header.packet_type, RtcpPacketType::Bye);
+        assert_eq!(packet.reason, reason);
+
+        let total_bytes = 4 + 4 + ("Cierre de sesion".len() + 1);
+        let expected_length = ((total_bytes + 3) / 4 - 1) as u16;
+        assert_eq!(packet.header.length, expected_length);
+    }
+
+    ///Verifica que la serialización genere los bytes esperados (sin razón).
+    #[test]
+    fn test_to_bytes_no_reason() {
+        let packet = RtcpPacket::new_bye(0xAABBCCDD, None);
+        let bytes = packet.to_bytes();
+
+        assert_eq!(bytes[0], 0b10000001);
+    
+        assert_eq!(bytes[1], 203);
+    
+        assert_eq!(&bytes[4..8], &0xAABBCCDDu32.to_be_bytes());
+    }
+
+    ///Verifica que la serialización incluya la razón con padding a múltiplos de 4.
+    #[test]
+    fn test_to_bytes_with_reason_padding() {
+        let reason = Some("Bye".to_string());
+        let packet = RtcpPacket::new_bye(0x01020304, reason.clone());
+        let bytes = packet.to_bytes();
+
+        assert_eq!(bytes[0] >> 6, 2);
+        assert_eq!(bytes[1], 203);
+
+        let reason_len = bytes[8] as usize;
+        assert_eq!(reason_len, 3);
+        let reason_str = std::str::from_utf8(&bytes[9..9 + reason_len]).unwrap();
+        assert_eq!(reason_str, "Bye");
+
+        assert_eq!(bytes.len() % 4, 0);
+    }
+
+    ///Prueba que se pueda reconstruir correctamente un paquete desde bytes
+    #[test]
+    fn test_from_bytes() {
+        let original = RtcpPacket::new_bye(0x55667788, None);
+        let bytes = original.to_bytes();
+        let parsed = RtcpPacket::from_bytes(&bytes);
+
+        assert_eq!(parsed.header.version, 2);
+        assert_eq!(parsed.header.packet_type, RtcpPacketType::Bye);
+        assert_eq!(parsed.ssrc, 0x55667788);
+        assert_eq!(parsed.reason, None);
+    }
+
+
+    ///Verifica que la detección de paquete RTCP funcione correctamente.
+    #[test]
+    fn test_is_rtcp_valid_and_invalid() {
+        let packet = RtcpPacket::new_bye(0xDEADBEEF, None);
+        let bytes = packet.to_bytes();
+
+        assert!(RtcpPacket::is_rtcp(&bytes));
+
+        let mut invalid_bytes = bytes.clone();
+        invalid_bytes[0] = 0b00000001;
+        assert!(!RtcpPacket::is_rtcp(&invalid_bytes));
+
+        let short = vec![1, 2];
+        assert!(!RtcpPacket::is_rtcp(&short));
+    }
+
+    ///Test del envío real usando un socket UDP local
+    #[test]
+    fn test_send_bye_over_udp() {
+        
+        let recv_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let local_addr = recv_socket.local_addr().unwrap();
+
+        let send_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+
+        
+        send_bye(&send_socket, &local_addr.to_string(), 0x10203040, Some("Test".into())).unwrap();
+
+        
+        let mut buf = [0u8; 1500];
+        let (size, _) = recv_socket.recv_from(&mut buf).unwrap();
+        let received = &buf[..size];
+
+        assert!(RtcpPacket::is_rtcp(received));
+
+        let parsed = RtcpPacket::from_bytes(received);
+        assert_eq!(parsed.ssrc, 0x10203040);
+        assert_eq!(parsed.reason, Some("Test".into()));
+    }
 }

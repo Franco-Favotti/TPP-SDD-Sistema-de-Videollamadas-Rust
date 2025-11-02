@@ -1,7 +1,7 @@
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
-use crate::client::{camera::CameraController, rtp::RtpSession};
+use crate::client::{camera::CameraController};
 use arboard::Clipboard;
 use eframe::egui;
 use std::sync::{Arc, atomic::AtomicBool};
@@ -23,7 +23,6 @@ impl SdpScreen {
         peer_state: SharedPeerState,
         running: Arc<AtomicBool>,
         camera_controller: Option<Arc<CameraController>>,
-        _rtp_session: Arc<RtpSession>,
     ) -> Self {
         Self {
             local_sdp: sdp.to_string(),
@@ -137,7 +136,7 @@ impl SdpScreen {
         self.connected
     }
 }
-/*
+
 #[cfg(test)]
 mod sdp_screen_tests {
     use super::*;
@@ -436,4 +435,4 @@ mod sdp_screen_tests {
         assert_eq!(screen.status, "Listo");
     }
 }
-*/
+
