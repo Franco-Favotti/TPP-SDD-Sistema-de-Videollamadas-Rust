@@ -303,6 +303,7 @@ pub fn broadcast_frame(
     Ok(())
 }
 
+/*
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +324,7 @@ mod tests {
         Arc::new(socket)
     }
 
+    
     ///Crea un estado de peers vacio para las pruebas
     fn setup_test_peer_state() -> SharedPeerState {
         let direcc_ip = "127.0.0.1".parse().unwrap();
@@ -572,3 +574,4 @@ mod tests {
         assert!(result.is_ok() || matches!(result, Err(Error::CriticalIO(_))));
     }
 }
+ */

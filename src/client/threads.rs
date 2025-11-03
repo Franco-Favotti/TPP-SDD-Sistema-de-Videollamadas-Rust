@@ -67,34 +67,69 @@ pub fn start_receiver_thread(
         while running.load(Ordering::SeqCst) {
             match socket.recv_from(&mut buffer) {
                 Ok((size, addr)) => {
-                    // --- 1. Manejo de STUN/Keepalive ---
+                    // --- 1. Manejo de STUN Binding Request ---
                     if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
+                        println!("[STUN] Binding request recibido desde {}", addr);
+                        
                         let mut response = Vec::new();
                         response.extend_from_slice(&[0x01, 0x01]);
                         response.extend_from_slice(&[0x00, 0x00]);
                         response.extend_from_slice(&buffer[4..20]);
 
-                        if socket.send_to(&response, addr).is_ok()
-                            && let Ok(mut state) = peer_state.lock()
-                        {
-                            activate_peer(&mut state, &addr)
+                        match socket.send_to(&response, addr) {
+                            Ok(bytes) => {
+                                println!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr);
+
+                                // ACTIVAR PEER cuando recibe STUN request
+                                if let Ok(mut state) = peer_state.lock() {
+                                    activate_peer(&mut state, &addr);
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("[STUN] Error enviando respuesta a {}: {:?}", addr, e);
+                            }
                         }
+
                         continue;
                     }
 
-                    if size >= 20 && buffer[0] == 0x01 && buffer[1] == 0x01
-                        || (size == 9 && &buffer[..9] == b"KEEPALIVE")
-                    {
+                    // --- 2. Manejo de STUN Binding Response ---
+                    if size >= 20 && buffer[0] == 0x01 && buffer[1] == 0x01 {
+                        println!("[STUN] Binding response recibido desde {}", addr);
+                        
+                        // Enviar al canal del ICE agent (si existe)
+                        if let Ok(state) = peer_state.lock() {
+                            if let Some(ref stun_tx) = state.stun_tx {
+                                let response_data = buffer[..size].to_vec();
+                                match stun_tx.send(response_data) {
+                                    Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
+                                    Err(_) => {
+                                        // Es normal que el canal esté cerrado si ICE ya terminó
+                                        println!("[STUN] ICE ya terminó, ignorando respuesta");
+                                    }
+                                }
+                            }
+                        }
+
+                        // ACTIVAR PEER cuando recibe STUN response
+                        if let Ok(mut state) = peer_state.lock() {
+                            activate_peer(&mut state, &addr);
+                        }
+
+                        continue;
+                    }
+
+                    // --- 3. Keepalive (sin cambios) ---
+                    if size == 9 && &buffer[..9] == b"KEEPALIVE" {
                         if let Ok(mut state) = peer_state.lock() {
                             activate_peer(&mut state, &addr);
                         }
                         continue;
                     }
 
-                    // --- 4. Manejo de Paquetes RTCP ---
+                    // --- 4. RTCP (sin cambios) ---
                     if RtcpPacket::is_rtcp(&buffer[..size]) {
                         let rtcp_packet = RtcpPacket::from_bytes(&buffer[..size]);
-
                         let rtcp_type = rtcp_packet.header.packet_type;
                         let ssrc = rtcp_packet.ssrc;
                         if rtcp_type == RtcpPacketType::Bye
@@ -104,11 +139,26 @@ pub fn start_receiver_thread(
                             let peer_id = peer.id.clone();
                             state.remove_peer(&peer_id);
                         }
-                    } else if RtpPacket::is_rtp(&buffer[..size]) {
+                        continue;
+                    }
+
+                    // --- 5. RTP ---
+                    if RtpPacket::is_rtp(&buffer[..size]) {
                         let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
                             Ok(p) => p,
                             Err(_) => continue,
                         };
+
+                        // ACTIVAR PEER cuando recibe RTP
+                        if let Ok(mut state) = peer_state.lock() {
+                            if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                                if !peer.is_active {
+                                    peer.is_active = true;
+                                    println!("\n[RTP] Peer '{}' activado por RTP", peer.ice_ufrag);
+                                }
+                                peer.last_seen = Instant::now();
+                            }
+                        }
 
                         let peer_id_clone;
                         let peer_frame_clone;
@@ -129,11 +179,6 @@ pub fn start_receiver_thread(
                             } else {
                                 continue;
                             }
-
-                            // let peer = match state.get_peer_by_addr(&addr) {
-                            //     Some(p) => p,
-                            //     None => continue,
-                            // };
 
                             let peer_frames = state
                                 .peers_rtp_frames
@@ -217,7 +262,7 @@ pub fn start_receiver_thread(
                         continue;
                     }
 
-                    // --- 3. Manejo de Mensajes Raw/Texto ---
+                    // --- 6. Manejo de Mensajes Raw/Texto ---
                     if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
                         let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
                     }

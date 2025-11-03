@@ -15,7 +15,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
 
-    let peer_state = create_peer_state(conexion.sdp_local.clone());
+    let peer_state = create_peer_state(conexion.sdp_local.clone(), conexion.socket.clone());
+
 
     {
         let conexion_clone = conexion.clone();

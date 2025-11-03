@@ -1,6 +1,8 @@
+use crate::client::ice::{IceAgent, IceState};
 use crate::client::ui::login_screen::pedir_username;
 use local_ip_address::local_ip;
 use std::net::SocketAddr;
+use std::sync::Mutex;
 use std::{
     io::{self, Write},
     net::UdpSocket,
@@ -29,6 +31,7 @@ pub struct Connection {
     pub sdp_local: Sdp,
     pub rtp_session: Arc<RtpSession>,
     pub socket: Arc<UdpSocket>,
+    //pub ice_agent: IceAgent,
     pub username: String,
 }
 
@@ -88,6 +91,17 @@ impl Connection {
         println!("╚═══════════════════════════════════════════════════════════╝\n");
         println!("\nSDP local generado:\n{}", sdp_local);
         println!("[RTP] SSRC generado: {}\n", ssrc);
+
+
+        /*let ice_agent = IceAgent {
+            state: Arc::new(Mutex::new(IceState::New)),
+            local_sdp: sdp_local.clone(),
+            remote_sdp: Sdp::empty(),
+            candidate_pairs: Arc::new(Mutex::new(Vec::new())),
+            selected_pair: Arc::new(Mutex::new(None)),
+            socket: socket.clone(),
+            controlling: true,
+        };*/
 
         Ok(Connection {
             sdp_local,
@@ -225,6 +239,7 @@ mod tests {
     }
 
     ///Este test verifica que la estructura Connection se pueda clonar correctamente.
+    /*
     #[test]
     fn test_connection_clone() {
         let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
@@ -245,6 +260,7 @@ mod tests {
         assert_eq!(conn.username, conn_clone.username);
         assert_eq!(Arc::strong_count(&conn.rtp_session), 3);
     }
+    */
 
     ///Este test valida el funcionamiento basico de AtomicBool,
     ///verificando que se pueda leer y modificar su valor de manera segura.

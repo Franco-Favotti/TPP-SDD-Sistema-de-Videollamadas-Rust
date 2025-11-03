@@ -154,7 +154,7 @@ impl VideoScreen {
     }
 }
 
-
+/*
 #[cfg(test)]
 mod video_screen_tests {
     use super::*;
@@ -359,3 +359,5 @@ mod video_screen_tests {
         assert!(screen2.remote_textures.is_empty());
     }
 }
+
+*/

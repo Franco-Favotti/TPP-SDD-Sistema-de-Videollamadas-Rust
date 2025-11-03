@@ -76,6 +76,28 @@ impl Sdp {
         }
     }
 
+    pub fn empty() -> Self {
+        Sdp {
+            version: 0,
+            origin_username: String::new(),
+            session_id: String::new(),
+            session_version: String::new(),
+            origin_ip: String::new(),
+            session_name: String::new(),
+            start_time: String::new(),
+            stop_time: String::new(),
+            media_type: String::new(),
+            media_port: 0,
+            media_proto: String::new(),
+            media_fmt: String::new(),
+            connection_address: String::new(),
+            ice_ufrag: String::new(),
+            ice_pwd: String::new(),
+            ice_options: Vec::new(),
+            candidates: Vec::new(),
+        }
+    }
+
     pub fn get_candidate_addr(&self) -> Option<SocketAddr> {
         self.candidates
             .first()

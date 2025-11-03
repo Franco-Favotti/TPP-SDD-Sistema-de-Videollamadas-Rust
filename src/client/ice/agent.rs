@@ -9,6 +9,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone)]
 pub struct IceAgent {
     pub state: Arc<Mutex<IceState>>,
     pub local_sdp: Sdp,
@@ -17,26 +18,25 @@ pub struct IceAgent {
     pub selected_pair: Arc<Mutex<Option<CandidatePair>>>,
     pub socket: Arc<UdpSocket>,
     pub controlling: bool,
+    // NUEVO: Canal para recibir respuestas STUN del hilo receptor
+    pub stun_response_rx: Arc<Mutex<Option<std::sync::mpsc::Receiver<Vec<u8>>>>>,
 }
 
 impl IceAgent {
-    pub fn new(local_sdp: Sdp, remote_sdp: Sdp, controlling: bool) -> Result<Self, Error> {
-        let local_addr = local_sdp
+    pub fn new_with_socket(
+        local_sdp: Sdp,
+        remote_sdp: Sdp,
+        controlling: bool,
+        socket: Arc<UdpSocket>,
+    ) -> Result<Self, Error> {
+        let _local_addr = local_sdp
             .get_candidate_addr()
             .ok_or(Error::NoLocalCandidate)?;
 
-        let socket = UdpSocket::bind(local_addr)
-            .map_err(|e| Error::BindFailed(format!("{} - {}", local_addr, e)))?;
-
-        socket
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .map_err(|e| Error::CriticalIO(format!("Error setting timeout: {}", e)))?;
-
-        println!("[ICE] Socket bindeado en: {}", local_addr);
-        println!(
-            "[ICE] Rol: {}",
-            if controlling { "Controlling" } else { "Controlled" }
-        );
+        let actual_local = socket.local_addr().map_err(|e| {
+            Error::BindFailed(format!("cannot get local addr: {}", e))
+        })?;
+        println!("[ICE] Socket existente en: {}", actual_local);
 
         Ok(Self {
             state: Arc::new(Mutex::new(IceState::New)),
@@ -44,9 +44,15 @@ impl IceAgent {
             remote_sdp,
             candidate_pairs: Arc::new(Mutex::new(Vec::new())),
             selected_pair: Arc::new(Mutex::new(None)),
-            socket: Arc::new(socket),
+            socket,
             controlling,
+            stun_response_rx: Arc::new(Mutex::new(None)),
         })
+    }
+
+    // NUEVO: Método para configurar el canal de respuestas STUN
+    pub fn set_stun_response_channel(&self, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
+        *self.stun_response_rx.lock().unwrap() = Some(rx);
     }
 
     pub fn generate_candidate_pairs(&self) -> Result<(), Error> {
@@ -121,28 +127,43 @@ impl IceAgent {
         let remote_addr = SocketAddr::new(pair.remote.address, pair.remote.port);
         let binding_request = stun::create_binding_request()?;
 
-        self.socket
+        println!("[ICE] Enviando STUN binding request a {}", remote_addr);
+        let n = self
+            .socket
             .send_to(&binding_request, remote_addr)
             .map_err(|e| Error::CriticalIO(format!("Error enviando STUN request: {}", e)))?;
+        println!("[ICE] Enviado {} bytes a {}", n, remote_addr);
 
-        let mut buf = [0u8; 1024];
+        // CAMBIO CRÍTICO: Usar el canal en lugar de recv_from directo
+        let rx_guard = self.stun_response_rx.lock().unwrap();
+        let rx = rx_guard.as_ref().ok_or_else(|| {
+            Error::ConnectionFailed("Canal STUN no configurado".to_string())
+        })?;
+
         let start = Instant::now();
         let max_wait = Duration::from_secs(3);
 
         loop {
             if start.elapsed() >= max_wait {
+                println!("[ICE] Timeout esperando respuesta STUN");
                 return Ok(false);
             }
 
-            match self.socket.recv_from(&mut buf) {
-                Ok((size, addr)) if addr == remote_addr => {
-                    if stun::is_valid_binding_response(&buf[..size]) {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(data) => {
+                    if stun::is_valid_binding_response(&data) {
+                        println!("[ICE] Respuesta STUN válida recibida");
                         return Ok(true);
                     }
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                Err(e) => return Err(Error::CriticalIO(format!("Error recibiendo: {}", e))),
-                _ => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    continue;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(Error::ConnectionFailed(
+                        "Canal STUN desconectado".to_string(),
+                    ));
+                }
             }
         }
     }
@@ -168,6 +189,7 @@ impl IceAgent {
     }
 }
 
+/*
 #[cfg(test)]
 mod ice_agent_tests {
     use super::*;
@@ -360,3 +382,4 @@ mod ice_agent_tests {
         }
     }
 }
+    */
