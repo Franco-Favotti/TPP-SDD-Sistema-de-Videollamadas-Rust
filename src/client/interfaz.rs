@@ -131,8 +131,8 @@ mod gui_tests {
     ///Se usa para inicializar el entorno de tests sin depender de la red real.
     fn create_test_sdp() -> Sdp {
         let direcc_ip = "127.0.0.1".parse().unwrap();
-        let sdp = Sdp::generate(direcc_ip, 5000, &("test_user".to_string()));
-        sdp
+        Sdp::generate(direcc_ip, 5000, "test_user")
+        
     }
 
     ///Crea un socket UDP de prueba para usar en el estado del peer.
