@@ -1,5 +1,9 @@
 use std::{
-    collections::HashMap, net::{SocketAddr, UdpSocket}, sync::{Arc, Condvar, Mutex}, thread, time::{Duration, Instant}
+    collections::HashMap,
+    net::{SocketAddr, UdpSocket},
+    sync::{Arc, Condvar, Mutex},
+    thread,
+    time::{Duration, Instant},
 };
 
 use crate::client::{camera::SharedFrame, ice::IceAgent, sdp::Sdp};
@@ -71,8 +75,11 @@ impl PeerState {
 
         ice_agent.generate_candidate_pairs()?;
 
-        let remote_addr = remote_sdp.get_candidate_addr()
-            .ok_or(Error::ConnectionFailed("No hay candidatos remotos".to_string()))?;
+        let remote_addr = remote_sdp
+            .get_candidate_addr()
+            .ok_or(Error::ConnectionFailed(
+                "No hay candidatos remotos".to_string(),
+            ))?;
 
         let peer_info = PeerInfo {
             id: peer_id.clone(),
@@ -85,7 +92,10 @@ impl PeerState {
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
-        println!("[Peer] Agregado peer '{}' ({})", remote_sdp.ice_ufrag, remote_addr);
+        println!(
+            "[Peer] Agregado peer '{}' ({})",
+            remote_sdp.ice_ufrag, remote_addr
+        );
 
         self.peers_frames.insert(
             peer_id.clone(),
@@ -110,16 +120,22 @@ impl PeerState {
 
         let ice_agent_clone = ice_agent.clone();
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
-        
+
         thread::spawn(move || {
-            println!("[ICE Background] Iniciando connectivity checks con '{}'", remote_ufrag);
-            
+            println!(
+                "[ICE Background] Iniciando connectivity checks con '{}'",
+                remote_ufrag
+            );
+
             match ice_agent_clone.start_connectivity_checks() {
                 Ok(_) => {
                     println!("[ICE Background] Conectado con '{}'", remote_ufrag);
                 }
                 Err(e) => {
-                    eprintln!("[ICE Background] Falló conexión con '{}': {}", remote_ufrag, e);
+                    eprintln!(
+                        "[ICE Background] Falló conexión con '{}': {}",
+                        remote_ufrag, e
+                    );
                 }
             }
         });

@@ -163,7 +163,6 @@ pub fn send_bye(
     bye_packet.send(socket, addr)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,9 +203,9 @@ mod tests {
         let bytes = packet.to_bytes();
 
         assert_eq!(bytes[0], 0b10000001);
-    
+
         assert_eq!(bytes[1], 203);
-    
+
         assert_eq!(&bytes[4..8], &0xAABBCCDDu32.to_be_bytes());
     }
 
@@ -241,7 +240,6 @@ mod tests {
         assert_eq!(parsed.reason, None);
     }
 
-
     ///Verifica que la detección de paquete RTCP funcione correctamente.
     #[test]
     fn test_is_rtcp_valid_and_invalid() {
@@ -261,16 +259,19 @@ mod tests {
     ///Test del envío real usando un socket UDP local
     #[test]
     fn test_send_bye_over_udp() {
-        
         let recv_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let local_addr = recv_socket.local_addr().unwrap();
 
         let send_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
 
-        
-        send_bye(&send_socket, &local_addr.to_string(), 0x10203040, Some("Test".into())).unwrap();
+        send_bye(
+            &send_socket,
+            &local_addr.to_string(),
+            0x10203040,
+            Some("Test".into()),
+        )
+        .unwrap();
 
-        
         let mut buf = [0u8; 1500];
         let (size, _) = recv_socket.recv_from(&mut buf).unwrap();
         let received = &buf[..size];

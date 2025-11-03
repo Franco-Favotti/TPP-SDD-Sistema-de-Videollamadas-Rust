@@ -1,7 +1,7 @@
+use crate::client::camera::CameraController;
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
-use crate::client::{camera::CameraController};
 use arboard::Clipboard;
 use eframe::egui;
 use std::sync::{Arc, atomic::AtomicBool};
@@ -55,18 +55,24 @@ impl SdpScreen {
     }
 
     fn parse_and_add_sdp(&mut self, sdp_text: &str) -> Result<(), String> {
-        let remote_sdp = parse_sdp_from_string(sdp_text)
-            .map_err(|e| format!("Error parseando SDP: {}", e))?;
+        let remote_sdp =
+            parse_sdp_from_string(sdp_text).map_err(|e| format!("Error parseando SDP: {}", e))?;
 
         {
-            let mut state = self.peer_state.lock().map_err(|_| "Lock poisoned".to_string())?;
+            let mut state = self
+                .peer_state
+                .lock()
+                .map_err(|_| "Lock poisoned".to_string())?;
             let id = state
                 .add_peer(&remote_sdp)
                 .map_err(|e| format!("Add peer: {}", e))?;
             state.mark_active(&id);
 
             if self.camera_controller.as_ref().is_some() {
-                println!("[ICE] Recibido SDP remoto con {} candidatos", remote_sdp.candidates.len());
+                println!(
+                    "[ICE] Recibido SDP remoto con {} candidatos",
+                    remote_sdp.candidates.len()
+                );
                 // connection.ice_agent.add_remote_candidates(remote_sdp.candidates.clone());
             }
 
@@ -77,7 +83,6 @@ impl SdpScreen {
         self.connected = true;
         Ok(())
     }
-
 
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
         let mut changed_to_video = false;
@@ -139,7 +144,7 @@ impl SdpScreen {
     }
 }
 
-/* 
+/*
 #[cfg(test)]
 mod sdp_screen_tests {
     use super::*;

@@ -17,7 +17,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let peer_state = create_peer_state(conexion.sdp_local.clone(), conexion.socket.clone());
 
-
     {
         let conexion_clone = conexion.clone();
         let socket_clone = conexion.socket.clone();

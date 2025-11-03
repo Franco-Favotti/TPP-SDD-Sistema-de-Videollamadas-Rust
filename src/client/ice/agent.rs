@@ -32,21 +32,21 @@ impl IceAgent {
             .get_candidate_addr()
             .ok_or(Error::NoLocalCandidate)?;
 
-        let actual_local = socket.local_addr().map_err(|e| {
-            Error::BindFailed(format!("cannot get local addr: {}", e))
-        })?;
+        let actual_local = socket
+            .local_addr()
+            .map_err(|e| Error::BindFailed(format!("cannot get local addr: {}", e)))?;
         println!("[ICE] Socket existente en: {}", actual_local);
 
-            Ok(Self {
-                state: Arc::new(Mutex::new(IceState::New)),
-                local_sdp,
-                remote_sdp,
-                candidate_pairs: Arc::new(Mutex::new(Vec::new())),
-                selected_pair: Arc::new(Mutex::new(None)),
-                socket,
-                controlling,
-                stun_response_rx: Arc::new(Mutex::new(None)),
-            })
+        Ok(Self {
+            state: Arc::new(Mutex::new(IceState::New)),
+            local_sdp,
+            remote_sdp,
+            candidate_pairs: Arc::new(Mutex::new(Vec::new())),
+            selected_pair: Arc::new(Mutex::new(None)),
+            socket,
+            controlling,
+            stun_response_rx: Arc::new(Mutex::new(None)),
+        })
     }
 
     pub fn set_stun_response_channel(&self, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
@@ -133,9 +133,9 @@ impl IceAgent {
         println!("[ICE] Enviado {} bytes a {}", n, remote_addr);
 
         let rx_guard = self.stun_response_rx.lock().unwrap();
-        let rx = rx_guard.as_ref().ok_or_else(|| {
-            Error::ConnectionFailed("Canal STUN no configurado".to_string())
-        })?;
+        let rx = rx_guard
+            .as_ref()
+            .ok_or_else(|| Error::ConnectionFailed("Canal STUN no configurado".to_string()))?;
 
         let start = Instant::now();
         let max_wait = Duration::from_secs(3);
@@ -353,7 +353,7 @@ mod ice_agent_tests {
         agent.generate_candidate_pairs().unwrap();
 
         let pairs = agent.candidate_pairs.lock().unwrap();
-        assert_eq!(pairs.len(), 2); 
+        assert_eq!(pairs.len(), 2);
     }
 
     ///Verifica que el estado del ICE agent pueda cambiar correctamente

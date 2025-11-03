@@ -89,7 +89,6 @@ impl Connection {
         println!("\nSDP local generado:\n{}", sdp_local);
         println!("[RTP] SSRC generado: {}\n", ssrc);
 
-
         /*let ice_agent = IceAgent {
             state: Arc::new(Mutex::new(IceState::New)),
             local_sdp: sdp_local.clone(),

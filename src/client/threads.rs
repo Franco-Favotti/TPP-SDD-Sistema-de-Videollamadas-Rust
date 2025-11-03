@@ -69,7 +69,7 @@ pub fn start_receiver_thread(
                     // --- 1. Manejo de STUN Binding Request ---
                     if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
                         println!("[STUN] Binding request recibido desde {}", addr);
-                        
+
                         let mut response = Vec::new();
                         response.extend_from_slice(&[0x01, 0x01]);
                         response.extend_from_slice(&[0x00, 0x00]);
@@ -94,19 +94,19 @@ pub fn start_receiver_thread(
                     // --- 2. Manejo de STUN Binding Response ---
                     if size >= 20 && buffer[0] == 0x01 && buffer[1] == 0x01 {
                         println!("[STUN] Binding response recibido desde {}", addr);
-                        
+
                         // Enviar al canal del ICE agent (si existe)
                         if let Ok(state) = peer_state.lock()
-                            && let Some(ref stun_tx) = state.stun_tx {
-                                let response_data = buffer[..size].to_vec();
-                                match stun_tx.send(response_data) {
-                                    Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
-                                    Err(_) => {
-                                        // Es normal que el canal esté cerrado si ICE ya terminó
-                                        println!("[STUN] ICE ya terminó, ignorando respuesta");
-                                    }
+                            && let Some(ref stun_tx) = state.stun_tx
+                        {
+                            let response_data = buffer[..size].to_vec();
+                            match stun_tx.send(response_data) {
+                                Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
+                                Err(_) => {
+                                    // Es normal que el canal esté cerrado si ICE ya terminó
+                                    println!("[STUN] ICE ya terminó, ignorando respuesta");
                                 }
-                            
+                            }
                         }
 
                         // ACTIVAR PEER cuando recibe STUN response
@@ -147,14 +147,14 @@ pub fn start_receiver_thread(
                             Err(_) => continue,
                         };
 
-                        if let Ok(mut state) = peer_state.lock() 
-                            && let Some(peer) = state.get_peer_by_addr_mut(&addr) {
-                                if !peer.is_active {
-                                    peer.is_active = true;
-                                    println!("\n[RTP] Peer '{}' activado por RTP", peer.ice_ufrag);
-                                }
-                                peer.last_seen = Instant::now();
-                            
+                        if let Ok(mut state) = peer_state.lock()
+                            && let Some(peer) = state.get_peer_by_addr_mut(&addr)
+                        {
+                            if !peer.is_active {
+                                peer.is_active = true;
+                                println!("\n[RTP] Peer '{}' activado por RTP", peer.ice_ufrag);
+                            }
+                            peer.last_seen = Instant::now();
                         }
 
                         let peer_id_clone;
