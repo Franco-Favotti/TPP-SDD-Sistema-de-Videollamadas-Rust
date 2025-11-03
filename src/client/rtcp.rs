@@ -176,7 +176,7 @@ mod tests {
         let packet = RtcpPacket::new_bye(ssrc, None);
 
         assert_eq!(packet.header.version, 2);
-        assert_eq!(packet.header.padding, false);
+        assert!(!packet.header.padding);
         assert_eq!(packet.header.report_count, 1);
         assert_eq!(packet.header.packet_type, RtcpPacketType::Bye);
         assert_eq!(packet.ssrc, ssrc);
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(packet.reason, reason);
 
         let total_bytes = 4 + 4 + ("Cierre de sesion".len() + 1);
-        let expected_length = ((total_bytes + 3) / 4 - 1) as u16;
+        let expected_length = (total_bytes.div_ceil(4) - 1) as u16;
         assert_eq!(packet.header.length, expected_length);
     }
 

@@ -18,7 +18,6 @@ pub struct IceAgent {
     pub selected_pair: Arc<Mutex<Option<CandidatePair>>>,
     pub socket: Arc<UdpSocket>,
     pub controlling: bool,
-    // NUEVO: Canal para recibir respuestas STUN del hilo receptor
     pub stun_response_rx: Arc<Mutex<Option<std::sync::mpsc::Receiver<Vec<u8>>>>>,
 }
 
@@ -38,19 +37,18 @@ impl IceAgent {
         })?;
         println!("[ICE] Socket existente en: {}", actual_local);
 
-        Ok(Self {
-            state: Arc::new(Mutex::new(IceState::New)),
-            local_sdp,
-            remote_sdp,
-            candidate_pairs: Arc::new(Mutex::new(Vec::new())),
-            selected_pair: Arc::new(Mutex::new(None)),
-            socket,
-            controlling,
-            stun_response_rx: Arc::new(Mutex::new(None)),
-        })
+            Ok(Self {
+                state: Arc::new(Mutex::new(IceState::New)),
+                local_sdp,
+                remote_sdp,
+                candidate_pairs: Arc::new(Mutex::new(Vec::new())),
+                selected_pair: Arc::new(Mutex::new(None)),
+                socket,
+                controlling,
+                stun_response_rx: Arc::new(Mutex::new(None)),
+            })
     }
 
-    // NUEVO: Método para configurar el canal de respuestas STUN
     pub fn set_stun_response_channel(&self, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
         *self.stun_response_rx.lock().unwrap() = Some(rx);
     }
@@ -107,7 +105,7 @@ impl IceAgent {
 
             match self.perform_connectivity_check(pair) {
                 Ok(true) => {
-                    println!("[ICE] Par {} funciona!", i);
+                    println!("[ICE] Par {} funciona", i);
                     *self.state.lock().unwrap() = IceState::Connected;
                     *self.selected_pair.lock().unwrap() = Some(pair.clone());
                     return Ok(());
@@ -134,7 +132,6 @@ impl IceAgent {
             .map_err(|e| Error::CriticalIO(format!("Error enviando STUN request: {}", e)))?;
         println!("[ICE] Enviado {} bytes a {}", n, remote_addr);
 
-        // CAMBIO CRÍTICO: Usar el canal en lugar de recv_from directo
         let rx_guard = self.stun_response_rx.lock().unwrap();
         let rx = rx_guard.as_ref().ok_or_else(|| {
             Error::ConnectionFailed("Canal STUN no configurado".to_string())

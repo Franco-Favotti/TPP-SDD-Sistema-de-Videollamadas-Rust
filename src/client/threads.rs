@@ -8,7 +8,6 @@ use crate::client::{
     rtp::{RtpPacket, RtpSession},
     stun::create_binding_request,
 };
-//use std::sync::mpsc;
 use std::{
     collections::HashMap,
     io::{self, Write},
@@ -80,7 +79,6 @@ pub fn start_receiver_thread(
                             Ok(bytes) => {
                                 println!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr);
 
-                                // ACTIVAR PEER cuando recibe STUN request
                                 if let Ok(mut state) = peer_state.lock() {
                                     activate_peer(&mut state, &addr);
                                 }
@@ -98,8 +96,8 @@ pub fn start_receiver_thread(
                         println!("[STUN] Binding response recibido desde {}", addr);
                         
                         // Enviar al canal del ICE agent (si existe)
-                        if let Ok(state) = peer_state.lock() {
-                            if let Some(ref stun_tx) = state.stun_tx {
+                        if let Ok(state) = peer_state.lock()
+                            && let Some(ref stun_tx) = state.stun_tx {
                                 let response_data = buffer[..size].to_vec();
                                 match stun_tx.send(response_data) {
                                     Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
@@ -108,7 +106,7 @@ pub fn start_receiver_thread(
                                         println!("[STUN] ICE ya terminó, ignorando respuesta");
                                     }
                                 }
-                            }
+                            
                         }
 
                         // ACTIVAR PEER cuando recibe STUN response
@@ -119,7 +117,7 @@ pub fn start_receiver_thread(
                         continue;
                     }
 
-                    // --- 3. Keepalive (sin cambios) ---
+                    // --- 3. Keepalive ---
                     if size == 9 && &buffer[..9] == b"KEEPALIVE" {
                         if let Ok(mut state) = peer_state.lock() {
                             activate_peer(&mut state, &addr);
@@ -127,7 +125,7 @@ pub fn start_receiver_thread(
                         continue;
                     }
 
-                    // --- 4. RTCP (sin cambios) ---
+                    // --- 4. RTCP ---
                     if RtcpPacket::is_rtcp(&buffer[..size]) {
                         let rtcp_packet = RtcpPacket::from_bytes(&buffer[..size]);
                         let rtcp_type = rtcp_packet.header.packet_type;
@@ -149,15 +147,14 @@ pub fn start_receiver_thread(
                             Err(_) => continue,
                         };
 
-                        // ACTIVAR PEER cuando recibe RTP
-                        if let Ok(mut state) = peer_state.lock() {
-                            if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                        if let Ok(mut state) = peer_state.lock() 
+                            && let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                                 if !peer.is_active {
                                     peer.is_active = true;
                                     println!("\n[RTP] Peer '{}' activado por RTP", peer.ice_ufrag);
                                 }
                                 peer.last_seen = Instant::now();
-                            }
+                            
                         }
 
                         let peer_id_clone;

@@ -1,8 +1,6 @@
-use crate::client::ice::{IceAgent, IceState};
 use crate::client::ui::login_screen::pedir_username;
 use local_ip_address::local_ip;
 use std::net::SocketAddr;
-use std::sync::Mutex;
 use std::{
     io::{self, Write},
     net::UdpSocket,
@@ -31,7 +29,6 @@ pub struct Connection {
     pub sdp_local: Sdp,
     pub rtp_session: Arc<RtpSession>,
     pub socket: Arc<UdpSocket>,
-    //pub ice_agent: IceAgent,
     pub username: String,
 }
 
@@ -238,8 +235,8 @@ mod tests {
         assert_eq!(local_addr.ip(), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
     }
 
-    ///Este test verifica que la estructura Connection se pueda clonar correctamente.
     /*
+    ///Este test verifica que la estructura Connection se pueda clonar correctamente.
     #[test]
     fn test_connection_clone() {
         let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));

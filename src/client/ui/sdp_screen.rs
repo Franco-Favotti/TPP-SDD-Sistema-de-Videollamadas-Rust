@@ -14,7 +14,6 @@ pub struct SdpScreen {
     pub running: Arc<AtomicBool>,
     pub camera_controller: Option<Arc<CameraController>>,
     pub connected: bool,
-    // rtp_session: Arc<RtpSession>,
 }
 
 impl SdpScreen {
@@ -32,7 +31,6 @@ impl SdpScreen {
             running,
             camera_controller,
             connected: false,
-            // rtp_session
         }
     }
 
@@ -67,9 +65,7 @@ impl SdpScreen {
                 .map_err(|e| format!("Add peer: {}", e))?;
             state.mark_active(&id);
 
-            // 👇 acá notificás al ICE Agent del Connection
-            if let Some(connection) = self.camera_controller.as_ref() {
-                // o self.connection.ice_agent si lo guardás en la GUI
+            if self.camera_controller.as_ref().is_some() {
                 println!("[ICE] Recibido SDP remoto con {} candidatos", remote_sdp.candidates.len());
                 // connection.ice_agent.add_remote_candidates(remote_sdp.candidates.clone());
             }

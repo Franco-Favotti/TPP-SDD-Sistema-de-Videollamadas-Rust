@@ -49,14 +49,13 @@ impl PeerState {
             peers_decoder: HashMap::new(),
             peers_vp8_buffers: HashMap::new(),
             peers_rtp_frames: HashMap::new(),
-            stun_tx: None, // NUEVO
+            stun_tx: None,
         }
     }
 
     pub fn add_peer(&mut self, remote_sdp: &Sdp) -> Result<PeerId, Error> {
         let peer_id = PeerId(remote_sdp.ice_ufrag.clone());
 
-        // NUEVO: Crear canal para respuestas STUN
         let (stun_tx, stun_rx) = std::sync::mpsc::channel();
         self.stun_tx = Some(stun_tx);
 
@@ -68,23 +67,19 @@ impl PeerState {
             socket.clone(),
         )?);
 
-        // Configurar el canal de respuestas STUN
         ice_agent.set_stun_response_channel(stun_rx);
 
         ice_agent.generate_candidate_pairs()?;
 
-        // CAMBIO CLAVE: Obtener la dirección remota del SDP directamente
-        // en lugar de esperar ICE
         let remote_addr = remote_sdp.get_candidate_addr()
             .ok_or(Error::ConnectionFailed("No hay candidatos remotos".to_string()))?;
 
-        // Agregar peer INMEDIATAMENTE (sin esperar ICE)
         let peer_info = PeerInfo {
             id: peer_id.clone(),
             remote_addr,
             ice_ufrag: remote_sdp.ice_ufrag.clone(),
             last_seen: Instant::now(),
-            is_active: false, // Empieza inactivo
+            is_active: false,
             ssrc: None,
             ice_agent: Some(ice_agent.clone()),
         };
@@ -92,7 +87,6 @@ impl PeerState {
         self.peers.insert(peer_id.clone(), peer_info);
         println!("[Peer] Agregado peer '{}' ({})", remote_sdp.ice_ufrag, remote_addr);
 
-        // Configurar estructuras de frames/decoders
         self.peers_frames.insert(
             peer_id.clone(),
             Arc::new((Mutex::new(None), Condvar::new())),
@@ -114,9 +108,7 @@ impl PeerState {
             }
         }
 
-        // NUEVO: Iniciar ICE en BACKGROUND
         let ice_agent_clone = ice_agent.clone();
-        let peer_id_clone = peer_id.clone();
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
         
         thread::spawn(move || {
@@ -124,10 +116,10 @@ impl PeerState {
             
             match ice_agent_clone.start_connectivity_checks() {
                 Ok(_) => {
-                    println!("[ICE Background] ✓ Conectado con '{}'", remote_ufrag);
+                    println!("[ICE Background] Conectado con '{}'", remote_ufrag);
                 }
                 Err(e) => {
-                    eprintln!("[ICE Background] ✗ Falló conexión con '{}': {}", remote_ufrag, e);
+                    eprintln!("[ICE Background] Falló conexión con '{}': {}", remote_ufrag, e);
                 }
             }
         });
@@ -135,7 +127,6 @@ impl PeerState {
         Ok(peer_id)
     }
 
-    // Resto de métodos sin cambios...
     pub fn mark_active(&mut self, peer_id: &PeerId) {
         if let Some(peer) = self.peers.get_mut(peer_id) {
             peer.is_active = true;
