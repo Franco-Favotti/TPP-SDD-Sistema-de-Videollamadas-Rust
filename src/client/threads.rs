@@ -632,43 +632,4 @@ mod tests {
         let buffer = [0u8; 2048];
         assert_eq!(buffer.len(), 2048);
     }
-
-    /*///Verifica que activate_peer marca al peer como activo
-    #[test]
-    fn test_activate_peer_marks_active() {
-        let peer_state = create_test_peer_state();
-        let addr: std::net::SocketAddr = "127.0.0.1:12345".parse().unwrap();
-
-        {
-            let mut state = peer_state.lock().unwrap();
-            state.add_peer("peer1".to_string(), addr, "ufrag".to_string());
-        }
-
-        {
-            let mut state = peer_state.lock().unwrap();
-            activate_peer(&mut state, &addr);
-            let peer = state.get_peer_by_addr(&addr).unwrap();
-            assert!(peer.is_active);
-        }
-    }
-
-    ///Verifica que start_keepalive_thread envía mensajes KEEPALIVE
-    #[test]
-    fn test_keepalive_thread_sends() {
-        let socket = create_test_socket();
-        let peer_state = create_test_peer_state();
-        let running = Arc::new(AtomicBool::new(true));
-
-        {
-            let mut state = peer_state.lock().unwrap();
-            state.add_peer("peer1".to_string(), "127.0.0.1:0".parse().unwrap(), "ufrag".to_string());
-        }
-
-        let handle = start_keepalive_thread(socket.clone(), peer_state.clone(), running.clone());
-
-
-        thread::sleep(Duration::from_millis(200));
-        running.store(false, Ordering::SeqCst);
-        handle.join().unwrap();
-    }*/
 }

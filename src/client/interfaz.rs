@@ -117,13 +117,13 @@ impl eframe::App for GuiApp {
     }
 }
 
-/*
 #[cfg(test)]
 mod gui_tests {
     use super::*;
     use crate::client::camera::{CameraController, SharedFrame};
     use crate::client::peer::{PeerState, SharedPeerState};
     use crate::client::sdp::Sdp;
+    use std::net::UdpSocket;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Condvar, Mutex};
 
@@ -135,10 +135,16 @@ mod gui_tests {
         sdp
     }
 
+    ///Crea un socket UDP de prueba para usar en el estado del peer.
+    fn create_test_socket() -> Arc<UdpSocket> {
+        Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo bindear socket de prueba"))
+    }
+
     ///Crea un estado de pares compartido para las pruebas.
     fn create_test_peer_state() -> SharedPeerState {
         let local_sdp = create_test_sdp();
-        Arc::new(Mutex::new(PeerState::new(local_sdp)))
+        let socket = create_test_socket();
+        Arc::new(Mutex::new(PeerState::new(local_sdp, socket)))
     }
 
     ///Crea un marco de video compartido simulado.
@@ -146,21 +152,19 @@ mod gui_tests {
         Arc::new((Mutex::new(None), Condvar::new()))
     }
 
-
     fn create_test_connection() -> Connection {
-        use std::net::{IpAddr, Ipv4Addr, UdpSocket};
-        use std::sync::Arc;
         use crate::client::rtp::RtpSession;
         use crate::client::sdp::Sdp;
+        use std::net::{IpAddr, Ipv4Addr};
 
         let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
         let local_port = 5000u16;
         let username = "test_user".to_string();
 
-
         let sdp_local = Sdp::generate(local_ip, local_port, &username);
 
-        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo bindear socket de prueba"));
+        let socket =
+            Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo bindear socket de prueba"));
 
         let ssrc = RtpSession::generate_ssrc();
         let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
@@ -172,7 +176,6 @@ mod gui_tests {
             username,
         }
     }
-
 
     ///Verifica que la aplicacion GUI se cree correctamente.
     ///Comprueba que el nombre de usuario se guarde y que el SDP local
@@ -186,7 +189,6 @@ mod gui_tests {
         let username = "test_user".to_string();
         let connection = create_test_connection();
 
-
         let app = GuiApp::new(
             sdp.clone(),
             peer_state,
@@ -194,7 +196,7 @@ mod gui_tests {
             shared_frame,
             running,
             username.clone(),
-            connection
+            connection,
         );
 
         assert_eq!(app.username, Some(username));
@@ -219,14 +221,13 @@ mod gui_tests {
             shared_frame,
             running,
             "user".to_string(),
-            connection
+            connection,
         );
         assert!(app.username.is_some());
         assert!(app.sdp_screen.is_none());
         assert!(app.video_screen.is_none());
         assert!(app.remote_textures.is_empty());
     }
-
 
     ///Verifica que la aplicacion pueda crearse con un controlador de camara.
     ///Se asegura que la camara este presente y que inicialmente no este activa.
@@ -265,7 +266,6 @@ mod gui_tests {
         let running = Arc::new(AtomicBool::new(true));
         let connection = create_test_connection();
 
-
         let app = GuiApp::new(
             sdp,
             peer_state,
@@ -289,7 +289,6 @@ mod gui_tests {
         let running = Arc::new(AtomicBool::new(true));
         let connection = create_test_connection();
 
-
         let app = GuiApp::new(
             sdp,
             peer_state,
@@ -297,10 +296,9 @@ mod gui_tests {
             shared_frame,
             running,
             "a".to_string(),
-            connection
+            connection,
         );
 
         assert_eq!(app.username, Some("a".to_string()));
     }
 }
-*/

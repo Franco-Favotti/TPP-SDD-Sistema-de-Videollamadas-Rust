@@ -255,13 +255,19 @@ pub fn create_peer_state(local_sdp: Sdp, socket: Arc<UdpSocket>) -> SharedPeerSt
     Arc::new(Mutex::new(PeerState::new(local_sdp, socket)))
 }
 
-/*
 #[cfg(test)]
 mod peer_tests {
     use super::*;
-    use std::net::SocketAddr;
-    use std::thread;
-    use std::time::Duration;
+    use std::{
+        net::{SocketAddr, UdpSocket},
+        sync::Arc,
+        thread,
+        time::Duration,
+    };
+
+    fn create_test_socket() -> Arc<UdpSocket> {
+        Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo crear socket de prueba"))
+    }
 
     fn create_test_sdp(ufrag: &str, port: u16) -> Sdp {
         let direcc_ip = "127.0.0.1".parse().unwrap();
@@ -314,6 +320,7 @@ mod peer_tests {
             last_seen: Instant::now(),
             is_active: false,
             ssrc: None,
+            ice_agent: None,
         };
 
         assert_eq!(peer_info.id.0, "test");
@@ -323,10 +330,11 @@ mod peer_tests {
     }
 
     #[test]
-    ///Verifica que PeerState::new inicializa todos los mapas internos vacíos y mantiene el SDP local
+    ///Verifica que PeerState::new inicializa todos los mapas internos vacios y mantiene el SDP local
     fn test_peer_state_new() {
         let local_sdp = create_test_local_sdp();
-        let state = PeerState::new(local_sdp.clone());
+        let socket = create_test_socket();
+        let state = PeerState::new(local_sdp.clone(), socket);
 
         assert_eq!(state.local_sdp.ice_ufrag, local_sdp.ice_ufrag);
         assert!(state.peers.is_empty());
@@ -339,14 +347,15 @@ mod peer_tests {
     ///Verifica que al agregar un peer se inserta correctamente y devuelve un PeerId valido
     fn test_add_peer_success() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let remote_sdp = create_test_sdp("remote_peer", 6000);
         let result = state.add_peer(&remote_sdp);
 
         assert!(result.is_ok());
         let peer_id = result.unwrap();
-        assert_eq!(peer_id.0, "user_remote_peer");
+        assert_eq!(peer_id.0, remote_sdp.ice_ufrag);
         assert_eq!(state.peers.len(), 1);
         assert!(state.peers.contains_key(&peer_id));
     }
@@ -355,7 +364,8 @@ mod peer_tests {
     ///Verifica que al agregar un peer se crea un frame buffer (SharedFrame) para ese peer
     fn test_add_peer_creates_frame_buffer() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let remote_sdp = create_test_sdp("peer_with_frame", 7000);
         let peer_id = state.add_peer(&remote_sdp).unwrap();
@@ -367,7 +377,8 @@ mod peer_tests {
     ///Verifica que al agregar un peer se crea un decoder VP8 para ese peer
     fn test_add_peer_creates_decoder() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let remote_sdp = create_test_sdp("peer_with_decoder", 8000);
         let peer_id = state.add_peer(&remote_sdp).unwrap();
@@ -379,7 +390,8 @@ mod peer_tests {
     ///Verifica que se pueden agregar multiples peers y se almacenan de forma independiente
     fn test_add_multiple_peers() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let peer1_sdp = create_test_sdp("peer1", 6000);
         let peer2_sdp = create_test_sdp("peer2", 7000);
@@ -398,15 +410,14 @@ mod peer_tests {
     ///Verifica que un peer puede marcarse como activo y su estado se actualiza correctamente
     fn test_mark_active() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let remote_sdp = create_test_sdp("inactive_peer", 9000);
         let peer_id = state.add_peer(&remote_sdp).unwrap();
 
-        // Inicialmente inactivo
         assert!(!state.peers.get(&peer_id).unwrap().is_active);
 
-        // Marcar como activo
         state.mark_active(&peer_id);
         assert!(state.peers.get(&peer_id).unwrap().is_active);
     }
@@ -415,7 +426,8 @@ mod peer_tests {
     ///Verifica que marcar un peer como activo actualiza tambien su timestamp last_seen
     fn test_mark_active_updates_last_seen() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let remote_sdp = create_test_sdp("timing_peer", 10000);
         let peer_id = state.add_peer(&remote_sdp).unwrap();
@@ -433,7 +445,8 @@ mod peer_tests {
     ///Verifica que actualizar last_seen manualmente modifica el timestamp del peer
     fn test_update_last_seen() {
         let local_sdp = create_test_local_sdp();
-        let mut state = PeerState::new(local_sdp);
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
         let remote_sdp = create_test_sdp("seen_peer", 11000);
         let peer_id = state.add_peer(&remote_sdp).unwrap();
@@ -447,4 +460,3 @@ mod peer_tests {
         assert!(updated_time > initial_time);
     }
 }
- */

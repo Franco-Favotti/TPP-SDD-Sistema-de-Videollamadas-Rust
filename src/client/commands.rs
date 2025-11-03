@@ -303,7 +303,6 @@ pub fn broadcast_frame(
     Ok(())
 }
 
-/*
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,12 +323,12 @@ mod tests {
         Arc::new(socket)
     }
 
-
     ///Crea un estado de peers vacio para las pruebas
     fn setup_test_peer_state() -> SharedPeerState {
         let direcc_ip = "127.0.0.1".parse().unwrap();
         let sdp = Sdp::generate(direcc_ip, 5000, "test_user");
-        Arc::new(Mutex::new(PeerState::new(sdp)))
+        let socket = setup_test_socket();
+        Arc::new(Mutex::new(PeerState::new(sdp, socket)))
     }
 
     ///Crea una sesion RTP de prueba
@@ -521,7 +520,7 @@ mod tests {
             &running,
             None,
         );
-        println!("RESULT: {:?}", result);
+
         assert!(result.is_err());
         if let Err(Error::ConnectionFailed(msg)) = result {
             assert!(msg.contains("no encontrado"));
@@ -560,7 +559,7 @@ mod tests {
         let running = Arc::new(AtomicBool::new(true));
 
         add_test_peer(&peer_state, "peer1", true);
-        add_test_peer(&peer_state, "peer1", true);
+        add_test_peer(&peer_state, "peer2", true);
 
         let result = handle_command(
             rtp_session,
@@ -574,4 +573,3 @@ mod tests {
         assert!(result.is_ok() || matches!(result, Err(Error::CriticalIO(_))));
     }
 }
- */

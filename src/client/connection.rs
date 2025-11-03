@@ -234,7 +234,6 @@ mod tests {
         assert_eq!(local_addr.ip(), IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
     }
 
-    /*
     ///Este test verifica que la estructura Connection se pueda clonar correctamente.
     #[test]
     fn test_connection_clone() {
@@ -256,7 +255,6 @@ mod tests {
         assert_eq!(conn.username, conn_clone.username);
         assert_eq!(Arc::strong_count(&conn.rtp_session), 3);
     }
-    */
 
     ///Este test valida el funcionamiento basico de AtomicBool,
     ///verificando que se pueda leer y modificar su valor de manera segura.
