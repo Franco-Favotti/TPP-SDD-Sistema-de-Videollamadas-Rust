@@ -137,9 +137,15 @@ impl RtpPacket {
             return false;
         }
 
-        // Verificar que la versión sea 2
         let version = bytes[0] >> 6;
-        version == 2
+        if version != 2 {
+            return false;
+        }
+
+        let pt = bytes[1] & 0x7F; // RTCP usa valores > 127 si se interpretara igual
+
+        // RTP usa payload types fuera del rango RTCP
+        !(200..=204).contains(&pt)
     }
 }
 
@@ -240,5 +246,245 @@ mod rand {
         x ^= x >> 7;
         x ^= x << 17;
         (x & 0xFFFFFFFF) as u32
+    }
+}
+
+#[cfg(test)]
+mod rtp_tests {
+    use super::*;
+
+    #[test]
+    ///Verifica que RtpHeader::new inicializa correctamente todos los campos
+    fn test_rtp_header_new() {
+        let header = RtpHeader::new(100, 8000, 12345);
+
+        assert_eq!(header.version, 2);
+        assert!(!header.padding);
+        assert!(!header.extension);
+        assert_eq!(header.csrc_count, 0);
+        assert!(!header.marker);
+        assert_eq!(header.payload_type, 96);
+        assert_eq!(header.sequence_number, 100);
+        assert_eq!(header.timestamp, 8000);
+        assert_eq!(header.ssrc, 12345);
+    }
+
+    #[test]
+    ///Verifica los valores por defecto de un RtpHeader
+    fn test_rtp_header_default_values() {
+        let header = RtpHeader::new(0, 0, 0);
+
+        assert_eq!(header.version, 2);
+        assert_eq!(header.payload_type, 96);
+        assert!(!header.padding);
+        assert!(!header.extension);
+        assert!(!header.marker);
+    }
+
+    #[test]
+    ///Verifica que RtpPacket::new crea correctamente un paquete con payload
+    fn test_rtp_packet_new() {
+        let payload = vec![1, 2, 3, 4, 5];
+        let packet = RtpPacket::new(42, 1000, 999, payload.clone());
+
+        assert_eq!(packet.header.sequence_number, 42);
+        assert_eq!(packet.header.timestamp, 1000);
+        assert_eq!(packet.header.ssrc, 999);
+        assert_eq!(packet.payload, payload);
+    }
+
+    #[test]
+    ///Verifica que to_bytes convierte correctamente un paquete RTP en bytes
+    fn test_rtp_packet_to_bytes() {
+        let payload = vec![0xAA, 0xBB, 0xCC];
+        let packet = RtpPacket::new(1, 2000, 3000, payload);
+
+        let bytes = packet.to_bytes();
+
+        // 12 bytes de header + 3 bytes de payload
+        assert_eq!(bytes.len(), 15);
+        // Verificar version
+        assert_eq!(bytes[0] >> 6, 2);
+        // Verificar payload type
+        assert_eq!(bytes[1] & 0b0111_1111, 96);
+        // Verificar payload al final
+        assert_eq!(&bytes[12..], &[0xAA, 0xBB, 0xCC]);
+    }
+
+    #[test]
+    ///Verifica que el sequence_number se codifica correctamente en bytes
+    fn test_rtp_packet_to_bytes_sequence_number() {
+        let packet = RtpPacket::new(0x1234, 0, 0, vec![]);
+        let bytes = packet.to_bytes();
+
+        let seq = u16::from_be_bytes([bytes[2], bytes[3]]);
+        assert_eq!(seq, 0x1234);
+    }
+
+    #[test]
+    ///Verifica que el timestamp se codifica correctamente en bytes
+    fn test_rtp_packet_to_bytes_timestamp() {
+        let packet = RtpPacket::new(0, 0x12345678, 0, vec![]);
+        let bytes = packet.to_bytes();
+
+        let timestamp = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        assert_eq!(timestamp, 0x12345678);
+    }
+
+    #[test]
+    ///Verifica que el SSRC se codifica correctamente en bytes
+    fn test_rtp_packet_to_bytes_ssrc() {
+        let packet = RtpPacket::new(0, 0, 0x87654321, vec![]);
+        let bytes = packet.to_bytes();
+
+        let ssrc = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        assert_eq!(ssrc, 0x87654321);
+    }
+
+    #[test]
+    ///Verifica que from_bytes parsea correctamente un paquete RTP válido
+    fn test_rtp_packet_from_bytes_valid() {
+        let payload = vec![0x11, 0x22, 0x33];
+        let original_packet = RtpPacket::new(100, 5000, 9999, payload.clone());
+        let bytes = original_packet.to_bytes();
+
+        let parsed_packet = RtpPacket::from_bytes(&bytes).unwrap();
+
+        assert_eq!(parsed_packet.header.version, 2);
+        assert_eq!(parsed_packet.header.sequence_number, 100);
+        assert_eq!(parsed_packet.header.timestamp, 5000);
+        assert_eq!(parsed_packet.header.ssrc, 9999);
+        assert_eq!(parsed_packet.payload, payload);
+    }
+
+    #[test]
+    ///Verifica que from_bytes falla si los bytes son demasiado cortos
+    fn test_rtp_packet_from_bytes_too_short() {
+        let short_bytes = vec![0x80, 0x60, 0x00, 0x01];
+        let result = RtpPacket::from_bytes(&short_bytes);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    ///Verifica que from_bytes funciona con el tamaño mínimo (12 bytes)
+    fn test_rtp_packet_from_bytes_minimum_size() {
+        let min_bytes = vec![
+            0x80, 0x60, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+
+        let result = RtpPacket::from_bytes(&min_bytes);
+        assert!(result.is_ok());
+
+        let packet = result.unwrap();
+        assert!(packet.payload.is_empty());
+    }
+
+    #[test]
+    ///Verifica que la conversión roundtrip (to_bytes + from_bytes) mantiene los datos intactos
+    fn test_rtp_packet_roundtrip() {
+        let original_payload = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+        let original = RtpPacket::new(777, 123456, 999888, original_payload.clone());
+
+        let bytes = original.to_bytes();
+        let parsed = RtpPacket::from_bytes(&bytes).unwrap();
+
+        assert_eq!(parsed.header.version, original.header.version);
+        assert_eq!(
+            parsed.header.sequence_number,
+            original.header.sequence_number
+        );
+        assert_eq!(parsed.header.timestamp, original.header.timestamp);
+        assert_eq!(parsed.header.ssrc, original.header.ssrc);
+        assert_eq!(parsed.payload, original_payload);
+    }
+
+    #[test]
+    ///Verifica que is_rtp devuelve true para un paquete RTP válido
+    fn test_rtp_packet_is_rtp_valid() {
+        let packet = RtpPacket::new(1, 2, 3, vec![]);
+        let bytes = packet.to_bytes();
+        assert!(RtpPacket::is_rtp(&bytes));
+    }
+
+    #[test]
+    ///Verifica que is_rtp detecta versión incorrecta
+    fn test_rtp_packet_is_rtp_invalid_version() {
+        let invalid = vec![
+            0x40, 0x60, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        assert!(!RtpPacket::is_rtp(&invalid));
+    }
+
+    #[test]
+    ///Verifica que is_rtp devuelve false si el paquete es demasiado corto
+    fn test_rtp_packet_is_rtp_too_short() {
+        let short = vec![0x80, 0x60, 0x00, 0x01];
+        assert!(!RtpPacket::is_rtp(&short));
+    }
+
+    #[test]
+    ///Verifica que se mantiene el bit marker en el paquete
+    fn test_rtp_packet_marker_bit() {
+        let mut packet = RtpPacket::new(1, 2, 3, vec![]);
+        packet.header.marker = true;
+
+        let bytes = packet.to_bytes();
+        let parsed = RtpPacket::from_bytes(&bytes).unwrap();
+
+        assert!(parsed.header.marker);
+    }
+
+    #[test]
+    ///Verifica que RtpSession::new inicializa correctamente una sesión RTP
+    fn test_rtp_session_new() {
+        let session = RtpSession::new(12345, 8000);
+
+        assert_eq!(session.ssrc(), 12345);
+        assert_eq!(session.clock_rate, 8000);
+        assert_eq!(session.current_timestamp(), 0);
+    }
+
+    #[test]
+    ///Verifica que generate_ssrc genera SSRC únicos
+    fn test_rtp_session_generate_ssrc_uniqueness() {
+        let ssrc1 = RtpSession::generate_ssrc();
+        let ssrc2 = RtpSession::generate_ssrc();
+        let ssrc3 = RtpSession::generate_ssrc();
+
+        assert_ne!(ssrc1, ssrc2);
+        assert_ne!(ssrc2, ssrc3);
+        assert_ne!(ssrc1, ssrc3);
+    }
+
+    #[test]
+    ///Verifica que create_packet genera un paquete con SSRC y payload correctos
+    fn test_rtp_session_create_packet() {
+        let session = RtpSession::new(999, 8000);
+        let payload = vec![0xAA, 0xBB, 0xCC];
+
+        let packet = session.create_packet(payload.clone());
+
+        assert_eq!(packet.header.ssrc, 999);
+        assert_eq!(packet.payload, payload);
+        assert!(packet.header.sequence_number > 0);
+    }
+
+    #[test]
+    ///Verifica que los sequence numbers se incrementan correctamente en la sesión
+    fn test_rtp_session_sequence_increment() {
+        let session = RtpSession::new(111, 8000);
+
+        let packet1 = session.create_packet(vec![1]);
+        let packet2 = session.create_packet(vec![2]);
+        let packet3 = session.create_packet(vec![3]);
+
+        assert_eq!(
+            packet2.header.sequence_number,
+            packet1.header.sequence_number + 1
+        );
+        assert_eq!(
+            packet3.header.sequence_number,
+            packet2.header.sequence_number + 1
+        );
     }
 }

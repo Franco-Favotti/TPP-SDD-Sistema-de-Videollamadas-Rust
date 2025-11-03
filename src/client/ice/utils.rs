@@ -1,5 +1,3 @@
-/// contiene el generador random de bytes
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 

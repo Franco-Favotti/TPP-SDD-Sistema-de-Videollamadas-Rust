@@ -9,6 +9,7 @@ pub enum Error {
     BindFailed(String),
     ConnectionFailed(String),
     InvalidMode(String),
+    CodecError(String),
 }
 
 impl Display for Error {
@@ -21,6 +22,7 @@ impl Display for Error {
             Error::BindFailed(msg) => write!(f, "Fallo el bind: {}", msg),
             Error::ConnectionFailed(msg) => write!(f, "Fallo la conexion: {}", msg),
             Error::InvalidMode(msg) => write!(f, "Modo invalido: {}", msg),
+            Error::CodecError(msg) => write!(f, "Error de codec: {}", msg),
         }
     }
 }

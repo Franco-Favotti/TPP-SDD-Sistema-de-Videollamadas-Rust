@@ -2,59 +2,59 @@
 
 ## ¿Qué es el módulo de cámara?
 
-El módulo **Camera** permite capturar y mostrar video en tiempo real desde una cámara conectada al sistema (como una webcam).  
-Se integra con el cliente P2P para ofrecer la posibilidad de activar o desactivar la cámara desde la consola mediante los comandos:
-
-```
-/cam on  
-/cam off
-```
+El módulo **Camera** permite capturar y mostrar video en tiempo real desde una cámara conectada al sistema (por ejemplo, una webcam).  
+Forma parte del flujo visual de la aplicación, siendo utilizada principalmente por las pantallas gráficas de la interfaz.
 
 ---
 
 ## ¿Cómo funciona?
 
-El módulo está diseñado para ser **simple, controlado y no bloqueante**, usando un hilo dedicado para la cámara y un controlador de estado (`CameraController`).
+El módulo sigue un diseño **no bloqueante**, con un hilo dedicado a la captura y un controlador (`CameraController`) que gestiona el estado de la cámara.
 
 ### 1. Controlador (`CameraController`)
 
-El controlador mantiene un estado compartido (`running`) protegido por un `Mutex`, que indica si la cámara debe mostrar video o un frame negro.
+El controlador mantiene el estado de la cámara (`ON` / `OFF`) mediante un flag atómico compartido:
 
 ```rust
 pub struct CameraController {
-    pub running: Arc<Mutex<bool>>,
+    running: Arc<AtomicBool>,
 }
 ```
 
-Este estado puede modificarse con los métodos:
-- `start_camera()` → enciende la cámara.
-- `stop_camera()` → apaga la cámara.
-  
+Sus métodos principales son:
+
+- `start_camera()` → inicia la captura y habilita el flujo de video.  
+- `stop_camera()` → detiene la captura y libera el recurso.
+
 ---
 
 ### 2. Captura de Video
 
-Para capturar video se utiliza la librería **[nokhwa](https://crates.io/crates/nokhwa)**, que ofrece una API sencilla sobre **V4L2** (Linux).  
+La captura utiliza la librería **nokhwa**, que permite acceder a dispositivos de video en **Linux (V4L2)** y otros sistemas.  
 El flujo general es:
 
-1. Detectar automáticamente la primera cámara disponible en `/dev/video*`.  
-   Si una está ocupada, se intenta con la siguiente.  
-2. Inicializar la cámara con un formato solicitado **(MJPEG, 640x480, 30 fps)**.  
-3. Crear una ventana con **minifb**.  
-4. Mientras la ventana esté abierta:
-   - Si `running = true`, mostrar el frame actual.  
-   - Si `running = false`, mostrar una pantalla negra.
+1. Detectar la cámara disponible (`/dev/video*`).
+2. Inicializarla con formato **MJPEG**.
+3. Crear un hilo que actualiza los frames en una estructura compartida.
 
-Esto permite pausar la cámara sin cerrarla ni liberar el dispositivo.
+La estructura compartida tiene esta forma:
+
+```rust
+pub type SharedFrame = Arc<(Mutex<Option<image::RgbImage>>, Condvar)>;
+```
+
+Esta estructura garantiza acceso concurrente y seguro entre el hilo de captura y los componentes gráficos que la utilizan.
 
 ---
 
-### 3. Ventana
+## Uso en el Proyecto
 
-La visualización se maneja con **minifb**, una librería liviana para mostrar buffers de píxeles.  
-El frame de cada iteración se traduce a un `Vec<u32>` para ser renderizado.
+El módulo **Camera** se integra en las capas gráficas del sistema:
 
-Cuando la cámara está apagada (`/cam off`), la ventana permanece abierta, pero muestra un buffer negro.
+- En `interfaz.rs` se inicializa el controlador y la referencia compartida (`SharedFrame`), que luego se distribuyen al resto de la **UI**.  
+- En `video_screen.rs` se utiliza para mostrar la cámara local y las imágenes recibidas desde otros peers.
+
+Su función es **proveer los frames** que las pantallas visualizan, sin involucrarse en la lógica de interfaz.
 
 ---
 
@@ -62,67 +62,30 @@ Cuando la cámara está apagada (`/cam off`), la ventana permanece abierta, pero
 
 | Librería | Uso | Descripción |
 |-----------|-----|-------------|
-| **nokhwa** | Captura | API de cámaras multiplataforma (V4L2). |
-| **minifb** | Render | Crea una ventana para mostrar los frames capturados. |
-| **image** | Procesamiento | Decodificación de los frames RGB. |
-| **std::sync (Arc, Mutex)** | Concurrencia | Control del estado compartido de la cámara. |
-
----
-
-## Ejemplo de Flujo
-
-### Terminal (consola interactiva)
-
-```
-> /cam on
-[CAMERA] encendida
-
-> /cam off
-[CAMERA] apagada
-```
-
-Mientras tanto, la ventana mostrará el video o quedará completamente negra según el estado.
+| **nokhwa** | Captura | Manejo de dispositivos de video. |
+| **image** | Procesamiento | Conversión de buffers RGB. |
+| **std::sync (Arc, Mutex, Condvar)** | Sincronización | Compartición del frame actual. |
 
 ---
 
 ## Rol dentro del Proyecto
 
-El módulo de cámara complementa la experiencia P2P permitiendo:
-- Ver video local de prueba.
-- Integrar futuras funciones de transmisión RTP o codificación.  
-- Mantener un control sencillo y directo desde la línea de comandos.
+El módulo **Camera** cumple con los siguientes objetivos:
+
+1. **Captura de video local** para previsualización y transmisión.  
+2. **Independencia de la interfaz**, permitiendo que cualquier pantalla consuma los frames.  
+
+Gracias a esto, la lógica de video se mantiene aislada y reutilizable.
 
 ---
 
-## Diseño y Decisiones
+## Estructura del Módulo
 
-- Se priorizó **simplicidad sobre complejidad**, evitando dependencias pesadas como OpenCV.  
-- Se implementó **detección automática** de cámaras disponibles (`/dev/video*`) para facilitar el uso con múltiples peers.
-
----
-
-## Estructura del Módulo Camera
-
-### `camera.rs`
-Define las funciones y estructuras principales:
-
-- `CameraController` → Control de estado.  
-- `start_camera()` → Inicia el loop de video.  
-- `stop_camera()` → Apaga el stream (pantalla negra).  
-- Detección automática de cámaras disponibles en `/dev/video*`.
-
-### `threads.rs`
-Lanza el hilo de ejecución de la cámara con:
-```rust
-pub fn start_camera_thread() -> Arc<CameraController>;
-```
-
-### `commands.rs`
-Agrega soporte a los comandos:
-```
-/cam on  → enciende la cámara  
-/cam off → apaga la cámara
-```
+| Archivo | Descripción |
+|----------|--------------|
+| **camera.rs** | Control y captura de video (`CameraController`, `SharedFrame`). |
+| **video_screen.rs** | Pantalla donde se muestran los frames locales y remotos. |
+| **interfaz.rs** | Controlador de flujo entre pantallas y responsable de iniciar el módulo. |
 
 ---
 
@@ -130,11 +93,6 @@ Agrega soporte a los comandos:
 
 | Componente | Rol |
 |-------------|-----|
-| **CameraController** | Mantiene el estado de ejecución. |
-| **start_camera()** | Inicia la captura de video. |
-| **stop_camera()** | Apaga la cámara (pantalla negra). |
-| **threads.rs** | Ejecuta el hilo de la cámara. |
-| **commands.rs** | Gestiona los comandos de consola `/cam`. |
-| **Detección automática** | Busca la primera cámara libre disponible en `/dev/video*`. |
-
----
+| **CameraController** | Controla el estado ON/OFF de la cámara. |
+| **SharedFrame** | Contenedor compartido del último frame capturado. |
+| **nokhwa** | Captura de video desde dispositivos del sistema. |

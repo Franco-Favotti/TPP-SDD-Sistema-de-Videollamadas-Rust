@@ -1,4 +1,4 @@
-use crate::client::sdp::IceCandidate;
+use crate::client::sdp::sdp_struct::IceCandidate;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CandidateType {
