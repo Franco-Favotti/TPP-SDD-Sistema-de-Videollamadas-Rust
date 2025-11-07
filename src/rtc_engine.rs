@@ -100,7 +100,6 @@ impl RtcEngine {
 
         // --------- threads de envio ----------
 
-        
         // Threads de envío
         {
             let tx = self.vp8_tx.clone();

@@ -122,21 +122,23 @@ impl VideoScreen {
                 }
             }
 
-            // Mostrar la cámara local
-            if let Some(tex) = &self.local_cam_texture {
-                ui.group(|ui| {
-                    ui.label("Cámara local:");
-                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
-                });
-            }
+            ui.horizontal_wrapped(|ui| {
+                // Cámara local
+                if let Some(tex) = &self.local_cam_texture {
+                    ui.group(|ui| {
+                        ui.label("Cámara local:");
+                        ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
+                    });
+                }
 
-            // Mostrar cámaras remotas
-            for (key, tex) in &self.remote_textures {
-                ui.group(|ui| {
-                    ui.label(format!("Remoto ({})", key));
-                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
-                });
-            }
+                // Cámaras remotas
+                for (key, tex) in &self.remote_textures {
+                    ui.group(|ui| {
+                        ui.label(format!("Remoto ({})", key));
+                        ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
+                    });
+                }
+            });
 
             // let (frame_lock, _) = &*self.local_frame_camera;
             // if let Ok(frame_lock) = frame_lock.lock() {
