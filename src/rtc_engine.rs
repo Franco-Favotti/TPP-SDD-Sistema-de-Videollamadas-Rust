@@ -1,0 +1,179 @@
+use crate::client::{
+    camera::{CameraController, RgbFrame},
+    connection::Connection,
+    peer::PeerState,
+    rtp::RtpPacket,
+    threads::{
+        camera_thread, packet_router_thread, rtp_handler_thread, rtp_packetizer_thread,
+        rtp_sender_thread, socket_reader_thread, stun_handler_thread, vp8_decoder_thread,
+        vp8_thread,
+    },
+};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{
+        Arc, Mutex,
+        atomic::AtomicBool,
+        mpsc::{self, Receiver, Sender, SyncSender},
+    },
+};
+
+pub struct Receivers {
+    pub rgb_rx_vp8: Receiver<RgbFrame>,
+    pub vp8_rx: Receiver<Vec<u8>>,
+    pub rtp_batch_rx: Receiver<Vec<RtpPacket>>,
+    pub sender_rx: Receiver<(SocketAddr, RtpPacket)>,
+}
+
+pub struct RtcEngine {
+    connection: Arc<Connection>,
+    camera_control: Arc<CameraController>,
+    running: Arc<AtomicBool>,
+    peer_state: Arc<Mutex<PeerState>>,
+
+    // Channels
+    rgb_tx_to_vp8: SyncSender<RgbFrame>,
+    rgb_tx_to_ui: SyncSender<RgbFrame>,
+    vp8_tx: Sender<Vec<u8>>,
+    rtp_batch_tx: Sender<Vec<RtpPacket>>,
+    sender_tx: Sender<(SocketAddr, RtpPacket)>,
+
+    // Media
+    decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
+}
+
+impl RtcEngine {
+    pub fn new(
+        connection: Arc<Connection>,
+        camera_control: Arc<CameraController>,
+        running: Arc<AtomicBool>,
+        peer_state: Arc<Mutex<PeerState>>,
+    ) -> (Self, Receivers, Receiver<RgbFrame>) {
+        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
+        let (rgb_tx_to_ui, rgb_rx_ui) = mpsc::sync_channel(3);
+        let (vp8_tx, vp8_rx) = mpsc::channel();
+        let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
+        let (sender_tx, sender_rx) = mpsc::channel();
+
+        let rtc_engine = Self {
+            connection,
+            camera_control,
+            running,
+            peer_state,
+            rgb_tx_to_vp8,
+            rgb_tx_to_ui,
+            vp8_tx,
+            rtp_batch_tx,
+            sender_tx,
+            decoders: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let receivers = Receivers {
+            rgb_rx_vp8,
+            vp8_rx,
+            rtp_batch_rx,
+            sender_rx,
+        };
+        (rtc_engine, receivers, rgb_rx_ui)
+    }
+
+    pub fn start_camera(&self) {
+        // Thread de la camara -> a Vp8
+        {
+            let tx_to_vp8 = self.rgb_tx_to_vp8.clone();
+            let tx_to_ui = self.rgb_tx_to_ui.clone();
+            let camera = self.camera_control.clone();
+            camera_thread(
+                camera,
+                tx_to_vp8,
+                tx_to_ui,
+                self.connection.rtp_session.ssrc(),
+            );
+        }
+    }
+
+    pub fn spawn_threads(&self, receivers: Receivers) {
+        let running = self.running.clone();
+        let socket = self.connection.socket.clone();
+        let peer_state = self.peer_state.clone();
+        let decoders = self.decoders.clone();
+
+        // --------- threads de envio ----------
+
+        
+        // Threads de envío
+        {
+            let tx = self.vp8_tx.clone();
+            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx));
+        }
+
+        {
+            let tx = self.rtp_batch_tx.clone();
+            let rtp_session_clone = self.connection.rtp_session.clone();
+            std::thread::spawn(move || {
+                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone)
+            });
+        }
+
+        {
+            let rtp_rx = receivers.rtp_batch_rx;
+            let sender_tx = self.sender_tx.clone();
+            let peer_state = peer_state.clone(); // usa el clon
+
+            std::thread::spawn(move || {
+                for batch in rtp_rx {
+                    let peers: Vec<_> = {
+                        let state = peer_state.lock().unwrap();
+                        state.get_active_peers().into_iter().cloned().collect()
+                    };
+
+                    for peer in peers {
+                        for pkt in &batch {
+                            let _ = sender_tx.send((peer.remote_addr, pkt.clone()));
+                        }
+                    }
+                }
+            });
+        }
+
+        {
+            let socket = socket.clone();
+            std::thread::spawn(move || rtp_sender_thread(receivers.sender_rx, socket));
+        }
+
+        // --------- threads de recepción ----------
+        let (route_tx, route_rx) = mpsc::channel();
+        let (rtp_tx, rtp_rx) = mpsc::channel();
+        let (stun_tx, stun_rx) = mpsc::channel();
+        let (frame_tx, frame_rx) = mpsc::sync_channel(3);
+
+        {
+            let running = running.clone();
+            let socket = socket.clone();
+            std::thread::spawn(move || socket_reader_thread(running, socket, route_tx));
+        }
+
+        {
+            std::thread::spawn(move || packet_router_thread(route_rx, rtp_tx, stun_tx));
+        }
+
+        {
+            let socket = socket.clone();
+            let peer_state = peer_state.clone();
+            std::thread::spawn(move || stun_handler_thread(stun_rx, socket, peer_state));
+        }
+
+        {
+            std::thread::spawn(move || rtp_handler_thread(rtp_rx, frame_tx));
+        }
+
+        {
+            let decoders = decoders.clone();
+            let ui_outputs = self.rgb_tx_to_ui.clone();
+            std::thread::spawn(move || vp8_decoder_thread(frame_rx, decoders, ui_outputs));
+        }
+
+        // // Thread receptor de STUN/RTP/RTCP //
+        //{ // let (msg_tx, _) = mpsc::channel(); // let socket = self.connection.socket.clone(); // let peer_state = self.peer_state.clone(); // let running = self.running.clone(); // crate::client::threads::start_receiver_thread(socket, peer_state, running, msg_tx); // }
+    }
+}

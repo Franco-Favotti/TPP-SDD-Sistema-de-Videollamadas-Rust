@@ -1,8 +1,13 @@
-use vpx_rs::{Encoder, EncoderConfig, EncoderFrameFlags, RateControl, Timebase};
+use vpx_rs::{
+    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig, EncoderFrameFlags,
+    EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
+};
 
 use crate::client::{
-    camera::{self, CameraController, SharedFrame, decode_vp8, encode_frame_vpx},
-    commands::broadcast_frame,
+    camera::{
+        self, CameraController, HEIGHT, RgbFrame, WIDTH, decode_vp8, i420_to_rgb_vpx, rgb_to_i420,
+        start_camera,
+    },
     peer::{PeerState, SharedPeerState, VP8FrameBuffer},
     rtcp::{RtcpPacket, RtcpPacketType},
     rtp::{RtpPacket, RtpSession},
@@ -11,12 +16,12 @@ use crate::client::{
 use std::{
     collections::HashMap,
     io::{self, Write},
-    net::UdpSocket,
+    net::{SocketAddr, UdpSocket},
     num::NonZero,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, RecvTimeoutError, Sender},
+        mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -158,7 +163,7 @@ pub fn start_receiver_thread(
                         }
 
                         let peer_id_clone;
-                        let peer_frame_clone;
+                        // let peer_frame_clone;
                         let mut decoder_to_use;
                         let frame_to_decode_data;
                         let should_decode;
@@ -217,7 +222,7 @@ pub fn start_receiver_thread(
                                         .unwrap()
                                     });
 
-                                peer_frame_clone = state.peers_frames.get(&peer_id_clone).cloned();
+                                // peer_frame_clone = state.peers_frames.get(&peer_id_clone).cloned();
                             } else {
                                 continue;
                             }
@@ -238,13 +243,13 @@ pub fn start_receiver_thread(
                                 }
                             }
 
-                            if let (Some(rgb), Some(shared_frame)) = (rgb_frame, peer_frame_clone) {
-                                let (lock, cvar) = &*shared_frame;
-                                if let Ok(mut frame_lock) = lock.lock() {
-                                    *frame_lock = Some(rgb);
-                                    cvar.notify_all();
-                                }
-                            }
+                            // if let (Some(rgb), Some(shared_frame)) = (rgb_frame, peer_frame_clone) {
+                            //     let (lock, cvar) = &*shared_frame;
+                            //     if let Ok(mut frame_lock) = lock.lock() {
+                            //         *frame_lock = Some(rgb);
+                            //         cvar.notify_all();
+                            //     }
+                            // }
                         }
 
                         {
@@ -401,101 +406,254 @@ pub fn start_display_thread(
     })
 }
 
-pub fn start_camera_thread(shared_frame: SharedFrame, camera_controller: Arc<CameraController>) {
+pub fn camera_thread(
+    camera_controller: Arc<CameraController>,
+    rgb_tx_vp8: SyncSender<RgbFrame>,
+    rgb_tx_ui: SyncSender<RgbFrame>,
+    ssrc: u32,
+) {
     thread::spawn(move || {
-        if let Err(e) = camera::start_camera(camera_controller, shared_frame) {
+        if let Err(e) = start_camera(camera_controller, rgb_tx_vp8, rgb_tx_ui, ssrc) {
             eprintln!("[Camera Error] {}", e);
         }
     });
 }
 
-pub fn start_sender_packets_thread(
-    frame: SharedFrame,
-    socket: Arc<UdpSocket>,
-    rtp_session: Arc<RtpSession>,
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    const FPS: u32 = 30;
+pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>) {
+    let fps = 30;
+    let mut encoder = {
+        let mut config = EncoderConfig::<u8>::new(
+            vpx_rs::enc::CodecId::VP8,
+            WIDTH,
+            HEIGHT,
+            Timebase {
+                num: NonZero::new(1).unwrap(),
+                den: NonZero::new(fps).unwrap(),
+            },
+            RateControl::ConstantBitRate(300_000),
+        )
+        .unwrap();
 
-    std::thread::spawn(move || {
-        let (lock, condvar) = &*frame;
-        let mut frame_count = 0i64;
-        let target_frame_duration = Duration::from_millis(1000 / FPS as u64);
+        config.lag_in_frames = 0;
+        config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
+            min_dist: 0,
+            max_dist: fps,
+        };
 
-        let mut encoder_opt: Option<Encoder<u8>> = None;
-        let mut current_width: u32 = 0;
-        let mut current_height: u32 = 0;
+        Encoder::<u8>::new(config).expect("encoder")
+    };
 
-        while running.load(Ordering::SeqCst) {
-            let start_time = Instant::now();
+    let mut frame_index: i64 = 0;
 
-            let mut frame_lock = lock.lock().unwrap();
-            frame_lock = condvar.wait(frame_lock).unwrap();
+    for rgb_frame in rgb_rx {
+        // Convert RGB → YUV(I420)
+        let yuv = rgb_to_i420(&rgb_frame);
 
-            if let Some(frame) = frame_lock.as_ref() {
-                let w = frame.width();
-                let h = frame.height();
+        let image = YUVImageData::<u8>::from_raw_data(
+            ImageFormat::I420,
+            WIDTH as usize,
+            HEIGHT as usize,
+            &yuv,
+        )
+        .unwrap();
 
-                if encoder_opt.is_none() || w != current_width || h != current_height {
-                    encoder_opt = None;
-                    current_width = w;
-                    current_height = h;
+        // Encode VP8
+        let packets = encoder
+            .encode(
+                frame_index,
+                1,
+                image,
+                EncodingDeadline::Realtime,
+                if frame_index == 0 {
+                    EncoderFrameFlags::FORCE_KF
+                } else {
+                    EncoderFrameFlags::empty()
+                },
+            )
+            .unwrap();
 
-                    let mut config = EncoderConfig::<u8>::new(
-                        vpx_rs::enc::CodecId::VP8,
-                        w,
-                        h,
-                        Timebase {
-                            num: NonZero::new(1).unwrap(),
-                            den: NonZero::new(FPS).unwrap(),
-                        },
-                        RateControl::ConstantBitRate(300_000),
-                    )
-                    .unwrap();
-                    config.lag_in_frames = 0;
-                    config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
-                        min_dist: 0,
-                        max_dist: FPS,
-                    };
-                    match Encoder::<u8>::new(config) {
-                        Ok(enc) => encoder_opt = Some(enc),
-                        Err(e) => {
-                            eprintln!("[VP8] Error creando encoder para {}x{}: {:?}", w, h, e);
-                            continue;
-                        }
-                    }
+        for packet in packets {
+            match packet {
+                Packet::CompressedFrame(f) => {
+                    // Enviar bytes VP8 al packetizer thread
+                    let _ = vp8_tx.send(f.data.to_vec());
                 }
-
-                if let Some(ref mut encoder) = encoder_opt {
-                    let deadline = vpx_rs::EncodingDeadline::Realtime;
-                    let mut flags = EncoderFrameFlags::empty();
-                    if frame_count == 0 {
-                        flags |= EncoderFrameFlags::FORCE_KF;
-                    }
-
-                    match encode_frame_vpx(encoder, frame, frame_count, 1, deadline, flags) {
-                        Ok(encoded) => {
-                            let _ = broadcast_frame(encoded, &rtp_session, &socket, &peer_state);
-                        }
-                        Err(e) => {
-                            eprintln!(
-                                "[VP8 Encoder Error] Fallo al codificar frame {}: {}",
-                                frame_count, e
-                            );
-                        }
-                    }
-                }
+                _ => {} // ignoramos metadata packets
             }
-
-            let elapsed = start_time.elapsed();
-            if elapsed < target_frame_duration {
-                std::thread::sleep(target_frame_duration - elapsed);
-            }
-
-            frame_count += 1;
         }
-    })
+
+        frame_index += 1;
+    }
+}
+
+pub fn rtp_packetizer_thread(
+    vp8_rx: Receiver<Vec<u8>>,
+    rtp_batch_tx: Sender<Vec<RtpPacket>>,
+    rtp_session: Arc<RtpSession>,
+) {
+    const MAX_PAYLOAD: usize = 1400;
+
+    for encoded_frame in vp8_rx {
+        // Fragmentar el VP8 en chunks RTP-friendly
+        let chunks: Vec<&[u8]> = encoded_frame.chunks(MAX_PAYLOAD).collect();
+        let total = chunks.len();
+
+        let timestamp = rtp_session.current_timestamp();
+
+        let mut batch = Vec::with_capacity(total);
+
+        for (i, chunk) in chunks.into_iter().enumerate() {
+            let mut pkt = rtp_session.create_packet(chunk.to_vec());
+
+            // Configurar timestamp y marker
+            pkt.header.timestamp = timestamp;
+            pkt.header.marker = i == total - 1;
+
+            batch.push(pkt);
+        }
+
+        // Avanzar el timestamp para el próximo frame
+        rtp_session.advance_timestamp(3000);
+
+        // Enviar batch al engine
+        let _ = rtp_batch_tx.send(batch);
+    }
+}
+
+pub fn rtp_sender_thread(sender_rx: Receiver<(SocketAddr, RtpPacket)>, socket: Arc<UdpSocket>) {
+    for (addr, pkt) in sender_rx {
+        println!("[RTP] Enviando paquete RTP a {}", addr);
+        let _ = socket.send_to(&pkt.to_bytes(), addr);
+    }
+}
+
+pub fn socket_reader_thread(
+    running: Arc<AtomicBool>,
+    socket: Arc<UdpSocket>,
+    route_tx: Sender<(SocketAddr, Vec<u8>)>,
+) {
+    let mut buf = [0u8; 2048];
+    while running.load(Ordering::SeqCst) {
+        if let Ok((n, addr)) = socket.recv_from(&mut buf) {
+            let _ = route_tx.send((addr, buf[..n].to_vec()));
+        }
+    }
+}
+
+pub fn packet_router_thread(
+    route_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    rtp_tx: Sender<(SocketAddr, Vec<u8>)>,
+    // rtcp_tx: Sender<(SocketAddr, Vec<u8>)>,
+    stun_tx: Sender<(SocketAddr, Vec<u8>)>,
+) {
+    for (addr, data) in route_rx {
+        if data.len() >= 20 && data[0] == 0x00 && data[1] == 0x01 {
+            // STUN Binding Request
+            let _ = stun_tx.send((addr, data));
+        // } else if RtcpPacket::is_rtcp(&data) {
+        //     let _ = rtcp_tx.send((addr, data));
+        } else if RtpPacket::is_rtp(&data) {
+            let _ = rtp_tx.send((addr, data));
+        } else {
+            println!("[Router] Paquete desconocido de {}", addr);
+        }
+    }
+}
+
+pub fn stun_handler_thread(
+    stun_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    socket: Arc<UdpSocket>,
+    peer_state: SharedPeerState,
+) {
+    for (addr, data) in stun_rx {
+        println!("[STUN] Binding request recibido desde {}", addr);
+
+        let mut response = Vec::new();
+        response.extend_from_slice(&[0x01, 0x01]);
+        response.extend_from_slice(&[0x00, 0x00]);
+        response.extend_from_slice(&data[4..20]);
+
+        match socket.send_to(&response, addr) {
+            Ok(bytes) => {
+                println!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr);
+
+                if let Ok(mut state) = peer_state.lock() {
+                    activate_peer(&mut state, &addr);
+                }
+            }
+            Err(e) => {
+                eprintln!("[STUN] Error enviando respuesta a {}: {:?}", addr, e);
+            }
+        }
+
+        continue;
+    }
+}
+
+pub fn rtp_handler_thread(
+    rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    frame_tx: SyncSender<(u32, Vec<u8>)>, // (ssrc, datos VP8)
+) {
+    let mut buffers: HashMap<(u32, u32), Vec<u8>> = HashMap::new();
+
+    for (addr, data) in rtp_rx {
+        println!("[RTP] Recibiendo paquetes RTP desde: {:?}", addr);
+        let pkt = match RtpPacket::from_bytes(&data) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+
+        let ssrc = pkt.header.ssrc;
+        let timestamp = pkt.header.timestamp;
+
+        // Guardar payload parcial
+        buffers
+            .entry((ssrc, timestamp))
+            .or_default()
+            .extend_from_slice(&pkt.payload);
+
+        // Si marker=1 → fin de frame
+        if pkt.header.marker {
+            if let Some(frame_data) = buffers.remove(&(ssrc, timestamp)) {
+                // Enviar el frame completo al decoder
+                let _ = frame_tx.try_send((ssrc, frame_data));
+            }
+        }
+    }
+    println!("[RTP Handler] Thread finalizado");
+}
+
+pub fn vp8_decoder_thread(
+    frame_rx: Receiver<(u32, Vec<u8>)>,
+    decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
+    ui_tx: SyncSender<RgbFrame>, // 👈 ya no HashMap, un solo canal global
+) {
+    for (ssrc, frame_data) in frame_rx {
+        let mut decoders_map = decoders.lock().unwrap();
+        let decoder = decoders_map.entry(ssrc).or_insert_with(|| {
+            Decoder::new(DecoderConfig::new(vpx_rs::dec::CodecId::VP8, WIDTH, HEIGHT))
+                .expect("No se pudo crear decoder VP8")
+        });
+
+        match decoder.decode(&frame_data) {
+            Ok(mut decoded_frames) => {
+                if let Some(decoded) = decoded_frames.next() {
+                    if let DecodedImageData::Data8b(data) = decoded.data() {
+                        let rgb = i420_to_rgb_vpx(&data, ssrc);
+                        let _ = ui_tx.try_send(RgbFrame {
+                            buffer: rgb.buffer,
+                            width: rgb.width,
+                            height: rgb.height,
+                            ssrc: Some(ssrc),
+                        });
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("[DECODE] Error decodificando SSRC {}: {:?}", ssrc, e);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -3,39 +3,26 @@ use room_rtc::client::camera::{CameraController, SharedFrame};
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
+use room_rtc::rtc_engine::RtcEngine;
 use std::sync::Condvar;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
-use std::thread;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let conexion =
-        Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?;
-    let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
-
+    let conexion = Arc::new(
+        Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?,
+    );
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
-
     let peer_state = create_peer_state(conexion.sdp_local.clone(), conexion.socket.clone());
+    let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
 
-    {
-        let conexion_clone = conexion.clone();
-        let socket_clone = conexion.socket.clone();
-        let running_clone = running.clone();
-        let peer_state_clone = peer_state.clone();
-        let sharde_frame_clone = shared_frame.clone();
-        let camera_controller_clone = camera_controller.clone();
-        thread::spawn(move || {
-            if let Err(e) = conexion_clone.start_interactive_with_socket(
-                socket_clone,
-                running_clone,
-                peer_state_clone,
-                sharde_frame_clone,
-                camera_controller_clone,
-            ) {
-                eprintln!("[Error interactivo] {}", e);
-            }
-        });
-    }
+    let (engine, receivers, rgb_rx_ui) = RtcEngine::new(
+        conexion.clone(),
+        camera_controller.clone(),
+        running.clone(),
+        peer_state.clone(),
+    );
+    engine.spawn_threads(receivers);
 
     let app = GuiApp::new(
         conexion.sdp_local.clone(),
@@ -45,6 +32,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         running.clone(),
         conexion.username.clone(),
         conexion.clone(),
+        Some(rgb_rx_ui),
+        engine,
     );
 
     eframe::run_native(

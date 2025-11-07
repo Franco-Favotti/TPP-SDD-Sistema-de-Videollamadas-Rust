@@ -11,15 +11,14 @@ use std::{
     },
 };
 
-use crate::client::threads::start_sender_packets_thread;
 use crate::{
     client::{
-        camera::{CameraController, SharedFrame},
+        camera::CameraController,
         commands::{add_peer_interactive, handle_command},
         peer::SharedPeerState,
         rtp::RtpSession,
         sdp::Sdp,
-        threads::{start_camera_thread, start_receiver_thread},
+        threads::start_receiver_thread,
     },
     errors::Error,
 };
@@ -112,7 +111,7 @@ impl Connection {
         socket: Arc<UdpSocket>,
         running: Arc<AtomicBool>,
         peer_state: SharedPeerState,
-        shared_frame: SharedFrame,
+        // shared_frame: SharedFrame,
         camera_controller: Arc<CameraController>,
     ) -> Result<(), Error> {
         let (msg_tx, _) = mpsc::channel();
@@ -125,14 +124,14 @@ impl Connection {
         //   start_reconnect_thread(socket.clone(), peer_state.clone(), running.clone());
         //et cleanup_handle = start_cleanup_thread(peer_state.clone(), running.clone());
         //et display_handle = start_display_thread(peer_state.clone(), running.clone(), msg_rx);
-        start_camera_thread(shared_frame.clone(), camera_controller.clone());
-        let sender_packets = start_sender_packets_thread(
-            shared_frame.clone(),
-            socket.clone(),
-            Arc::clone(&self.rtp_session),
-            peer_state.clone(),
-            running.clone(),
-        );
+        // start_camera_thread(shared_frame.clone(), camera_controller.clone());
+        // let sender_packets = start_sender_packets_thread(
+        //     shared_frame.clone(),
+        //     socket.clone(),
+        //     Arc::clone(&self.rtp_session),
+        //     peer_state.clone(),
+        //     running.clone(),
+        // );
 
         self.interactive_loop(socket, peer_state, running.clone(), Some(camera_controller))?;
 
@@ -142,7 +141,7 @@ impl Connection {
         //et _ = reconnect_handle.join();
         //et _ = cleanup_handle.join();
         //et _ = display_handle.join();
-        let _ = sender_packets.join();
+        // let _ = sender_packets.join();
 
         Ok(())
     }

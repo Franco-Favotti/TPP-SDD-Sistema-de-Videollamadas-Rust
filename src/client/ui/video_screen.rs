@@ -1,9 +1,10 @@
-use crate::client::camera::{CameraController, SharedFrame};
+use crate::client::camera::{CameraController, RgbFrame, SharedFrame};
 use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
 use crate::client::rtcp;
 use eframe::egui;
 use std::collections::HashMap;
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, atomic::AtomicBool};
 
 pub struct VideoScreen {
@@ -13,7 +14,9 @@ pub struct VideoScreen {
     pub remote_textures: HashMap<String, egui::TextureHandle>,
     pub status: String,
     pub running: Arc<AtomicBool>,
-    pub connection: Connection,
+    pub connection: Arc<Connection>,
+    rgb_rx_ui: Receiver<RgbFrame>,
+    local_cam_texture: Option<egui::TextureHandle>,
 }
 
 impl VideoScreen {
@@ -22,7 +25,8 @@ impl VideoScreen {
         local_frame_camera: SharedFrame,
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
-        connection: Connection,
+        connection: Arc<Connection>,
+        rgb_rx_ui: Receiver<RgbFrame>,
     ) -> Self {
         Self {
             peer_state,
@@ -32,6 +36,8 @@ impl VideoScreen {
             status: "Transmisión activa".into(),
             running,
             connection,
+            rgb_rx_ui,
+            local_cam_texture: None,
         }
     }
 
@@ -86,65 +92,110 @@ impl VideoScreen {
                     }
                 });
             }
+            if let Ok(frame) = self.rgb_rx_ui.try_recv() {
+                let color_image = egui::ColorImage::from_rgb(
+                    [frame.width as usize, frame.height as usize],
+                    &frame.buffer,
+                );
 
-            let (frame_lock, _) = &*self.local_frame_camera;
-            if let Ok(frame_lock) = frame_lock.lock() {
-                if let Some(frame) = &*frame_lock {
-                    let (w, h) = frame.dimensions();
-                    let color_image =
-                        egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
-
-                    let texture = ctx.load_texture(
-                        "local_cam",
-                        color_image.clone(),
-                        egui::TextureOptions::LINEAR,
-                    );
-
-                    ui.group(|ui| {
-                        ui.label("Cámara local:");
-                        ui.add(
-                            egui::Image::new(&texture).fit_to_exact_size(egui::vec2(320.0, 240.0)),
-                        );
+                if let Some(ssrc) = frame.ssrc {
+                    // 👉 Frame remoto
+                    let key = format!("remote_{}", ssrc);
+                    let entry = self.remote_textures.entry(key.clone());
+                    let tex = entry.or_insert_with(|| {
+                        ctx.load_texture(&key, color_image.clone(), egui::TextureOptions::LINEAR)
                     });
+                    tex.set(color_image, egui::TextureOptions::LINEAR);
                 } else {
-                    ui.label("Esperando frame local...");
-                }
-            }
-
-            ui.separator();
-            ui.heading("Cámaras remotas:");
-
-            if let Ok(state) = self.peer_state.lock() {
-                for (peer_id, shared_frame) in &state.peers_frames {
-                    let (lock, _) = &**shared_frame;
-                    if let Ok(frame_lock) = lock.lock()
-                        && let Some(frame) = &*frame_lock
-                    {
-                        let (w, h) = frame.dimensions();
-
-                        let color_image =
-                            egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
-                        let peer_id_str = peer_id.0.clone();
-
-                        let entry = self.remote_textures.entry(peer_id_str.clone());
-                        let tex = entry.or_insert_with(|| {
-                            ctx.load_texture(
-                                &peer_id_str,
-                                color_image.clone(),
+                    // 👉 Frame local (cámara)
+                    match &mut self.local_cam_texture {
+                        Some(tex) => tex.set(color_image, egui::TextureOptions::LINEAR),
+                        None => {
+                            let tex = ctx.load_texture(
+                                "local_cam",
+                                color_image,
                                 egui::TextureOptions::LINEAR,
-                            )
-                        });
-                        tex.set(color_image, egui::TextureOptions::LINEAR);
-
-                        ui.group(|ui| {
-                            ui.label(format!("Peer: {}", peer_id_str));
-                            ui.add(
-                                egui::Image::new(&*tex).fit_to_exact_size(egui::vec2(320.0, 240.0)),
                             );
-                        });
+                            self.local_cam_texture = Some(tex);
+                        }
                     }
                 }
             }
+
+            // Mostrar la cámara local
+            if let Some(tex) = &self.local_cam_texture {
+                ui.group(|ui| {
+                    ui.label("Cámara local:");
+                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
+                });
+            }
+
+            // Mostrar cámaras remotas
+            for (key, tex) in &self.remote_textures {
+                ui.group(|ui| {
+                    ui.label(format!("Remoto ({})", key));
+                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
+                });
+            }
+
+            // let (frame_lock, _) = &*self.local_frame_camera;
+            // if let Ok(frame_lock) = frame_lock.lock() {
+            //     if let Some(frame) = &*frame_lock {
+            //         let (w, h) = frame.dimensions();
+            //         let color_image =
+            //             egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
+
+            //         let texture = ctx.load_texture(
+            //             "local_cam",
+            //             color_image.clone(),
+            //             egui::TextureOptions::LINEAR,
+            //         );
+
+            //         ui.group(|ui| {
+            //             ui.label("Cámara local:");
+            //             ui.add(
+            //                 egui::Image::new(&texture).fit_to_exact_size(egui::vec2(320.0, 240.0)),
+            //             );
+            //         });
+            //     } else {
+            //         ui.label("Esperando frame local...");
+            //     }
+            // }
+
+            // ui.separator();
+            // ui.heading("Cámaras remotas:");
+
+            // if let Ok(state) = self.peer_state.lock() {
+            //     for (peer_id, shared_frame) in &state.peers_frames {
+            //         let (lock, _) = &**shared_frame;
+            //         if let Ok(frame_lock) = lock.lock()
+            //             && let Some(frame) = &*frame_lock
+            //         {
+            //             let (w, h) = frame.dimensions();
+
+            //             let color_image =
+            //                 egui::ColorImage::from_rgb([w as usize, h as usize], frame.as_raw());
+            //             let peer_id_str = peer_id.0.clone();
+
+            //             let entry = self.remote_textures.entry(peer_id_str.clone());
+            //             let tex = entry.or_insert_with(|| {
+            //                 ctx.load_texture(
+            //                     &peer_id_str,
+            //                     color_image.clone(),
+            //                     egui::TextureOptions::LINEAR,
+            //                 )
+            //             });
+            //             tex.set(color_image, egui::TextureOptions::LINEAR);
+
+            //             ui.group(|ui| {
+            //                 ui.label(format!("Peer: {}", peer_id_str));
+            //                 ui.add(
+            //                     egui::Image::new(&*tex).fit_to_exact_size(egui::vec2(320.0, 240.0)),
+            //                 );
+            //             });
+            //         }
+            //     }
+            // }
 
             ui.separator();
             ui.label(&self.status);
