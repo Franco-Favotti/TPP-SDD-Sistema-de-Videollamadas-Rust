@@ -5,8 +5,8 @@ use nokhwa::utils::{
 };
 use vpx_rs::YUVImageData;
 use yuv::{
-    BufferStoreMut, YuvChromaSubsampling, YuvPlanarImage, YuvPlanarImageMut, YuvRange,
-    YuvStandardMatrix, rgb_to_yuv420, yuv420_to_rgb,
+    BufferStoreMut, YuvChromaSubsampling, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
+    rgb_to_yuv420,
 };
 
 use nokhwa::{Camera, query};
@@ -217,69 +217,6 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
         height,
         ssrc: Some(ssrc),
     }
-}
-
-pub fn decode_vp8(
-    decoder: &mut vpx_rs::Decoder,
-    encoded_data: &[u8],
-) -> Result<ImageBuffer<Rgb<u8>, Vec<u8>>, Box<dyn Error>> {
-    let mut frames = decoder.decode(encoded_data)?;
-    let decoded_image = frames.next().ok_or("No se pudo decodificar ningún frame")?;
-
-    let visible_w = decoded_image.width() as usize;
-    let visible_h = decoded_image.height() as usize;
-
-    let yuv_data = match decoded_image.data() {
-        vpx_rs::dec::DecodedImageData::Data8b(data) => data,
-        _ => return Err("Formato de 16-bit no soportado".into()),
-    };
-
-    let planes = yuv_data.planes();
-
-    let y_plane = planes.y;
-    let y_stride = planes.y_stride();
-
-    let (u_plane, u_stride, v_plane, v_stride) = match &planes.uv {
-        vpx_rs::image::UVImagePlanes::Separate(uv_planes) => (
-            uv_planes.u,
-            uv_planes.u_stride(),
-            uv_planes.v,
-            uv_planes.v_stride(),
-        ),
-        _ => return Err("Formato UV entrelazado no soportado".into()),
-    };
-
-    let mut rgb_data = vec![0u8; visible_w * visible_h * 3];
-
-    for y in 0..visible_h {
-        let y_row_start = y * y_stride;
-        let uv_row = y / 2;
-        let u_row_start = uv_row * u_stride;
-        let v_row_start = uv_row * v_stride;
-
-        for x in 0..visible_w {
-            let y_val = y_plane[y_row_start + x] as f32;
-            let u_idx = u_row_start + (x / 2).min(u_stride - 1);
-            let v_idx = v_row_start + (x / 2).min(v_stride - 1);
-            let u_val = u_plane[u_idx] as f32 - 128.0;
-            let v_val = v_plane[v_idx] as f32 - 128.0;
-
-            let c = (y_val - 16.0).max(0.0);
-            let r = (1.164 * c + 1.596 * v_val).clamp(0.0, 255.0) as u8;
-            let g = (1.164 * c - 0.392 * u_val - 0.813 * v_val).clamp(0.0, 255.0) as u8;
-            let b = (1.164 * c + 2.017 * u_val).clamp(0.0, 255.0) as u8;
-
-            let idx = (y * visible_w + x) * 3;
-            rgb_data[idx] = r;
-            rgb_data[idx + 1] = g;
-            rgb_data[idx + 2] = b;
-        }
-    }
-
-    Ok(
-        ImageBuffer::from_raw(visible_w as u32, visible_h as u32, rgb_data)
-            .ok_or("No se pudo crear ImageBuffer")?,
-    )
 }
 
 pub fn start_camera(

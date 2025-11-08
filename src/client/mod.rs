@@ -3,6 +3,7 @@ pub mod commands;
 pub mod connection;
 pub mod ice;
 pub mod interfaz;
+pub mod network;
 pub mod peer;
 pub mod rand;
 pub mod rtcp;

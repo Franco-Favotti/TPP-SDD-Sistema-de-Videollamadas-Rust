@@ -1,12 +1,15 @@
 use crate::client::{
     camera::{CameraController, RgbFrame},
     connection::Connection,
+    interfaz::UiEvent,
+    network::NetworkPacket,
     peer::PeerState,
+    rtcp::RtcpPacket,
     rtp::RtpPacket,
     threads::{
-        camera_thread, packet_router_thread, rtp_handler_thread, rtp_packetizer_thread,
-        rtp_sender_thread, socket_reader_thread, stun_handler_thread, vp8_decoder_thread,
-        vp8_thread,
+        camera_thread, packet_router_thread, rtcp_handler_thread, rtp_handler_thread,
+        rtp_packetizer_thread, rtp_sender_thread, socket_reader_thread, stun_handler_thread,
+        vp8_decoder_thread, vp8_thread,
     },
 };
 use std::{
@@ -19,11 +22,16 @@ use std::{
     },
 };
 
+pub enum EngineEvent {
+    CameraStarted,
+    CameraStopped,
+}
+
 pub struct Receivers {
     pub rgb_rx_vp8: Receiver<RgbFrame>,
     pub vp8_rx: Receiver<Vec<u8>>,
     pub rtp_batch_rx: Receiver<Vec<RtpPacket>>,
-    pub sender_rx: Receiver<(SocketAddr, RtpPacket)>,
+    pub sender_rx: Receiver<(SocketAddr, NetworkPacket)>,
 }
 
 pub struct RtcEngine {
@@ -37,7 +45,7 @@ pub struct RtcEngine {
     rgb_tx_to_ui: SyncSender<RgbFrame>,
     vp8_tx: Sender<Vec<u8>>,
     rtp_batch_tx: Sender<Vec<RtpPacket>>,
-    sender_tx: Sender<(SocketAddr, RtpPacket)>,
+    sender_tx: Sender<(SocketAddr, NetworkPacket)>,
 
     // Media
     decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
@@ -55,7 +63,7 @@ impl RtcEngine {
         let (vp8_tx, vp8_rx) = mpsc::channel();
         let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
         let (sender_tx, sender_rx) = mpsc::channel();
-
+        // TODO: sacar los chanenls de aca y diretamente crearlos afuera en el spawn threads
         let rtc_engine = Self {
             connection,
             camera_control,
@@ -68,6 +76,7 @@ impl RtcEngine {
             sender_tx,
             decoders: Arc::new(Mutex::new(HashMap::new())),
         };
+
         let receivers = Receivers {
             rgb_rx_vp8,
             vp8_rx,
@@ -92,20 +101,62 @@ impl RtcEngine {
         }
     }
 
-    pub fn spawn_threads(&self, receivers: Receivers) {
+    pub fn send_bye(&self) {
+        // Obtener todos los peers activos
+        let peers = {
+            let state = self.peer_state.lock().unwrap();
+            state
+                .get_active_peers()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+
+        // Crear el paquete RTCP BYE
+        let bye_packet = RtcpPacket::new_bye(
+            self.connection.rtp_session.ssrc(),
+            Some("End call".to_string()),
+        );
+
+        // Enviar a todos los peers
+        for peer in peers {
+            let _ = self
+                .sender_tx
+                .send((peer.remote_addr, NetworkPacket::Rtcp(bye_packet.clone())));
+            println!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr);
+        }
+    }
+
+    pub fn spawn_threads(&self, receivers: Receivers, ui_rx: Receiver<UiEvent>) {
         let running = self.running.clone();
         let socket = self.connection.socket.clone();
         let peer_state = self.peer_state.clone();
         let decoders = self.decoders.clone();
 
+        //--------- thread handle de eventos de la UI ----------
+        {
+            let rx = ui_rx;
+            std::thread::spawn(move || {
+                for event in rx {
+                    match event {
+                        UiEvent::Addpeer => todo!(),
+                        UiEvent::StartCamera => println!("[DEBUG] Recibido prender la camara"),
+                        UiEvent::StopCamera => println!("[DEBUG] Recibido apagar la camara"),
+                        UiEvent::EndCall => todo!(),
+                    }
+                }
+            });
+        }
+
         // --------- threads de envio ----------
 
-        // Threads de envío
+        // Thread que se encarga de codificar a vp8
         {
             let tx = self.vp8_tx.clone();
             std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx));
         }
 
+        // Thread que se encarga de crear los paquetes RTP
         {
             let tx = self.rtp_batch_tx.clone();
             let rtp_session_clone = self.connection.rtp_session.clone();
@@ -114,6 +165,7 @@ impl RtcEngine {
             });
         }
 
+        // Decide a quien enviar los paquetes RTP, y eso se pasa al thread Sender
         {
             let rtp_rx = receivers.rtp_batch_rx;
             let sender_tx = self.sender_tx.clone();
@@ -128,13 +180,15 @@ impl RtcEngine {
 
                     for peer in peers {
                         for pkt in &batch {
-                            let _ = sender_tx.send((peer.remote_addr, pkt.clone()));
+                            let _ =
+                                sender_tx.send((peer.remote_addr, NetworkPacket::Rtp(pkt.clone())));
                         }
                     }
                 }
             });
         }
 
+        // Thread que se encarga de mandar paquetes RTP/RTCP por el socket
         {
             let socket = socket.clone();
             std::thread::spawn(move || rtp_sender_thread(receivers.sender_rx, socket));
@@ -143,6 +197,7 @@ impl RtcEngine {
         // --------- threads de recepción ----------
         let (route_tx, route_rx) = mpsc::channel();
         let (rtp_tx, rtp_rx) = mpsc::channel();
+        let (rtcp_tx, rtcp_rx) = mpsc::channel();
         let (stun_tx, stun_rx) = mpsc::channel();
         let (frame_tx, frame_rx) = mpsc::sync_channel(3);
 
@@ -153,7 +208,7 @@ impl RtcEngine {
         }
 
         {
-            std::thread::spawn(move || packet_router_thread(route_rx, rtp_tx, stun_tx));
+            std::thread::spawn(move || packet_router_thread(route_rx, rtp_tx, rtcp_tx, stun_tx));
         }
 
         {
@@ -163,7 +218,14 @@ impl RtcEngine {
         }
 
         {
-            std::thread::spawn(move || rtp_handler_thread(rtp_rx, frame_tx));
+            let peer_state = self.peer_state.clone();
+            std::thread::spawn(move || rtp_handler_thread(rtp_rx, frame_tx, peer_state));
+        }
+
+        {
+            let peer_state = self.peer_state.clone();
+            let decoders = self.decoders.clone();
+            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, decoders));
         }
 
         {
@@ -171,8 +233,5 @@ impl RtcEngine {
             let ui_outputs = self.rgb_tx_to_ui.clone();
             std::thread::spawn(move || vp8_decoder_thread(frame_rx, decoders, ui_outputs));
         }
-
-        // // Thread receptor de STUN/RTP/RTCP //
-        //{ // let (msg_tx, _) = mpsc::channel(); // let socket = self.connection.socket.clone(); // let peer_state = self.peer_state.clone(); // let running = self.running.clone(); // crate::client::threads::start_receiver_thread(socket, peer_state, running, msg_tx); // }
     }
 }
