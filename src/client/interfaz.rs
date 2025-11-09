@@ -1,7 +1,7 @@
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use crate::client::camera::{CameraController, RgbFrame, SharedFrame};
 use crate::client::connection::Connection;
@@ -39,7 +39,7 @@ pub struct GuiApp {
     sdp_screen: Option<SdpScreen>,
     video_screen: Option<VideoScreen>,
     connection: Arc<Connection>,
-    rgb_rx_ui: Option<Receiver<RgbFrame>>,
+    rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
     rtc_engine: Arc<RtcEngine>,
     ui_tx: Sender<UiEvent>,
 }
@@ -69,7 +69,7 @@ impl GuiApp {
             sdp_screen: None,
             video_screen: None,
             connection,
-            rgb_rx_ui,
+            rgb_rx_ui: Arc::new(Mutex::new(rgb_rx_ui)),
             rtc_engine,
             ui_tx,
         }
@@ -112,9 +112,7 @@ impl eframe::App for GuiApp {
                         self.camera_controller.clone(),
                         self.running.clone(),
                         self.connection.clone(),
-                        self.rgb_rx_ui
-                            .take()
-                            .expect("Ya se habia movido el Receiver"),
+                        self.rgb_rx_ui.clone(),
                         self.ui_tx.clone(),
                         self.rtc_engine.clone(),
                     ));

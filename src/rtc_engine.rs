@@ -14,6 +14,7 @@ use crate::client::{
 };
 use std::{
     collections::HashMap,
+    io,
     net::SocketAddr,
     sync::{
         Arc, Mutex,
@@ -86,6 +87,7 @@ impl RtcEngine {
         (rtc_engine, receivers, rgb_rx_ui)
     }
 
+
     pub fn start_camera(&self) {
         // Thread de la camara -> a Vp8
         {
@@ -125,6 +127,8 @@ impl RtcEngine {
                 .send((peer.remote_addr, NetworkPacket::Rtcp(bye_packet.clone())));
             println!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr);
         }
+
+        self.peer_state.lock().unwrap().peers.clear();
     }
 
     pub fn spawn_threads(&self, receivers: Receivers, ui_rx: Receiver<UiEvent>) {
@@ -233,5 +237,36 @@ impl RtcEngine {
             let ui_outputs = self.rgb_tx_to_ui.clone();
             std::thread::spawn(move || vp8_decoder_thread(frame_rx, decoders, ui_outputs));
         }
+
+        {
+            let peer_state = self.peer_state.clone();
+            std::thread::spawn(move || {
+                loop {
+                    let mut line = String::new();
+
+                    if io::stdin().read_line(&mut line).unwrap() == 0 {
+                        break;
+                    }
+
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+
+                    if trimmed == "/list" {
+                        let state = peer_state.lock().unwrap();
+
+                        for peer in state.peers.values() {
+                            let status = if peer.is_active {
+                                "ACTIVO"
+                            } else {
+                                "Inactivo (intentando reconectar...)"
+                            };
+                            println!("  {} - {} ({})", status, peer.ice_ufrag, peer.remote_addr);
+                        }
+                    }
+                }
+            });
+        }   
     }
 }

@@ -1,12 +1,12 @@
 use std::{
     collections::HashMap,
     net::{SocketAddr, UdpSocket},
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
-use crate::client::{ice::IceAgent, sdp::Sdp};
+use crate::client::{camera::SharedFrame, ice::IceAgent, sdp::Sdp};
 use crate::errors::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -36,6 +36,7 @@ pub struct PeerState {
     pub local_sdp: Sdp,
     pub socket: Arc<UdpSocket>,
     pub peers: HashMap<PeerId, PeerInfo>,
+    pub peers_frames: HashMap<PeerId, SharedFrame>,
     pub peers_decoder: HashMap<PeerId, vpx_rs::Decoder>,
     pub peers_vp8_buffers: HashMap<PeerId, VP8FrameBuffer>,
     pub peers_rtp_frames: HashMap<PeerId, HashMap<u32, VP8FrameBuffer>>,
@@ -48,6 +49,7 @@ impl PeerState {
             local_sdp,
             socket,
             peers: HashMap::new(),
+            peers_frames: HashMap::new(),
             peers_decoder: HashMap::new(),
             peers_vp8_buffers: HashMap::new(),
             peers_rtp_frames: HashMap::new(),
@@ -93,6 +95,11 @@ impl PeerState {
         println!(
             "[Peer] Agregado peer '{}' ({})",
             remote_sdp.ice_ufrag, remote_addr
+        );
+
+        self.peers_frames.insert(
+            peer_id.clone(),
+            Arc::new((Mutex::new(None), Condvar::new())),
         );
 
         match vpx_rs::Decoder::new(vpx_rs::DecoderConfig::new(
@@ -222,6 +229,7 @@ impl PeerState {
 
     pub fn remove_peer(&mut self, id: &PeerId) {
         if self.peers.remove(id).is_some() {
+            self.peers_frames.remove(id);
             self.peers_decoder.remove(id);
             self.peers_vp8_buffers.remove(id);
             self.peers_rtp_frames.remove(id);
@@ -234,6 +242,7 @@ impl PeerState {
     pub fn disconnect_from_all_peers(&mut self) {
         println!("[Peer] Desconectando todos los peers...");
         self.peers.clear();
+        self.peers_frames.clear();
         self.peers_decoder.clear();
         self.peers_vp8_buffers.clear();
         self.peers_rtp_frames.clear();
@@ -329,6 +338,7 @@ mod peer_tests {
 
         assert_eq!(state.local_sdp.ice_ufrag, local_sdp.ice_ufrag);
         assert!(state.peers.is_empty());
+        assert!(state.peers_frames.is_empty());
         assert!(state.peers_decoder.is_empty());
         assert!(state.peers_vp8_buffers.is_empty());
     }
@@ -350,18 +360,18 @@ mod peer_tests {
         assert!(state.peers.contains_key(&peer_id));
     }
 
-    // #[test]
+    #[test]
     ///Verifica que al agregar un peer se crea un frame buffer (SharedFrame) para ese peer
-    // fn test_add_peer_creates_frame_buffer() {
-    //     let local_sdp = create_test_local_sdp();
-    //     let socket = create_test_socket();
-    //     let mut state = PeerState::new(local_sdp, socket);
+    fn test_add_peer_creates_frame_buffer() {
+        let local_sdp = create_test_local_sdp();
+        let socket = create_test_socket();
+        let mut state = PeerState::new(local_sdp, socket);
 
-    //     let remote_sdp = create_test_sdp("peer_with_frame", 7000);
-    //     let peer_id = state.add_peer(&remote_sdp).unwrap();
+        let remote_sdp = create_test_sdp("peer_with_frame", 7000);
+        let peer_id = state.add_peer(&remote_sdp).unwrap();
 
-    //     assert!(state.peers_frames.contains_key(&peer_id));
-    // }
+        assert!(state.peers_frames.contains_key(&peer_id));
+    }
 
     #[test]
     ///Verifica que al agregar un peer se crea un decoder VP8 para ese peer

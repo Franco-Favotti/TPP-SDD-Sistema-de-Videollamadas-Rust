@@ -6,7 +6,7 @@ use crate::rtc_engine::RtcEngine;
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 pub struct VideoScreen {
     pub peer_state: SharedPeerState,
@@ -16,7 +16,7 @@ pub struct VideoScreen {
     pub status: String,
     pub running: Arc<AtomicBool>,
     pub connection: Arc<Connection>,
-    rgb_rx_ui: Receiver<RgbFrame>,
+    rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
     local_cam_texture: Option<egui::TextureHandle>,
     ui_tx: Sender<UiEvent>,
     engine: Arc<RtcEngine>,
@@ -29,7 +29,7 @@ impl VideoScreen {
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
         connection: Arc<Connection>,
-        rgb_rx_ui: Receiver<RgbFrame>,
+        rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
         ui_tx: Sender<UiEvent>,
         engine: Arc<RtcEngine>,
     ) -> Self {
@@ -74,7 +74,7 @@ impl VideoScreen {
                     }
                     if ui.button("Finalizar llamada").clicked() {
                         // Detenemos la cámara primero
-                        if let Some(ctrl) = &self.camera_controller {
+                        if let Some(ctrl) = &self.camera_controller {   
                             ctrl.stop_camera();
                         }
 
@@ -83,13 +83,16 @@ impl VideoScreen {
                     }
                 });
             }
-            if let Ok(frame) = self.rgb_rx_ui.try_recv() {
-                let color_image = egui::ColorImage::from_rgb(
-                    [frame.width as usize, frame.height as usize],
-                    &frame.buffer,
-                );
+            {
+                let mut guard = self.rgb_rx_ui.lock().unwrap();
+                if let Some(rx) = guard.as_mut() {
+                    if let Ok(frame) = rx.try_recv() {
+                        let color_image = egui::ColorImage::from_rgb(
+                            [frame.width as usize, frame.height as usize],
+                            &frame.buffer,
+                        );
 
-                if let Some(ssrc) = frame.ssrc {
+                if let Some(ssrc) = frame.ssrc{
                     // Frame remoto
                     let key = format!("remote_{}", ssrc);
                     let entry = self.remote_textures.entry(key.clone());
@@ -110,7 +113,9 @@ impl VideoScreen {
                             self.local_cam_texture = Some(tex);
                         }
                     }
+                    }
                 }
+            }
             }
 
             ui.horizontal_wrapped(|ui| {

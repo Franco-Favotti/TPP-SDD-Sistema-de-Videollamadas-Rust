@@ -212,18 +212,17 @@ pub fn rtcp_handler_thread(
         let rtcp_type = rtcp_packet.header.packet_type;
         let ssrc = rtcp_packet.ssrc;
 
-        if rtcp_type == RtcpPacketType::Bye 
-        && let Ok(mut state) = peer_state.lock()
-        && let Some(peer) = state.get_peer_by_ssrc(ssrc){
+        if rtcp_type == RtcpPacketType::Bye
+            && let Ok(mut state) = peer_state.lock()
+            && let Some(peer) = state.get_peer_by_ssrc(ssrc)
+        {
             let peer_id = peer.id.clone();
             state.remove_peer(&peer_id);
         }
 
-        if let Ok(mut map) = decoders.lock(){
+        if let Ok(mut map) = decoders.lock() {
             map.remove(&ssrc);
         }
-
-        
     }
 }
 
@@ -293,7 +292,6 @@ pub fn rtp_handler_thread(
     let mut buffers: HashMap<(u32, u32), Vec<u8>> = HashMap::new();
 
     for (addr, data) in rtp_rx {
-
         let still_active = {
             if let Ok(state) = peer_state.lock() {
                 state.get_peer_by_addr(&addr).is_some()
@@ -301,16 +299,16 @@ pub fn rtp_handler_thread(
                 false
             }
         };
-        
-        if !still_active{
-            continue
+
+        if !still_active {
+            continue;
         }
 
         let pkt = match RtpPacket::from_bytes(&data) {
             Ok(p) => p,
             Err(_) => continue,
         };
-        
+
         println!("[RTP] Recibiendo paquetes RTP desde: {:?}", addr);
 
         let ssrc = pkt.header.ssrc;
