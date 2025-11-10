@@ -23,7 +23,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender, SyncSender},
+        mpsc::{Receiver, Sender, SyncSender},
     },
     thread,
 };
@@ -342,8 +342,6 @@ pub fn rtp_handler_thread(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
     frame_tx: SyncSender<(u32, Vec<u8>)>, // (ssrc, datos VP8)
     peer_state: SharedPeerState,
-    rgb_senders: Arc<Mutex<HashMap<Option<u32>, SyncSender<RgbFrame>>>>,
-    rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
 ) {
     let mut buffers: HashMap<(u32, u32), Vec<u8>> = HashMap::new();
 
@@ -393,21 +391,6 @@ pub fn rtp_handler_thread(
                 }
             }
         }
-
-
-        // --- Crear canal UI si no existe ---
-        {
-            let mut senders = rgb_senders.lock().unwrap();
-            let mut receivers = rgb_receivers.lock().unwrap();
-
-            if !senders.contains_key(&Some(ssrc)) {
-                println!("[RTP] Creando canal UI para SSRC {}", ssrc);
-                let (tx, rx) = mpsc::sync_channel(5);
-                senders.insert(Some(ssrc), tx);
-                receivers.insert(Some(ssrc), rx);
-            }
-        }
-
         // Guardar payload parcial
         buffers
             .entry((ssrc, timestamp))
@@ -422,12 +405,13 @@ pub fn rtp_handler_thread(
             }
         }
     }
+    println!("[RTP Handler] Thread finalizado");
 }
 
 pub fn vp8_decoder_thread(
     frame_rx: Receiver<(u32, Vec<u8>)>,
     decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
-     rgb_senders: Arc<Mutex<HashMap<Option<u32>, SyncSender<RgbFrame>>>>,
+    ui_tx: SyncSender<RgbFrame>,
 ) {
     for (ssrc, frame_data) in frame_rx {
         let mut decoders_map = decoders.lock().unwrap();
@@ -441,10 +425,12 @@ pub fn vp8_decoder_thread(
                 if let Some(decoded) = decoded_frames.next() {
                     if let DecodedImageData::Data8b(data) = decoded.data() {
                         let rgb = i420_to_rgb_vpx(&data, ssrc);
-                        let senders = rgb_senders.lock().unwrap();
-                        if let Some(tx) = senders.get(&Some(ssrc)){
-                            let _ = tx.try_send(rgb);
-                        }
+                        let _ = ui_tx.try_send(RgbFrame {
+                            buffer: rgb.buffer,
+                            width: rgb.width,
+                            height: rgb.height,
+                            ssrc: Some(ssrc),
+                        });
                     }
                 }
             }
