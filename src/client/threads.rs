@@ -221,21 +221,60 @@ pub fn rtcp_handler_thread(
                 addr, ssrc
             );
 
-            // Emitir el evento Bye antes de limpiar
-            println!("[EVENT] Enviando evento BYE para SSRC remoto {}", ssrc);
-            let _ = event_tx.send(EngineEvent::Bye(ssrc));
-
-            // Limpiar el peer si existe
+            // Intentamos localizar mutablemente al peer por SSRC primero, sino por addr
             if let Ok(mut state) = peer_state.lock() {
-                if let Some(peer) = state.get_peer_by_ssrc(ssrc) {
+                //*  1) buscar por ssrc mutably
+                let mut found = false;
+                if let Some(peer) = state.peers.values_mut().find(|p| p.ssrc == Some(ssrc)) {
                     let peer_id = peer.id.clone();
-                    state.remove_peer(&peer_id);
+                    let msg = format!("El usuario '{}' se desconectó", peer_id.0);
+
+                    // marcar inactivo en lugar de eliminar
+                    peer.is_active = false;
+                    peer.last_seen = std::time::Instant::now();
+
+                    // guardar evento para UI
+                    state.last_event = Some((msg.clone(), std::time::Instant::now()));
+                    println!("[RTCP] {}", msg);
+
+                    // emitir evento al engine
+                    let _ = event_tx.send(EngineEvent::Bye(ssrc));
+                    found = true;
                 }
+
+                //*  2) si no lo encontramos por SSRC, intentar por dirección (mutable)
+                if !found {
+                    if let Some(peer) = state.peers.values_mut().find(|p| p.remote_addr == addr) {
+                        let peer_id = peer.id.clone();
+                        // Borrar eso para la presentación
+                        let msg = format!("El usuario '{}' se desconectó (por addr)", peer_id.0);
+
+                        peer.is_active = false;
+                        peer.last_seen = std::time::Instant::now();
+
+                        state.last_event = Some((msg.clone(), std::time::Instant::now()));
+                        println!("[RTCP] {}", msg);
+
+                        let _ = event_tx.send(EngineEvent::Bye(ssrc));
+                        found = true;
+                    }
+                }
+
+                if !found {
+                    println!(
+                        "[RTCP] No se encontró el peer para SSRC {} desde {}",
+                        ssrc, addr
+                    );
+                }
+            } else {
+                eprintln!("[RTCP] No se pudo bloquear peer_state para procesar BYE");
             }
 
-            // Limpiar el decoder
+            // Limpiar el decoder (si existe) —> evitar fugas de memoria
             if let Ok(mut map) = decoders.lock() {
-                map.remove(&ssrc);
+                if map.remove(&ssrc).is_some() {
+                    println!("[RTCP] Decoder asociado a SSRC {} eliminado", ssrc);
+                }
             }
         }
     }
@@ -307,7 +346,7 @@ pub fn rtp_handler_thread(
     let mut buffers: HashMap<(u32, u32), Vec<u8>> = HashMap::new();
 
     for (addr, data) in rtp_rx {
-        let still_active = {
+        let peer_exists = {
             if let Ok(state) = peer_state.lock() {
                 state.get_peer_by_addr(&addr).is_some()
             } else {
@@ -315,8 +354,22 @@ pub fn rtp_handler_thread(
             }
         };
 
-        if !still_active {
-            continue;
+        if !peer_exists {
+            // Registrar automáticamente un peer si llega RTP desde un origen no conocido
+            if let Ok(mut state) = peer_state.lock() {
+                let temp_id = format!("auto_{}", addr.port());
+                println!("[RTP] Nuevo peer detectado automáticamente: {}", temp_id);
+                let new_peer = crate::client::peer::PeerInfo {
+                    id: crate::client::peer::PeerId(temp_id.clone()),
+                    remote_addr: addr,
+                    ice_ufrag: temp_id.clone(),
+                    last_seen: std::time::Instant::now(),
+                    is_active: true,
+                    ssrc: None,
+                    ice_agent: None,
+                };
+                state.peers.insert(crate::client::peer::PeerId(temp_id), new_peer);
+            }
         }
 
         let pkt = match RtpPacket::from_bytes(&data) {
@@ -332,9 +385,9 @@ pub fn rtp_handler_thread(
         // Asociar un ssrc con un peer
         if let Ok(mut state) = peer_state.lock() {
             if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
-                if peer.ssrc.is_none() {
+                if peer.ssrc != Some(ssrc) {
+                    println!("[RTP] Actualizando SSRC para peer '{}': {:?} -> {}", peer.ice_ufrag, peer.ssrc, ssrc);
                     peer.ssrc = Some(ssrc);
-                    println!("[RTP] Asociado SSRC={} con peer '{}'", ssrc, peer.ice_ufrag);
                 }
             }
         }
