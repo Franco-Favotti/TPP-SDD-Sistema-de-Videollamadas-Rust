@@ -16,7 +16,7 @@ pub struct VideoScreen {
     pub status: String,
     pub running: Arc<AtomicBool>,
     pub connection: Arc<Connection>,
-    rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+    rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
     local_cam_texture: Option<egui::TextureHandle>,
     engine: Arc<RtcEngine>,
     event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
@@ -29,7 +29,7 @@ impl VideoScreen {
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
         connection: Arc<Connection>,
-        rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+        rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
         engine: Arc<RtcEngine>,
         event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
     ) -> Self {
@@ -40,7 +40,7 @@ impl VideoScreen {
             status: "Transmisión activa".into(),
             running,
             connection,
-            rgb_rx_ui,
+            rgb_receivers,
             local_cam_texture: None,
             engine,
             event_rx,
@@ -162,26 +162,17 @@ impl VideoScreen {
 
     //* Módulo 4: Procesar frames RGB
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
-        let mut guard = self.rgb_rx_ui.lock().unwrap();
-        if let Some(rx) = guard.as_mut() {
+        let mut guard = self.rgb_receivers.lock().unwrap();
+
+        for (origin, rx) in guard.iter_mut() {
             if let Ok(frame) = rx.try_recv() {
                 let color_image = egui::ColorImage::from_rgb(
                     [frame.width as usize, frame.height as usize],
                     &frame.buffer,
                 );
 
-                if let Some(ssrc) = frame.ssrc {
-                    let key = format!("remote_{}", ssrc);
-                    let entry = self.remote_textures.entry(key.clone());
-                    let tex = entry.or_insert_with(|| {
-                        ctx.load_texture(
-                            &key,
-                            color_image.clone(),
-                            egui::TextureOptions::LINEAR,
-                        )
-                    });
-                    tex.set(color_image, egui::TextureOptions::LINEAR);
-                } else {
+                // --- Local ---
+                if origin.is_none() {
                     match &mut self.local_cam_texture {
                         Some(tex) => tex.set(color_image, egui::TextureOptions::LINEAR),
                         None => {
@@ -194,9 +185,19 @@ impl VideoScreen {
                         }
                     }
                 }
+                // --- Remoto ---
+                else if let Some(ssrc) = frame.ssrc {
+                    let key = format!("remote_{}", ssrc);
+                    let entry = self.remote_textures.entry(key.clone());
+                    let tex = entry.or_insert_with(|| {
+                        ctx.load_texture(&key, color_image.clone(), egui::TextureOptions::LINEAR)
+                    });
+                    tex.set(color_image, egui::TextureOptions::LINEAR);
+                }
             }
         }
     }
+
 
     //* Módulo 5: Mostrar cámaras
     fn show_videos(&mut self, ui: &mut egui::Ui) {

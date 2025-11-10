@@ -39,16 +39,19 @@ pub struct RtcEngine {
     pub running: Arc<AtomicBool>,
     pub peer_state: Arc<Mutex<PeerState>>,
 
-    // Channels
+    // --- Channels principales ---
     rgb_tx_to_vp8: SyncSender<RgbFrame>,
-    rgb_tx_to_ui: SyncSender<RgbFrame>,
     vp8_tx: Sender<Vec<u8>>,
     rtp_batch_tx: Sender<Vec<RtpPacket>>,
     sender_tx: Sender<(SocketAddr, NetworkPacket)>,
     event_tx: Sender<EngineEvent>,
 
-    // Media
+    // --- Media ---
     decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
+
+    // --- Canales UI (local + remotos) ---
+    rgb_senders: Arc<Mutex<HashMap<Option<u32>, SyncSender<RgbFrame>>>>,
+    rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
 }
 
 impl RtcEngine {
@@ -57,26 +60,42 @@ impl RtcEngine {
         camera_control: Arc<CameraController>,
         running: Arc<AtomicBool>,
         peer_state: Arc<Mutex<PeerState>>,
-    ) -> (Self, Receivers, Receiver<RgbFrame>, Receiver<EngineEvent>) {
+    ) -> (
+        Self,
+        Receivers,
+        Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
+        Receiver<EngineEvent>,
+    ) {
         let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
-        let (rgb_tx_to_ui, rgb_rx_ui) = mpsc::sync_channel(3);
-        let (event_tx, event_rx) = mpsc::channel();
         let (vp8_tx, vp8_rx) = mpsc::channel();
         let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
         let (sender_tx, sender_rx) = mpsc::channel();
-        // TODO: sacar los chanenls de aca y diretamente crearlos afuera en el spawn threads
-        let rtc_engine = Self {
+        let (event_tx, event_rx) = mpsc::channel();
+
+        // Mapa compartido de canales UI
+        let rgb_senders: Arc<Mutex<HashMap<Option<u32>, SyncSender<RgbFrame>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+
+        // Canal local (cámara)
+        let (tx_local, rx_local) = mpsc::sync_channel(3);
+        rgb_senders.lock().unwrap().insert(None, tx_local);
+        rgb_receivers.lock().unwrap().insert(None, rx_local);
+
+        let engine = Self {
             connection,
             camera_control,
             running,
             peer_state,
             rgb_tx_to_vp8,
-            rgb_tx_to_ui,
             vp8_tx,
             rtp_batch_tx,
             sender_tx,
             event_tx,
             decoders: Arc::new(Mutex::new(HashMap::new())),
+            rgb_senders: rgb_senders.clone(),
+            rgb_receivers: rgb_receivers.clone(),
         };
 
         let receivers = Receivers {
@@ -85,21 +104,17 @@ impl RtcEngine {
             rtp_batch_rx,
             sender_rx,
         };
-        (rtc_engine, receivers, rgb_rx_ui, event_rx)
+
+        (engine, receivers, rgb_receivers, event_rx)
     }
 
     pub fn start_camera(&self) {
-        // Thread de la camara -> a Vp8
-        {
+        if let Some(tx_ui) = self.rgb_senders.lock().unwrap().get(&None).cloned() {
             let tx_to_vp8 = self.rgb_tx_to_vp8.clone();
-            let tx_to_ui = self.rgb_tx_to_ui.clone();
             let camera = self.camera_control.clone();
-            camera_thread(
-                camera,
-                tx_to_vp8,
-                tx_to_ui,
-                self.connection.rtp_session.ssrc(),
-            );
+            let ssrc = self.connection.rtp_session.ssrc();
+
+            camera_thread(camera, tx_to_vp8, tx_ui, ssrc);
         }
     }
 
@@ -213,7 +228,9 @@ impl RtcEngine {
 
         {
             let peer_state = self.peer_state.clone();
-            std::thread::spawn(move || rtp_handler_thread(rtp_rx, frame_tx, peer_state));
+            let rgb_senders = self.rgb_senders.clone();
+            let rgb_receivers = self.rgb_receivers.clone();
+            std::thread::spawn(move || rtp_handler_thread(rtp_rx, frame_tx, peer_state, rgb_senders, rgb_receivers));
         }
 
         {
@@ -227,8 +244,8 @@ impl RtcEngine {
 
         {
             let decoders = decoders.clone();
-            let ui_outputs = self.rgb_tx_to_ui.clone();
-            std::thread::spawn(move || vp8_decoder_thread(frame_rx, decoders, ui_outputs));
+            let rgb_senders = self.rgb_senders.clone();
+            std::thread::spawn(move || vp8_decoder_thread(frame_rx, decoders, rgb_senders));
         }
 
         {

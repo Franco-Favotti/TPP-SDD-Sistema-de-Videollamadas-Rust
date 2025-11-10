@@ -31,7 +31,7 @@ pub struct GuiApp {
     sdp_screen: Option<SdpScreen>,
     video_screen: Option<VideoScreen>,
     connection: Arc<Connection>,
-    rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+    rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
     rtc_engine: Arc<RtcEngine>,
     event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
 }
@@ -43,7 +43,7 @@ impl GuiApp {
         running: Arc<AtomicBool>,
         username: String,
         connection: Arc<Connection>,
-        rgb_rx_ui: Option<Receiver<RgbFrame>>,
+        rgb_receivers: Arc<Mutex<HashMap<Option<u32>, Receiver<RgbFrame>>>>,
         rtc_engine: Arc<RtcEngine>,
         event_rx: Option<Receiver<EngineEvent>>,
     ) -> Self {
@@ -57,7 +57,7 @@ impl GuiApp {
             sdp_screen: None,
             video_screen: None,
             connection,
-            rgb_rx_ui: Arc::new(Mutex::new(rgb_rx_ui)),
+            rgb_receivers,
             rtc_engine,
             event_rx: Arc::new(Mutex::new(event_rx)),
         }
@@ -98,7 +98,7 @@ impl eframe::App for GuiApp {
                         self.camera_controller.clone(),
                         self.running.clone(),
                         self.connection.clone(),
-                        self.rgb_rx_ui.clone(),
+                        self.rgb_receivers.clone(),
                         self.rtc_engine.clone(),
                         self.event_rx.clone(),
                     ));
