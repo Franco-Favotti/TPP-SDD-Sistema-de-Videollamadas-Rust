@@ -1,24 +1,16 @@
 use eframe::egui;
 use std::collections::HashMap;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
-use crate::client::camera::{CameraController, RgbFrame, SharedFrame};
+use crate::client::camera::{CameraController, RgbFrame};
 use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
-use crate::client::sdp::Sdp;
 
 use crate::client::ui::{
     login_screen::pedir_username, sdp_screen::SdpScreen, video_screen::VideoScreen,
 };
 use crate::rtc_engine::RtcEngine;
-
-pub enum UiEvent {
-    Addpeer,
-    StartCamera,
-    StopCamera,
-    EndCall,
-}
 
 #[derive(PartialEq)]
 enum ScreenState {
@@ -26,12 +18,12 @@ enum ScreenState {
     Sdp,
     Video,
 }
+use crate::rtc_engine::EngineEvent;
+
 pub struct GuiApp {
     screen: ScreenState,
     username: Option<String>,
-    sdp_local: Sdp,
     peer_state: SharedPeerState,
-    local_frame_camera: SharedFrame,
     camera_controller: Option<Arc<CameraController>>,
     running: Arc<AtomicBool>,
     #[allow(dead_code)]
@@ -41,28 +33,24 @@ pub struct GuiApp {
     connection: Arc<Connection>,
     rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
     rtc_engine: Arc<RtcEngine>,
-    ui_tx: Sender<UiEvent>,
+    event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
 }
 
 impl GuiApp {
     pub fn new(
-        sdp_local: Sdp,
         peer_state: SharedPeerState,
         camera_controller: Option<Arc<CameraController>>,
-        local_frame_camera: SharedFrame,
         running: Arc<AtomicBool>,
         username: String,
         connection: Arc<Connection>,
         rgb_rx_ui: Option<Receiver<RgbFrame>>,
         rtc_engine: Arc<RtcEngine>,
-        ui_tx: Sender<UiEvent>,
+        event_rx: Option<Receiver<EngineEvent>>,
     ) -> Self {
         Self {
             screen: ScreenState::Login,
             username: Some(username),
-            sdp_local,
             peer_state,
-            local_frame_camera,
             camera_controller,
             running,
             remote_textures: HashMap::new(),
@@ -71,7 +59,7 @@ impl GuiApp {
             connection,
             rgb_rx_ui: Arc::new(Mutex::new(rgb_rx_ui)),
             rtc_engine,
-            ui_tx,
+            event_rx: Arc::new(Mutex::new(event_rx)),
         }
     }
 }
@@ -94,11 +82,10 @@ impl eframe::App for GuiApp {
             ScreenState::Sdp => {
                 if self.sdp_screen.is_none() {
                     self.sdp_screen = Some(SdpScreen::new(
-                        &self.sdp_local,
-                        self.peer_state.clone(),
+                        &self.rtc_engine.connection.sdp_local,
                         self.running.clone(),
                         self.camera_controller.clone(),
-                        self.ui_tx.clone(),
+                        self.rtc_engine.clone(),
                     ));
                 }
 
@@ -108,13 +95,12 @@ impl eframe::App for GuiApp {
                     self.rtc_engine.start_camera();
                     self.video_screen = Some(VideoScreen::new(
                         self.peer_state.clone(),
-                        self.local_frame_camera.clone(),
                         self.camera_controller.clone(),
                         self.running.clone(),
                         self.connection.clone(),
                         self.rgb_rx_ui.clone(),
-                        self.ui_tx.clone(),
                         self.rtc_engine.clone(),
+                        self.event_rx.clone(),
                     ));
                     self.screen = ScreenState::Video;
                 }
@@ -125,12 +111,11 @@ impl eframe::App for GuiApp {
                     && video_screen.update(ctx)
                 {
                     self.screen = ScreenState::Sdp;
-                    self.sdp_screen = Some(crate::client::ui::sdp_screen::SdpScreen::new(
-                        &self.sdp_local,
-                        self.peer_state.clone(),
+                    self.sdp_screen = Some(SdpScreen::new(
+                        &self.rtc_engine.connection.sdp_local,
                         self.running.clone(),
                         self.camera_controller.clone(),
-                        self.ui_tx.clone(),
+                        self.rtc_engine.clone(),
                     ));
                     self.video_screen = None;
                 }

@@ -12,7 +12,7 @@ use yuv::{
 use nokhwa::{Camera, query};
 use std::error::Error;
 use std::sync::mpsc::SyncSender;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 480;
@@ -308,7 +308,6 @@ pub fn start_camera(
     }
 }
 
-pub type SharedFrame = Arc<(Mutex<Option<ImageBuffer<Rgb<u8>, Vec<u8>>>>, Condvar)>;
 
 // #[cfg(test)]
 // mod tests {

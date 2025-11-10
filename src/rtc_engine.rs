@@ -1,7 +1,6 @@
 use crate::client::{
     camera::{CameraController, RgbFrame},
     connection::Connection,
-    interfaz::UiEvent,
     network::NetworkPacket,
     peer::PeerState,
     rtcp::RtcpPacket,
@@ -24,8 +23,7 @@ use std::{
 };
 
 pub enum EngineEvent {
-    CameraStarted,
-    CameraStopped,
+    Bye(u32),
 }
 
 pub struct Receivers {
@@ -36,10 +34,10 @@ pub struct Receivers {
 }
 
 pub struct RtcEngine {
-    connection: Arc<Connection>,
-    camera_control: Arc<CameraController>,
-    running: Arc<AtomicBool>,
-    peer_state: Arc<Mutex<PeerState>>,
+    pub connection: Arc<Connection>,
+    pub camera_control: Arc<CameraController>,
+    pub running: Arc<AtomicBool>,
+    pub peer_state: Arc<Mutex<PeerState>>,
 
     // Channels
     rgb_tx_to_vp8: SyncSender<RgbFrame>,
@@ -47,6 +45,7 @@ pub struct RtcEngine {
     vp8_tx: Sender<Vec<u8>>,
     rtp_batch_tx: Sender<Vec<RtpPacket>>,
     sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+    event_tx: Sender<EngineEvent>,
 
     // Media
     decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
@@ -58,9 +57,10 @@ impl RtcEngine {
         camera_control: Arc<CameraController>,
         running: Arc<AtomicBool>,
         peer_state: Arc<Mutex<PeerState>>,
-    ) -> (Self, Receivers, Receiver<RgbFrame>) {
+    ) -> (Self, Receivers, Receiver<RgbFrame>, Receiver<EngineEvent>) {
         let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
         let (rgb_tx_to_ui, rgb_rx_ui) = mpsc::sync_channel(3);
+        let (event_tx, event_rx) = mpsc::channel();
         let (vp8_tx, vp8_rx) = mpsc::channel();
         let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
         let (sender_tx, sender_rx) = mpsc::channel();
@@ -75,6 +75,7 @@ impl RtcEngine {
             vp8_tx,
             rtp_batch_tx,
             sender_tx,
+            event_tx,
             decoders: Arc::new(Mutex::new(HashMap::new())),
         };
 
@@ -84,9 +85,8 @@ impl RtcEngine {
             rtp_batch_rx,
             sender_rx,
         };
-        (rtc_engine, receivers, rgb_rx_ui)
+        (rtc_engine, receivers, rgb_rx_ui, event_rx)
     }
-
 
     pub fn start_camera(&self) {
         // Thread de la camara -> a Vp8
@@ -126,31 +126,21 @@ impl RtcEngine {
                 .sender_tx
                 .send((peer.remote_addr, NetworkPacket::Rtcp(bye_packet.clone())));
             println!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr);
+
+            if let Some(ssrc) = peer.ssrc {
+                println!("[EVENT] Enviando evento BYE para SSRC {}", ssrc);
+                let _ = self.event_tx.send(EngineEvent::Bye(ssrc));
+            }
         }
 
         self.peer_state.lock().unwrap().peers.clear();
     }
 
-    pub fn spawn_threads(&self, receivers: Receivers, ui_rx: Receiver<UiEvent>) {
+    pub fn spawn_threads(&self, receivers: Receivers) {
         let running = self.running.clone();
         let socket = self.connection.socket.clone();
         let peer_state = self.peer_state.clone();
         let decoders = self.decoders.clone();
-
-        //--------- thread handle de eventos de la UI ----------
-        {
-            let rx = ui_rx;
-            std::thread::spawn(move || {
-                for event in rx {
-                    match event {
-                        UiEvent::Addpeer => todo!(),
-                        UiEvent::StartCamera => println!("[DEBUG] Recibido prender la camara"),
-                        UiEvent::StopCamera => println!("[DEBUG] Recibido apagar la camara"),
-                        UiEvent::EndCall => todo!(),
-                    }
-                }
-            });
-        }
 
         // --------- threads de envio ----------
 
@@ -229,7 +219,10 @@ impl RtcEngine {
         {
             let peer_state = self.peer_state.clone();
             let decoders = self.decoders.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, decoders));
+            let event_tx = self.event_tx.clone();
+            std::thread::spawn(move || {
+                rtcp_handler_thread(rtcp_rx, peer_state, decoders, event_tx)
+            });
         }
 
         {
@@ -255,18 +248,24 @@ impl RtcEngine {
 
                     if trimmed == "/list" {
                         let state = peer_state.lock().unwrap();
-
-                        for peer in state.peers.values() {
-                            let status = if peer.is_active {
-                                "ACTIVO"
-                            } else {
-                                "Inactivo (intentando reconectar...)"
-                            };
-                            println!("  {} - {} ({})", status, peer.ice_ufrag, peer.remote_addr);
+                        if state.peers.is_empty() {
+                            println!("No hay peers activos");
+                        } else {
+                            for peer in state.peers.values() {
+                                let status = if peer.is_active {
+                                    "ACTIVO"
+                                } else {
+                                    "Inactivo (intentando reconectar...)"
+                                };
+                                println!(
+                                    "  {} - {} ({})",
+                                    status, peer.ice_ufrag, peer.remote_addr
+                                );
+                            }
                         }
                     }
                 }
             });
-        }   
+        }
     }
 }

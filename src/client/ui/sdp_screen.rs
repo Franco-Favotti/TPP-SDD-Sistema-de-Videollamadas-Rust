@@ -1,40 +1,35 @@
-use crate::client::peer::SharedPeerState;
+use crate::{client::camera::CameraController, rtc_engine::RtcEngine};
 use crate::client::sdp::Sdp;
 use crate::client::sdp::sdp_parser::parse_sdp_from_string;
-use crate::client::{camera::CameraController, interfaz::UiEvent};
 use arboard::Clipboard;
 use eframe::egui;
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, atomic::AtomicBool};
 
 pub struct SdpScreen {
     pub local_sdp: String,
     pub remote_sdp: String,
-    pub peer_state: SharedPeerState,
     pub status: String,
     pub running: Arc<AtomicBool>,
     pub camera_controller: Option<Arc<CameraController>>,
     pub connected: bool,
-    ui_tx: Sender<UiEvent>,
+    pub rtc_engine: Arc<RtcEngine>,
 }
 
 impl SdpScreen {
     pub fn new(
         sdp: &Sdp,
-        peer_state: SharedPeerState,
         running: Arc<AtomicBool>,
         camera_controller: Option<Arc<CameraController>>,
-        ui_tx: Sender<UiEvent>,
+        rtc_engine: Arc<RtcEngine>
     ) -> Self {
         Self {
             local_sdp: sdp.to_string(),
             remote_sdp: String::new(),
-            peer_state,
             status: "Listo".into(),
             running,
             camera_controller,
             connected: false,
-            ui_tx,
+            rtc_engine
         }
     }
 
@@ -64,6 +59,7 @@ impl SdpScreen {
 
         {
             let mut state = self
+                .rtc_engine
                 .peer_state
                 .lock()
                 .map_err(|_| "Lock poisoned".to_string())?;

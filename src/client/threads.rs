@@ -3,14 +3,17 @@ use vpx_rs::{
     EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
 
-use crate::client::{
-    camera::{
-        CameraController, HEIGHT, RgbFrame, WIDTH, i420_to_rgb_vpx, rgb_to_i420, start_camera,
+use crate::{
+    client::{
+        camera::{
+            CameraController, HEIGHT, RgbFrame, WIDTH, i420_to_rgb_vpx, rgb_to_i420, start_camera,
+        },
+        network::NetworkPacket,
+        peer::{PeerState, SharedPeerState},
+        rtcp::{RtcpPacket, RtcpPacketType},
+        rtp::{RtpPacket, RtpSession},
     },
-    network::NetworkPacket,
-    peer::{PeerState, SharedPeerState},
-    rtcp::{RtcpPacket, RtcpPacketType},
-    rtp::{RtpPacket, RtpSession},
+    rtc_engine::EngineEvent,
 };
 use std::{
     collections::HashMap,
@@ -205,23 +208,35 @@ pub fn rtcp_handler_thread(
     rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
     peer_state: SharedPeerState,
     decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
+    event_tx: Sender<crate::rtc_engine::EngineEvent>,
 ) {
     for (addr, data) in rtcp_rx {
-        println!("[RTCP] Paquete RTCP Bye recibido desde: {:?}", addr);
         let rtcp_packet = RtcpPacket::from_bytes(&data[..data.len()]);
         let rtcp_type = rtcp_packet.header.packet_type;
         let ssrc = rtcp_packet.ssrc;
 
-        if rtcp_type == RtcpPacketType::Bye
-            && let Ok(mut state) = peer_state.lock()
-            && let Some(peer) = state.get_peer_by_ssrc(ssrc)
-        {
-            let peer_id = peer.id.clone();
-            state.remove_peer(&peer_id);
-        }
+        if rtcp_type == RtcpPacketType::Bye {
+            println!(
+                "[RTCP] Paquete RTCP BYE recibido desde: {:?} (SSRC {})",
+                addr, ssrc
+            );
 
-        if let Ok(mut map) = decoders.lock() {
-            map.remove(&ssrc);
+            // Emitir el evento Bye antes de limpiar
+            println!("[EVENT] Enviando evento BYE para SSRC remoto {}", ssrc);
+            let _ = event_tx.send(EngineEvent::Bye(ssrc));
+
+            // Limpiar el peer si existe
+            if let Ok(mut state) = peer_state.lock() {
+                if let Some(peer) = state.get_peer_by_ssrc(ssrc) {
+                    let peer_id = peer.id.clone();
+                    state.remove_peer(&peer_id);
+                }
+            }
+
+            // Limpiar el decoder
+            if let Ok(mut map) = decoders.lock() {
+                map.remove(&ssrc);
+            }
         }
     }
 }
