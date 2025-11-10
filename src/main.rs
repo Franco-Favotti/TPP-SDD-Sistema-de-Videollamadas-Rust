@@ -1,5 +1,5 @@
 use eframe::NativeOptions;
-use room_rtc::client::camera::{CameraController};
+use room_rtc::client::camera::CameraController;
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
@@ -14,8 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let camera_controller = Arc::new(CameraController::new());
     let peer_state = create_peer_state(conexion.sdp_local.clone(), conexion.socket.clone());
 
-
-    let (engine, receivers, rgb_rx_ui, event_rx) = RtcEngine::new(
+    let (engine, receivers, ui_receivers, event_rx) = RtcEngine::new(
         conexion.clone(),
         camera_controller.clone(),
         running.clone(),
@@ -29,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         running.clone(),
         conexion.username.clone(),
         conexion.clone(),
-        Some(rgb_rx_ui),
+        ui_receivers,
         Arc::new(engine),
         Some(event_rx),
     );

@@ -3,14 +3,14 @@ use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
-use crate::client::camera::{CameraController, RgbFrame};
+use crate::client::camera::{CameraController};
 use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
 
 use crate::client::ui::{
     login_screen::pedir_username, sdp_screen::SdpScreen, video_screen::VideoScreen,
 };
-use crate::rtc_engine::RtcEngine;
+use crate::rtc_engine::{RtcEngine, UiReceivers};
 
 #[derive(PartialEq)]
 enum ScreenState {
@@ -31,7 +31,7 @@ pub struct GuiApp {
     sdp_screen: Option<SdpScreen>,
     video_screen: Option<VideoScreen>,
     connection: Arc<Connection>,
-    rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+    ui_receivers: UiReceivers,
     rtc_engine: Arc<RtcEngine>,
     event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
 }
@@ -43,7 +43,7 @@ impl GuiApp {
         running: Arc<AtomicBool>,
         username: String,
         connection: Arc<Connection>,
-        rgb_rx_ui: Option<Receiver<RgbFrame>>,
+        ui_receivers: UiReceivers,
         rtc_engine: Arc<RtcEngine>,
         event_rx: Option<Receiver<EngineEvent>>,
     ) -> Self {
@@ -57,7 +57,7 @@ impl GuiApp {
             sdp_screen: None,
             video_screen: None,
             connection,
-            rgb_rx_ui: Arc::new(Mutex::new(rgb_rx_ui)),
+            ui_receivers,
             rtc_engine,
             event_rx: Arc::new(Mutex::new(event_rx)),
         }
@@ -98,7 +98,8 @@ impl eframe::App for GuiApp {
                         self.camera_controller.clone(),
                         self.running.clone(),
                         self.connection.clone(),
-                        self.rgb_rx_ui.clone(),
+                        self.ui_receivers.local_rx.clone(),
+                        self.ui_receivers.remote_rx.clone(),
                         self.rtc_engine.clone(),
                         self.event_rx.clone(),
                     ));

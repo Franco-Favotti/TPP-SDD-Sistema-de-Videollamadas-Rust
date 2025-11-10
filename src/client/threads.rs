@@ -340,102 +340,88 @@ pub fn stun_handler_thread(
 
 pub fn rtp_handler_thread(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
-    frame_tx: SyncSender<(u32, Vec<u8>)>, // (ssrc, datos VP8)
+    frame_tx: SyncSender<(u32, Vec<u8>)>, // (ssrc, vp8_frame)
     peer_state: SharedPeerState,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
 ) {
     let mut buffers: HashMap<(u32, u32), Vec<u8>> = HashMap::new();
 
     for (addr, data) in rtp_rx {
-        let peer_exists = {
-            if let Ok(state) = peer_state.lock() {
-                state.get_peer_by_addr(&addr).is_some()
-            } else {
-                false
-            }
-        };
-
-        if !peer_exists {
-            // Registrar automáticamente un peer si llega RTP desde un origen no conocido
-            if let Ok(mut state) = peer_state.lock() {
-                let temp_id = format!("auto_{}", addr.port());
-                println!("[RTP] Nuevo peer detectado automáticamente: {}", temp_id);
-                let new_peer = crate::client::peer::PeerInfo {
-                    id: crate::client::peer::PeerId(temp_id.clone()),
-                    remote_addr: addr,
-                    ice_ufrag: temp_id.clone(),
-                    last_seen: std::time::Instant::now(),
-                    is_active: true,
-                    ssrc: None,
-                    ice_agent: None,
-                };
-                state.peers.insert(crate::client::peer::PeerId(temp_id), new_peer);
-            }
-        }
-
         let pkt = match RtpPacket::from_bytes(&data) {
             Ok(p) => p,
             Err(_) => continue,
         };
 
-        println!("[RTP] Recibiendo paquetes RTP desde: {:?}", addr);
-
         let ssrc = pkt.header.ssrc;
-        let timestamp = pkt.header.timestamp;
+        let ts = pkt.header.timestamp;
 
-        // Asociar un ssrc con un peer
+        // Primer SSRC que vemos lo tomamos como remoto principal (solo 1 peer)
+        {
+            let mut r = remote_ssrc.lock().unwrap();
+            if r.is_none() {
+                *r = Some(ssrc);
+                println!("[RTP] SSRC remoto asignado: {}", ssrc);
+            }
+        }
+
+        // (Opcional) actualizar peer_state / asociar ssrc a peer
         if let Ok(mut state) = peer_state.lock() {
             if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                 if peer.ssrc != Some(ssrc) {
-                    println!("[RTP] Actualizando SSRC para peer '{}': {:?} -> {}", peer.ice_ufrag, peer.ssrc, ssrc);
+                    println!(
+                        "[RTP] Actualizando SSRC para peer '{}': {:?} -> {}",
+                        peer.ice_ufrag, peer.ssrc, ssrc
+                    );
                     peer.ssrc = Some(ssrc);
                 }
             }
         }
-        // Guardar payload parcial
-        buffers
-            .entry((ssrc, timestamp))
-            .or_default()
-            .extend_from_slice(&pkt.payload);
 
-        // Si marker=1 entonces es el fin de frame
+        buffers.entry((ssrc, ts)).or_default().extend_from_slice(&pkt.payload);
+
         if pkt.header.marker {
-            if let Some(frame_data) = buffers.remove(&(ssrc, timestamp)) {
-                // Enviar el frame completo al decoder
+            if let Some(frame_data) = buffers.remove(&(ssrc, ts)) {
                 let _ = frame_tx.try_send((ssrc, frame_data));
             }
         }
     }
-    println!("[RTP Handler] Thread finalizado");
 }
 
 pub fn vp8_decoder_thread(
     frame_rx: Receiver<(u32, Vec<u8>)>,
     decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
-    ui_tx: SyncSender<RgbFrame>,
+    ui_tx_remote: SyncSender<RgbFrame>,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
 ) {
+    const WIDTH: u32 = crate::client::camera::WIDTH;
+    const HEIGHT: u32 = crate::client::camera::HEIGHT;
+
     for (ssrc, frame_data) in frame_rx {
-        let mut decoders_map = decoders.lock().unwrap();
-        let decoder = decoders_map.entry(ssrc).or_insert_with(|| {
+        // Solo nos importa el SSRC remoto seleccionado
+        {
+            let r = remote_ssrc.lock().unwrap();
+            if Some(ssrc) != *r {
+                continue;
+            }
+        }
+
+        let mut map = decoders.lock().unwrap();
+        let decoder = map.entry(ssrc).or_insert_with(|| {
             Decoder::new(DecoderConfig::new(vpx_rs::dec::CodecId::VP8, WIDTH, HEIGHT))
                 .expect("No se pudo crear decoder VP8")
         });
 
         match decoder.decode(&frame_data) {
-            Ok(mut decoded_frames) => {
-                if let Some(decoded) = decoded_frames.next() {
+            Ok(mut frames) => {
+                if let Some(decoded) = frames.next() {
                     if let DecodedImageData::Data8b(data) = decoded.data() {
                         let rgb = i420_to_rgb_vpx(&data, ssrc);
-                        let _ = ui_tx.try_send(RgbFrame {
-                            buffer: rgb.buffer,
-                            width: rgb.width,
-                            height: rgb.height,
-                            ssrc: Some(ssrc),
-                        });
+                        let _ = ui_tx_remote.try_send(rgb);
                     }
                 }
             }
             Err(e) => {
-                eprintln!("[DECODE] Error decodificando SSRC {}: {:?}", ssrc, e);
+                eprintln!("[DECODE] Error SSRC {}: {:?}", ssrc, e);
             }
         }
     }

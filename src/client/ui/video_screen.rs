@@ -1,24 +1,31 @@
-use crate::client::camera::{CameraController, RgbFrame};
+use crate::{client::camera::CameraController, rtc_engine::EngineEvent};
+use crate::client::camera::RgbFrame;
 use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
 use crate::rtc_engine::RtcEngine;
 use eframe::egui;
-use std::collections::HashMap;
-use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, atomic::AtomicBool};
-
-use crate::rtc_engine::EngineEvent;
+use std::{
+    sync::{
+        Arc, Mutex,
+        mpsc::Receiver,
+        atomic::AtomicBool,
+    },
+};
 
 pub struct VideoScreen {
     pub peer_state: SharedPeerState,
     pub camera_controller: Option<Arc<CameraController>>,
-    pub remote_textures: HashMap<String, egui::TextureHandle>,
     pub status: String,
     pub running: Arc<AtomicBool>,
     pub connection: Arc<Connection>,
-    rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
-    local_cam_texture: Option<egui::TextureHandle>,
-    engine: Arc<RtcEngine>,
+    pub engine: Arc<RtcEngine>,
+
+    local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+    remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+
+    local_texture: Option<egui::TextureHandle>,
+    remote_texture: Option<egui::TextureHandle>,
+
     event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
     last_notification: Option<(String, std::time::Instant)>,
 }
@@ -29,27 +36,26 @@ impl VideoScreen {
         camera_controller: Option<Arc<CameraController>>,
         running: Arc<AtomicBool>,
         connection: Arc<Connection>,
-        rgb_rx_ui: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+        local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+        remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
         engine: Arc<RtcEngine>,
         event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
     ) -> Self {
         Self {
             peer_state,
             camera_controller,
-            remote_textures: HashMap::new(),
             status: "Transmisión activa".into(),
             running,
             connection,
-            rgb_rx_ui,
-            local_cam_texture: None,
             engine,
+            local_rx,
+            remote_rx,
+            local_texture: None,
+            remote_texture: None,
             event_rx,
             last_notification: None,
         }
     }
-
-    //* Punto de entrada principal de la pantalla de videollamada
-    /// Devuelve true si la UI debe volver a la pantalla SDP (llamada finalizada)
 
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
         let mut should_go_to_sdp = false;
@@ -78,26 +84,20 @@ impl VideoScreen {
             while let Ok(event) = rx.try_recv() {
                 match event {
                     EngineEvent::Bye(ssrc) => {
-                        let key = format!("remote_{}", ssrc);
-                        if self.remote_textures.remove(&key).is_some() {
-                            self.status = format!("Peer {} se ha desconectado", ssrc);
-                            ctx.request_repaint();
-                        }
-
-                        // TODO: Mejorar la notificación visual
+                        self.status = format!("Peer {} se ha desconectado", ssrc);
+                        self.remote_texture = None;
                         self.last_notification = Some((
                             format!("El usuario con SSRC {} se desconectó", ssrc),
                             std::time::Instant::now(),
                         ));
+                        ctx.request_repaint();
                     }
                 }
             }
         }
     }
-
     //* Módulo 2: Mostrar notificaciones visuales
     fn show_notifications(&mut self, ctx: &egui::Context) {
-        // Notificaciones RTCP (como BYE)
         if let Some((msg, time)) = &self.last_notification {
             if time.elapsed().as_secs() < 5 {
                 egui::Window::new("Notificación")
@@ -116,7 +116,6 @@ impl VideoScreen {
                 self.last_notification = None;
             }
         }
-
         // Eventos que vienen del PeerState (como desconexiones)4
         if let Ok(state) = self.peer_state.lock() {
             if let Some((msg, ts)) = &state.last_event {
@@ -125,16 +124,19 @@ impl VideoScreen {
                         .anchor(egui::Align2::RIGHT_TOP, [-10.0, 70.0])
                         .title_bar(false)
                         .resizable(false)
-                        .show(ctx, |ui| {
-                            ui.label(msg);
-                        });
+                        .show(ctx, |ui| ui.label(msg));
                 }
             }
         }
     }
 
     //* Módulo 3: Controles superiores (botones)
-    fn show_controls(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, should_go_to_sdp: &mut bool) {
+    fn show_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        should_go_to_sdp: &mut bool,
+    ) {
         if let Some(ctrl) = &self.camera_controller {
             ui.horizontal(|ui| {
                 if ui.button("Camara ON").clicked() {
@@ -162,35 +164,46 @@ impl VideoScreen {
 
     //* Módulo 4: Procesar frames RGB
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
-        let mut guard = self.rgb_rx_ui.lock().unwrap();
-        if let Some(rx) = guard.as_mut() {
-            if let Ok(frame) = rx.try_recv() {
-                let color_image = egui::ColorImage::from_rgb(
-                    [frame.width as usize, frame.height as usize],
-                    &frame.buffer,
-                );
-
-                if let Some(ssrc) = frame.ssrc {
-                    let key = format!("remote_{}", ssrc);
-                    let entry = self.remote_textures.entry(key.clone());
-                    let tex = entry.or_insert_with(|| {
-                        ctx.load_texture(
-                            &key,
-                            color_image.clone(),
-                            egui::TextureOptions::LINEAR,
-                        )
-                    });
-                    tex.set(color_image, egui::TextureOptions::LINEAR);
-                } else {
-                    match &mut self.local_cam_texture {
-                        Some(tex) => tex.set(color_image, egui::TextureOptions::LINEAR),
+        // Local
+        if let Ok(mut guard) = self.local_rx.lock() {
+            if let Some(rx) = guard.as_mut() {
+                if let Ok(frame) = rx.try_recv() {
+                    let img = egui::ColorImage::from_rgb(
+                        [frame.width as usize, frame.height as usize],
+                        &frame.buffer,
+                    );
+                    match &mut self.local_texture {
+                        Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
                         None => {
                             let tex = ctx.load_texture(
                                 "local_cam",
-                                color_image,
+                                img,
                                 egui::TextureOptions::LINEAR,
                             );
-                            self.local_cam_texture = Some(tex);
+                            self.local_texture = Some(tex);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Remoto
+        if let Ok(mut guard) = self.remote_rx.lock() {
+            if let Some(rx) = guard.as_mut() {
+                if let Ok(frame) = rx.try_recv() {
+                    let img = egui::ColorImage::from_rgb(
+                        [frame.width as usize, frame.height as usize],
+                        &frame.buffer,
+                    );
+                    match &mut self.remote_texture {
+                        Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
+                        None => {
+                            let tex = ctx.load_texture(
+                                "remote_cam",
+                                img,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            self.remote_texture = Some(tex);
                         }
                     }
                 }
@@ -198,24 +211,29 @@ impl VideoScreen {
         }
     }
 
+
     //* Módulo 5: Mostrar cámaras
     fn show_videos(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            if let Some(tex) = &self.local_cam_texture {
+            if let Some(tex) = &self.local_texture {
                 ui.group(|ui| {
                     ui.label("Cámara local:");
-                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
+                    ui.add(
+                        egui::Image::new(tex)
+                            .fit_to_exact_size(egui::vec2(320.0, 240.0)),
+                    );
                 });
             }
 
-            for (key, tex) in &self.remote_textures {
+            if let Some(tex) = &self.remote_texture {
                 ui.group(|ui| {
-                    ui.label(format!("Remoto ({})", key));
-                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
+                    ui.label("Remoto:");
+                    ui.add(
+                        egui::Image::new(tex)
+                            .fit_to_exact_size(egui::vec2(320.0, 240.0)),
+                    );
                 });
             }
         });
     }
-
-
 }
