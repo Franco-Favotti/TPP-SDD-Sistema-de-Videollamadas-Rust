@@ -37,6 +37,7 @@ pub struct PeerState {
     pub socket: Arc<UdpSocket>,
     pub peers: HashMap<PeerId, PeerInfo>,
     pub stun_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+    pub last_event: Option<(String, Instant)>,
 }
 
 impl PeerState {
@@ -46,6 +47,7 @@ impl PeerState {
             socket,
             peers: HashMap::new(),
             stun_tx: None,
+            last_event: None,
         }
     }
 
