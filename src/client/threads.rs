@@ -188,21 +188,43 @@ pub fn packet_router_thread(
     stun_tx: Sender<(SocketAddr, Vec<u8>)>,
 ) {
     for (addr, data) in route_rx {
-        // STUN Binding Request
-        if data.len() >= 20 && data[0] == 0x00 && data[1] == 0x01 {
-            let _ = stun_tx.send((addr, data));
-        } else if data.len() >= 20 && data[0] == 0x01 && data[1] == 0x01 {
-            let _ = stun_tx.send((addr, data));
-        } else if RtcpPacket::is_rtcp(&data) {
-            println!("[RTCP] Paquete RTCP desde enrutamiento de: {:?}", addr);
-            let _ = rtcp_tx.send((addr, data));
-        } else if RtpPacket::is_rtp(&data) {
-            let _ = rtp_tx.send((addr, data));
-        } else {
-            println!("[Router] Paquete desconocido de {}", addr);
+        
+        // --- 1) STUN SIEMPRE PRIMERO ---
+        if data.len() >= 20 {
+            let c0 = data[0];
+            let c1 = data[1];
+
+            // STUN Binding Request
+            if c0 == 0x00 && c1 == 0x01 {
+                let _ = stun_tx.send((addr, data));
+                continue;
+            }
+
+            // STUN Binding Response
+            if c0 == 0x01 && c1 == 0x01 {
+                let _ = stun_tx.send((addr, data));
+                continue;
+            }
         }
+
+        // --- 2) RTCP ---
+        if RtcpPacket::is_rtcp(&data) {
+            println!("[RTCP] Router: recibido desde {:?}", addr);
+            let _ = rtcp_tx.send((addr, data));
+            continue;
+        }
+
+        // --- 3) RTP ---
+        if RtpPacket::is_rtp(&data) {
+            let _ = rtp_tx.send((addr, data));
+            continue;
+        }
+
+        // --- 4) DESCONOCIDO ---
+        println!("[Router] Paquete desconocido ({} bytes) de {}", data.len(), addr);
     }
 }
+
 
 pub fn rtcp_handler_thread(
     rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
@@ -221,62 +243,41 @@ pub fn rtcp_handler_thread(
                 addr, ssrc
             );
 
-            // Intentamos localizar mutablemente al peer por SSRC primero, sino por addr
             if let Ok(mut state) = peer_state.lock() {
-                //*  1) buscar por ssrc mutably
                 let mut found = false;
-                if let Some(peer) = state.peers.values_mut().find(|p| p.ssrc == Some(ssrc)) {
-                    let peer_id = peer.id.clone();
-                    let msg = format!("El usuario '{}' se desconectó", peer_id.0);
 
-                    // marcar inactivo en lugar de eliminar
+                // 1) Buscar peer por SSRC
+                if let Some(peer) = state.peers.values_mut().find(|p| p.ssrc == Some(ssrc)) {
                     peer.is_active = false;
                     peer.last_seen = std::time::Instant::now();
+                    println!("[RTCP] Peer '{}' marcado como inactivo (por SSRC)", peer.id.0);
 
-                    // guardar evento para UI
-                    state.last_event = Some((msg.clone(), std::time::Instant::now()));
-                    println!("[RTCP] {}", msg);
-
-                    // emitir evento al engine
                     let _ = event_tx.send(EngineEvent::Bye(ssrc));
                     found = true;
                 }
 
-                //*  2) si no lo encontramos por SSRC, intentar por dirección (mutable)
+                // 2) Si no está por SSRC, buscar por dirección
                 if !found {
-                    if let Some(peer) = state.peers.values_mut().find(|p| p.remote_addr == addr) {
-                        let peer_id = peer.id.clone();
-                        // Borrar eso para la presentación
-                        let msg = format!("El usuario '{}' se desconectó (por addr)", peer_id.0);
-
+                    if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                         peer.is_active = false;
                         peer.last_seen = std::time::Instant::now();
+                        println!("[RTCP] Peer '{}' marcado como inactivo (por addr)", peer.id.0);
 
-                        state.last_event = Some((msg.clone(), std::time::Instant::now()));
-                        println!("[RTCP] {}", msg);
-
-                        let _ = event_tx.send(EngineEvent::Bye(ssrc));
+                        if let Some(ss) = peer.ssrc {
+                            let _ = event_tx.send(EngineEvent::Bye(ss));
+                        }
                         found = true;
                     }
                 }
 
                 if !found {
-                    println!(
-                        "[RTCP] No se encontró el peer para SSRC {} desde {}",
-                        ssrc, addr
-                    );
+                    println!("[RTCP] BYE recibido pero no se encontró peer por SSRC ni addr");
                 }
-            } else {
-                eprintln!("[RTCP] No se pudo bloquear peer_state para procesar BYE");
             }
 
-            // Limpiar el decoder (si existe) —> evitar fugas de memoria
-            if let Ok(mut map) = decoders.lock() {
-                if map.remove(&ssrc).is_some() {
-                    println!("[RTCP] Decoder asociado a SSRC {} eliminado", ssrc);
-                }
-            }
+            continue; // este paquete ya se procesó
         }
+
     }
 }
 
@@ -314,16 +315,17 @@ pub fn stun_handler_thread(
             // Binding response -> entregarlo al ICE agent (si existe)
             println!("[STUN] Binding response recibido desde {}", addr);
 
-            // Enviar al canal del ICE agent (si existe)
-            if let Ok(state) = peer_state.lock()
-                && let Some(ref stun_tx) = state.stun_tx
-            {
-                let response_data = data.clone();
-                match stun_tx.send(response_data) {
-                    Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
-                    Err(_) => {
-                        // Es normal que el canal esté cerrado si ICE ya terminó
-                        println!("[STUN] ICE ya terminó, ignorando respuesta");
+          
+            let state_result = peer_state.lock();
+            if let Ok(state) = state_result {
+                if let Some(ref stun_tx) = state.stun_tx {
+                    let response_data = data.clone();
+                    match stun_tx.send(response_data) {
+                        Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
+                        Err(_) => {
+                            // Es normal que el canal esté cerrado si ICE ya terminó
+                            println!("[STUN] ICE ya terminó, ignorando respuesta");
+                        }
                     }
                 }
             }
@@ -337,6 +339,7 @@ pub fn stun_handler_thread(
         }
     }
 }
+
 
 pub fn rtp_handler_thread(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,

@@ -5,21 +5,19 @@ use crate::client::peer::SharedPeerState;
 use crate::rtc_engine::RtcEngine;
 use eframe::egui;
 use std::{
-    sync::{
-        Arc, Mutex,
-        mpsc::Receiver,
-        atomic::AtomicBool,
-    },
+    sync::{Arc, Mutex, mpsc::Receiver, atomic::AtomicBool},
+    time::Instant,
 };
 
 pub struct VideoScreen {
-    pub peer_state: SharedPeerState,
-    pub camera_controller: Option<Arc<CameraController>>,
-    pub status: String,
-    pub running: Arc<AtomicBool>,
-    pub connection: Arc<Connection>,
-    pub engine: Arc<RtcEngine>,
+ 
+    peer_state: SharedPeerState,
+    connection: Arc<Connection>,
+    engine: Arc<RtcEngine>,
+    running: Arc<AtomicBool>,
 
+    camera_controller: Option<Arc<CameraController>>,
+    status: String,
     local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
     remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
 
@@ -27,10 +25,11 @@ pub struct VideoScreen {
     remote_texture: Option<egui::TextureHandle>,
 
     event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
-    last_notification: Option<(String, std::time::Instant)>,
+    last_notification: Option<(String, Instant)>,
 }
 
 impl VideoScreen {
+  
     pub fn new(
         peer_state: SharedPeerState,
         camera_controller: Option<Arc<CameraController>>,
@@ -44,14 +43,16 @@ impl VideoScreen {
         Self {
             peer_state,
             camera_controller,
-            status: "Transmisión activa".into(),
             running,
             connection,
             engine,
+            status: "Transmisión activa".into(),
+
             local_rx,
             remote_rx,
             local_texture: None,
             remote_texture: None,
+
             event_rx,
             last_notification: None,
         }

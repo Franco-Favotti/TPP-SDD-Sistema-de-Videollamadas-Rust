@@ -10,6 +10,7 @@ use crate::client::{
         rtp_packetizer_thread, rtp_sender_thread, socket_reader_thread, stun_handler_thread,
         vp8_decoder_thread, vp8_thread,
     },
+    interfaz::UiEvent,
 };
 use std::{
     collections::HashMap,
@@ -38,6 +39,7 @@ pub struct Receivers {
 pub struct UiReceivers {
     pub local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
     pub remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+    pub ui_tx: Sender<UiEvent>,
 }
 
 pub struct RtcEngine {
@@ -86,11 +88,81 @@ impl RtcEngine {
         let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3);
         // UI: remoto
         let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(3);
-
+        let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>();
+        
         let ui_receivers = UiReceivers {
             local_rx: Arc::new(Mutex::new(Some(ui_rx_local_raw))),
             remote_rx: Arc::new(Mutex::new(Some(ui_rx_remote_raw))),
+            ui_tx,
         };
+
+        let running_clone = running.clone();
+        let camera_controller_clone = camera_control.clone();
+        let peer_state_clone = peer_state.clone();
+        let socket_clone = connection.socket.clone();
+        let rtp_session_clone = connection.rtp_session.clone();
+
+        std::thread::spawn(move || {
+            println!("[UI Event Thread] Iniciado");
+            
+            for event in ui_rx {
+                match event {
+                    UiEvent::StartCamera => {
+                        println!("[UI Event] Encendiendo cámara");
+                        camera_controller_clone.start_camera();
+                    }
+                    
+                    UiEvent::StopCamera => {
+                        println!("[UI Event] Apagando cámara");
+                        camera_controller_clone.stop_camera();
+                    }
+                    
+                    UiEvent::EndCall => {
+                        println!("[UI Event] Finalizando llamada");
+                        
+                        // 1. Enviar paquete RTCP BYE a todos los peers activos
+                        if let Ok(state) = peer_state_clone.lock() {
+                            let active_peers = state.get_active_peers();
+                            
+                            for peer in active_peers {
+                                let ssrc = rtp_session_clone.ssrc();
+                                
+                                // Crear paquete RTCP BYE
+                                let rtcp_bye = RtcpPacket::new_bye(ssrc, Some("User ended call".to_string()));
+                                let rtcp_bytes = rtcp_bye.to_bytes();
+                                
+                                // Enviar al peer
+                                if let Err(e) = socket_clone.send_to(&rtcp_bytes, peer.remote_addr) {
+                                    eprintln!("[UI Event] Error enviando BYE a {}: {}", peer.ice_ufrag, e);
+                                } else {
+                                    println!("[UI Event] RTCP BYE enviado a '{}'", peer.ice_ufrag);
+                                }
+                            }
+                        }
+                        
+                        // 2. Apagar cámara
+                        camera_controller_clone.stop_camera();
+                        
+                        // 3. Marcar todos los peers como inactivos
+                        if let Ok(mut state) = peer_state_clone.lock() {
+                            state.disconnect_from_all_peers();
+                        }
+                        
+                        println!("[UI Event] Llamada finalizada correctamente");
+                    }
+                    
+                    UiEvent::Addpeer => {
+                        println!("[UI Event] Agregar peer (no implementado en modo GUI)");
+                        // En modo GUI con servidor, esta funcionalidad la maneja
+                        // la pantalla de lista de usuarios automáticamente
+                        // Si necesitas agregar manualmente, implementar aquí
+                    }
+                }
+            }
+            
+            println!("[UI Event Thread] Finalizado");
+        });
+
 
         let engine = Self {
             connection,
