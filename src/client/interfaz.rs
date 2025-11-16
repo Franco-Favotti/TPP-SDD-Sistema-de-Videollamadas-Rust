@@ -27,7 +27,7 @@ pub enum UiEvent {
 enum ScreenState {
     UserList,
     Video,
-    WaitingForAcceptance, // Nuevo estado: esperando que el otro acepte
+    WaitingForAcceptance,
 }
 
 pub struct GuiApp {
@@ -37,19 +37,17 @@ pub struct GuiApp {
     peer_state: SharedPeerState,
     camera_controller: Option<Arc<CameraController>>,
     running: Arc<AtomicBool>,
-    #[allow(dead_code)]
     remote_textures: HashMap<String, egui::TextureHandle>,
     user_list_screen: Option<UserListScreen>,
     video_screen: Option<VideoScreen>,
     connection: Arc<Connection>,
+    local_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
     rgb_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
     rtc_engine: Arc<RtcEngine>,
     ui_tx: Sender<UiEvent>,
     event_rx: Option<Arc<Mutex<Option<Receiver<EngineEvent>>>>>,
     server_client: Option<Arc<Mutex<Option<ServerClient>>>>,
     server_addr: String,
-    
-    // Para manejo de llamadas
     waiting_for_user: Option<String>,
     remote_sdp: Option<String>,
 }
@@ -63,6 +61,7 @@ impl GuiApp {
         running: Arc<AtomicBool>,
         username: Option<String>,
         connection: Arc<Connection>,
+        local_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
         rgb_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
         rtc_engine: Arc<RtcEngine>,
         ui_tx: Sender<UiEvent>,
@@ -85,6 +84,7 @@ impl GuiApp {
             user_list_screen: None,
             video_screen: None,
             connection,
+            local_rx_ui,
             rgb_rx_ui,
             rtc_engine,
             ui_tx,
@@ -113,10 +113,6 @@ impl GuiApp {
 
     fn transition_to_video(&mut self, remote_sdp: String) {
         println!("[GUI] Transicionando a pantalla de video");
-        
-        // Setear el SDP remoto en la conexión
-        // Aquí deberías establecer la conexión WebRTC con el remote_sdp
-        // Por ejemplo: self.connection.set_remote_sdp(&remote_sdp);
 
         let remote_sdp = match crate::client::sdp::sdp_parser::parse_sdp_from_string(&remote_sdp) {
             Ok(sdp) => sdp,
@@ -126,7 +122,6 @@ impl GuiApp {
             }
         };
         
-        // Agregar el peer remoto al estado del peer
         {
             let mut peer_guard = self.rtc_engine.peer_state.lock().unwrap();
             match peer_guard.add_peer(&remote_sdp){
@@ -140,12 +135,12 @@ impl GuiApp {
             }
         }
 
-        // Iniciar cámara
         self.rtc_engine.start_camera();
 
-        
-        let local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>> = 
-            Arc::new(Mutex::new(None));
+        let local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>> =
+            self.local_rx_ui.clone() 
+                .unwrap_or_else(|| Arc::new(Mutex::new(None)));
+
 
         let remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>> =
             self.rgb_rx_ui.clone()
@@ -185,10 +180,8 @@ impl GuiApp {
             ServerMessage::CallAccepted { from, sdp } => {
                 println!("[GUI] Llamada aceptada por '{}'", from);
 
-                // Ahora sí mutamos self fuera del scope del MutexGuard
                 self.remote_sdp = Some(sdp.clone());
 
-                // Transicionar a video
                 self.transition_to_video(sdp);
             }
             ServerMessage::CallRejected { from } => {
@@ -221,7 +214,6 @@ impl eframe::App for GuiApp {
                     return;
                 }
 
-                // Registrar con el servidor si no lo hemos hecho
                 if self.server_client.is_none() {
                     let username = self.username.as_ref().unwrap().clone();
                     match self.register_with_server_now(&username) {
@@ -235,7 +227,6 @@ impl eframe::App for GuiApp {
                     }
                 }
 
-                // Crear UserListScreen si no existe
                 if self.user_list_screen.is_none() {
                     let username = self.username.as_ref().unwrap().clone();
                     let server_client = self.server_client.clone()
@@ -248,18 +239,17 @@ impl eframe::App for GuiApp {
                     ));
                 }
 
-                // Actualizar UserListScreen y procesar acciones
                 if let Some(user_list_screen) = &mut self.user_list_screen {
                     if let Some(action) = user_list_screen.update(ctx) {
                         match action {
                             CallAction::InitiateOutgoing(target_user) => {
-                                let target_user_cloned = target_user.clone(); // Clonamos para usar después
+                                let target_user_cloned = target_user.clone();
 
                                 println!("[GUI] Iniciando llamada saliente a '{}'", target_user_cloned);
 
                                 match user_list_screen.initiate_call(&target_user_cloned) {
                                     Ok(_) => {
-                                        self.waiting_for_user = Some(target_user_cloned); // mutable borrow seguro
+                                        self.waiting_for_user = Some(target_user_cloned);
                                         self.screen = ScreenState::WaitingForAcceptance;
                                     }
                                     Err(e) => {
@@ -271,11 +261,9 @@ impl eframe::App for GuiApp {
                             CallAction::AcceptIncoming(from, remote_sdp) => {
                                 println!("[GUI] Aceptando llamada entrante de '{}'", from);
                                 
-                                // Enviar aceptación al servidor con nuestro SDP
                                 let local_sdp = self.sdp_local.to_string();
                                 match user_list_screen.accept_call(&from, &remote_sdp, &local_sdp) {
                                     Ok(_) => {
-                                        // Transicionar a video con el SDP remoto
                                         self.transition_to_video(remote_sdp);
                                     }
                                     Err(e) => {
@@ -289,10 +277,8 @@ impl eframe::App for GuiApp {
             }
 
             ScreenState::WaitingForAcceptance => {
-                // Verificar si el otro usuario aceptó
                 self.check_for_call_acceptance();
 
-                // Mostrar pantalla de espera
                 egui::CentralPanel::default().show(ctx, |ui| {
                     ui.vertical_centered(|ui| {
                         ui.add_space(100.0);
@@ -308,11 +294,9 @@ impl eframe::App for GuiApp {
                         ui.add_space(40.0);
                         
                         if ui.button("Cancelar").clicked() {
-                            // Volver a UserList y cancelar llamada
                             self.waiting_for_user = None;
                             self.screen = ScreenState::UserList;
                             
-                            // Notificar al servidor que cancelamos
                             if let Some(username) = &self.username {
                                 if let Some(ref server_client) = self.server_client {
                                     if let Ok(mut client_guard) = server_client.lock() {
@@ -330,7 +314,6 @@ impl eframe::App for GuiApp {
             ScreenState::Video => {
                 if let Some(video_screen) = &mut self.video_screen {
                     if video_screen.update(ctx) {
-                        // Finalizar llamada
                         if let Some(ref server_client) = self.server_client {
                             if let Ok(mut client_guard) = server_client.lock() {
                                 if let Some(ref mut client) = *client_guard {
@@ -341,7 +324,6 @@ impl eframe::App for GuiApp {
                             }
                         }
 
-                        // Recrear UserListScreen
                         if let Some(u) = &self.username {
                             let server_client = self.server_client.clone()
                                 .unwrap_or_else(|| Arc::new(Mutex::new(None)));

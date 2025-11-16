@@ -13,7 +13,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("║         Bogosoft - Cliente de Videollamadas       ║");
     println!("╚════════════════════════════════════════════════════╝\n");
 
-    // Pedir username ANTES de iniciar la GUI
     let username = pedir_username();  
     if username.is_none() {
         println!("El usuario canceló el inicio.");
@@ -23,7 +22,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let username = username.unwrap();
     println!("[Main] Usuario logueado: {}", username);
 
-    // Crear conexión
     let conexion = Arc::new(
         Connection::create_connection(username)
             .map_err(|e| format!("Error creando conexión: {}", e))?
@@ -46,21 +44,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     engine.spawn_threads(receivers);
 
-    
-
-    // Envolver event_rx
-    let event_rx_wrapped = Arc::new(std::sync::Mutex::new(Some(event_rx)));
-
-    // Clonar todo lo necesario para mover al closure
-    let conexion_clone = conexion.clone();
-    let peer_state_clone = peer_state.clone();
-    let camera_controller_clone = camera_controller.clone();
-    let running_clone = running.clone();
     let engine_arc = Arc::new(engine);
-    let server_addr_clone = server_addr.clone();
-    let remote_rx_clone = ui_receivers.remote_rx.clone();
-    let ui_tx_clone = ui_receivers.ui_tx.clone();
-    let event_rx_clone = event_rx_wrapped.clone();
+    let event_rx_wrapped = Arc::new(std::sync::Mutex::new(Some(event_rx)));
 
     println!("Iniciando interfaz gráfica...\n");
 
@@ -68,18 +53,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Bogosoft - Videollamadas",
         NativeOptions::default(),
         Box::new(move |_cc| {
+            
             Ok(Box::new(GuiApp::new(
-                conexion_clone.sdp_local.clone(),
-                peer_state_clone.clone(),
-                Some(camera_controller_clone.clone()),
-                running_clone.clone(),
+                conexion.sdp_local.clone(),
+                peer_state.clone(),
+                Some(camera_controller.clone()),
+                running.clone(),
                 Some(conexion.username.clone()),
-                conexion_clone.clone(),
-                Some(remote_rx_clone.clone()),
+                conexion.clone(),
+                Some(ui_receivers.local_rx.clone()),
+                Some(ui_receivers.remote_rx.clone()),
                 engine_arc.clone(),
-                ui_tx_clone.clone(),
-                Some(event_rx_clone.clone()),
-                server_addr_clone.clone(),
+                ui_receivers.ui_tx.clone(),
+                Some(event_rx_wrapped.clone()),
+                server_addr.clone(),
             )))
         }),
     )?;
