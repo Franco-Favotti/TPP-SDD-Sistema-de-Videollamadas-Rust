@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, atomic::AtomicBool};
 
 use crate::client::camera::{CameraController, RgbFrame};
 use crate::client::connection::Connection;
+use crate::client::packets::rtc_engine::{EngineEvent, RtcEngine};
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 
@@ -12,8 +13,8 @@ use crate::client::ui::{
     user_list_screen::{UserListScreen, CallAction},
     video_screen::VideoScreen,
 };
-use crate::rtc_engine::{RtcEngine, EngineEvent};
-use crate::servidor::ServerClient;
+use crate::server::servidor::ServerClient;
+use crate::server::servidor::ServerMessage;
 
 pub enum UiEvent {
     Addpeer,
@@ -113,11 +114,35 @@ impl GuiApp {
     fn transition_to_video(&mut self, remote_sdp: String) {
         println!("[GUI] Transicionando a pantalla de video");
         
+        // Setear el SDP remoto en la conexión
+        // Aquí deberías establecer la conexión WebRTC con el remote_sdp
+        // Por ejemplo: self.connection.set_remote_sdp(&remote_sdp);
+
+        let remote_sdp = match crate::client::sdp::sdp_parser::parse_sdp_from_string(&remote_sdp) {
+            Ok(sdp) => sdp,
+            Err(e) => {
+                eprintln!("[GUI] Error parseando SDP remoto: {}", e);
+                return;
+            }
+        };
+        
+        // Agregar el peer remoto al estado del peer
+        {
+            let mut peer_guard = self.rtc_engine.peer_state.lock().unwrap();
+            match peer_guard.add_peer(&remote_sdp){
+                Ok(_) => {
+                    println!("[GUI] Peer remoto agregado exitosamente");
+                }
+                Err(e) => {
+                    eprintln!("[GUI] Error agregando peer remoto: {}", e);
+                    return;
+                }
+            }
+        }
+
         // Iniciar cámara
         self.rtc_engine.start_camera();
 
-        // Aquí deberías establecer la conexión WebRTC con el remote_sdp
-        // Por ejemplo: self.connection.set_remote_sdp(&remote_sdp);
         
         let local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>> = 
             Arc::new(Mutex::new(None));
@@ -157,7 +182,7 @@ impl GuiApp {
 
     if let Some(message) = maybe_message {
         match message {
-            crate::servidor::ServerMessage::CallAccepted { from, sdp } => {
+            ServerMessage::CallAccepted { from, sdp } => {
                 println!("[GUI] Llamada aceptada por '{}'", from);
 
                 // Ahora sí mutamos self fuera del scope del MutexGuard
@@ -166,7 +191,7 @@ impl GuiApp {
                 // Transicionar a video
                 self.transition_to_video(sdp);
             }
-            crate::servidor::ServerMessage::CallRejected { from } => {
+            ServerMessage::CallRejected { from } => {
                 println!("[GUI] Llamada rechazada por '{}'", from);
                 self.waiting_for_user = None;
                 self.screen = ScreenState::UserList;
@@ -330,7 +355,7 @@ impl eframe::App for GuiApp {
 
                         self.video_screen = None;
                         self.screen = ScreenState::UserList;
-                    }
+                    } 
                 } else {
                     self.screen = ScreenState::UserList;
                 }

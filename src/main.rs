@@ -1,9 +1,8 @@
 use eframe::NativeOptions;
-use room_rtc::client::camera::CameraController;
+use room_rtc::client::{camera::CameraController, packets::rtc_engine::RtcEngine};
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
-use room_rtc::rtc_engine::RtcEngine;
 use std::sync::{Arc, atomic::AtomicBool};
 use room_rtc::client::ui::login_screen::pedir_username;
 
@@ -14,9 +13,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("║         Bogosoft - Cliente de Videollamadas       ║");
     println!("╚════════════════════════════════════════════════════╝\n");
 
+    // Pedir username ANTES de iniciar la GUI
+    let username = pedir_username();  
+    if username.is_none() {
+        println!("El usuario canceló el inicio.");
+        return Ok(());
+    }
+    
+    let username = username.unwrap();
+    println!("[Main] Usuario logueado: {}", username);
+
     // Crear conexión
     let conexion = Arc::new(
-        Connection::new_for_gui()
+        Connection::create_connection(username)
             .map_err(|e| format!("Error creando conexión: {}", e))?
     );
 
@@ -37,15 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     engine.spawn_threads(receivers);
 
-    // Pedir username ANTES de iniciar la GUI
-    let username = pedir_username();  
-    if username.is_none() {
-        println!("El usuario canceló el inicio.");
-        return Ok(());
-    }
     
-    let username = username.unwrap();
-    println!("[Main] Usuario logueado: {}", username);
 
     // Envolver event_rx
     let event_rx_wrapped = Arc::new(std::sync::Mutex::new(Some(event_rx)));
@@ -72,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 peer_state_clone.clone(),
                 Some(camera_controller_clone.clone()),
                 running_clone.clone(),
-                Some(username.clone()),
+                Some(conexion.username.clone()),
                 conexion_clone.clone(),
                 Some(remote_rx_clone.clone()),
                 engine_arc.clone(),

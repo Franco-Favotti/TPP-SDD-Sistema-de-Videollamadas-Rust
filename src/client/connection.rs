@@ -2,8 +2,9 @@ use local_ip_address::local_ip;
 use std::net::SocketAddr;
 use std::{net::UdpSocket, sync::Arc};
 
+use crate::client::packets::rtp::RtpSession;
 use crate::{
-    client::{rtp::RtpSession, sdp::Sdp},
+    client::{sdp::Sdp},
     errors::Error,
 };
 
@@ -39,7 +40,7 @@ impl Connection {
     }
 
     /// Lógica común de creación de conexión
-    fn create_connection(username: String) -> Result<Self, Error> {
+    pub fn create_connection(username: String) -> Result<Self, Error> {
         let local_ip = match local_ip() {
             Ok(ip) => ip,
             Err(_) => match "127.0.0.1".parse() {

@@ -5,7 +5,7 @@ use std::io::{BufReader, BufRead};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::servidor::{ServerClient, ServerMessage, UserStatus};
+use crate::server::servidor::{ServerClient, ServerMessage, UserStatus};
 
 const CREDENTIALS_FILE: &str = "credentials.csv";
 

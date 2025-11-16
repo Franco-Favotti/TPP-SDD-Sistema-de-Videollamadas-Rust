@@ -1,9 +1,7 @@
 // Este archivo debe ejecutarse por separado para iniciar el servidor
 
 use std::io;
-
-mod servidor;
-use servidor::Server;
+use room_rtc::server::servidor::Server;
 
 fn main() -> io::Result<()> {
     println!("╔════════════════════════════════════════════════════╗");

@@ -3,18 +3,11 @@ use vpx_rs::{
     EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
 
-use crate::{
-    client::{
+use crate::client::{
         camera::{
             CameraController, HEIGHT, RgbFrame, WIDTH, i420_to_rgb_vpx, rgb_to_i420, start_camera,
-        },
-        network::NetworkPacket,
-        peer::{PeerState, SharedPeerState},
-        rtcp::{RtcpPacket, RtcpPacketType},
-        rtp::{RtpPacket, RtpSession},
-    },
-    rtc_engine::EngineEvent,
-};
+        }, packets::{network::NetworkPacket, rtc_engine::EngineEvent, rtcp::{RtcpPacket, RtcpPacketType}, rtp::{RtpPacket, RtpSession}}, peer::{PeerState, SharedPeerState}
+    };
 use std::{
     collections::HashMap,
     io::{self, Write},
@@ -230,7 +223,7 @@ pub fn rtcp_handler_thread(
     rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
     peer_state: SharedPeerState,
     decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
-    event_tx: Sender<crate::rtc_engine::EngineEvent>,
+    event_tx: Sender<EngineEvent>,
 ) {
     for (addr, data) in rtcp_rx {
         let rtcp_packet = RtcpPacket::from_bytes(&data[..data.len()]);

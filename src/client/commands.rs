@@ -1,9 +1,6 @@
 use crate::{
     client::{
-        camera::CameraController,
-        peer::{PeerId, PeerState, SharedPeerState},
-        rtp::RtpSession,
-        sdp::sdp_parser::parse_sdp_from_string,
+        camera::CameraController, packets::rtp::RtpSession, peer::{PeerId, PeerState, SharedPeerState}, sdp::sdp_parser::parse_sdp_from_string
     },
     errors::Error,
 };
@@ -308,7 +305,6 @@ mod tests {
     use super::*;
     use crate::client::{
         peer::{PeerState, SharedPeerState},
-        rtp::RtpSession,
         sdp::Sdp,
     };
     use std::net::{SocketAddr, UdpSocket};

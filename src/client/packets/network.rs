@@ -1,5 +1,5 @@
-use crate::client::rtcp::RtcpPacket;
-use crate::client::rtp::RtpPacket;
+use crate::client::packets::{rtcp::RtcpPacket, rtp::RtpPacket};
+
 
 /// Representa un paquete de red que puede ser RTP o RTCP
 #[derive(Debug, Clone)]

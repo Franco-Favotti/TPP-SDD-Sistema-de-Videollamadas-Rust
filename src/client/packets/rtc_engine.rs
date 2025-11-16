@@ -1,16 +1,9 @@
 use crate::client::{
-    camera::{CameraController, RgbFrame},
-    connection::Connection,
-    network::NetworkPacket,
-    peer::PeerState,
-    rtcp::RtcpPacket,
-    rtp::RtpPacket,
-    threads::{
+    camera::{CameraController, RgbFrame}, connection::Connection, interfaz::UiEvent, packets::{network::NetworkPacket, rtcp::RtcpPacket, rtp::RtpPacket}, peer::PeerState, threads::{
         camera_thread, packet_router_thread, rtcp_handler_thread, rtp_handler_thread,
         rtp_packetizer_thread, rtp_sender_thread, socket_reader_thread, stun_handler_thread,
         vp8_decoder_thread, vp8_thread,
-    },
-    interfaz::UiEvent,
+    }
 };
 use std::{
     collections::HashMap,

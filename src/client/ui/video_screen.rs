@@ -1,8 +1,8 @@
-use crate::{client::camera::CameraController, rtc_engine::EngineEvent};
+use crate::client::packets::rtc_engine::{EngineEvent, RtcEngine};
+use crate::{client::camera::CameraController};
 use crate::client::camera::RgbFrame;
 use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
-use crate::rtc_engine::RtcEngine;
 use eframe::egui;
 use std::{
     sync::{Arc, Mutex, mpsc::Receiver, atomic::AtomicBool},
