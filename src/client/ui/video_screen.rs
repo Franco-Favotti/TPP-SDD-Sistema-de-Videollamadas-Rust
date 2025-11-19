@@ -1,20 +1,17 @@
 use crate::client::packets::rtc_engine::{EngineEvent, RtcEngine};
 use crate::{client::camera::CameraController};
 use crate::client::camera::RgbFrame;
-use crate::client::connection::Connection;
 use crate::client::peer::SharedPeerState;
 use eframe::egui;
 use std::{
-    sync::{Arc, Mutex, mpsc::Receiver, atomic::AtomicBool},
+    sync::{Arc, Mutex, mpsc::Receiver},
     time::Instant,
 };
 
 pub struct VideoScreen {
  
     peer_state: SharedPeerState,
-    connection: Arc<Connection>,
     engine: Arc<RtcEngine>,
-    running: Arc<AtomicBool>,
 
     camera_controller: Option<Arc<CameraController>>,
     status: String,
@@ -26,6 +23,8 @@ pub struct VideoScreen {
 
     event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
     last_notification: Option<(String, Instant)>,
+
+    close_requested: bool,
 }
 
 impl VideoScreen {
@@ -33,8 +32,6 @@ impl VideoScreen {
     pub fn new(
         peer_state: SharedPeerState,
         camera_controller: Option<Arc<CameraController>>,
-        running: Arc<AtomicBool>,
-        connection: Arc<Connection>,
         local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
         remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
         engine: Arc<RtcEngine>,
@@ -43,8 +40,6 @@ impl VideoScreen {
         Self {
             peer_state,
             camera_controller,
-            running,
-            connection,
             engine,
             status: "Transmisión activa".into(),
 
@@ -55,13 +50,15 @@ impl VideoScreen {
 
             event_rx,
             last_notification: None,
+
+            close_requested: false,
         }
     }
 
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
-        let mut should_go_to_sdp = false;
-
+        // 1. Procesar eventos (aquí detectamos si el OTRO cortó)
         self.process_engine_events(ctx);
+        
         self.show_notifications(ctx);
         self.process_rgb_frames(ctx);
 
@@ -69,13 +66,16 @@ impl VideoScreen {
             ui.heading("Bogosoft - Videollamada");
             ui.separator();
 
-            self.show_controls(ui, ctx, &mut should_go_to_sdp);
+            // 2. Mostrar controles (aquí detectamos si TÚ cortaste)
+            self.show_controls(ui, ctx); 
+            
             self.show_videos(ui);
             ui.separator();
             ui.label(&self.status);
         });
 
-        should_go_to_sdp
+        // 3. Devolver true si cualquiera de los dos pidió salir
+        self.close_requested
     }
 
     //* Módulo 1: Eventos (BYE u otros)
@@ -85,18 +85,22 @@ impl VideoScreen {
             while let Ok(event) = rx.try_recv() {
                 match event {
                     EngineEvent::Bye(ssrc) => {
-                        self.status = format!("Peer {} se ha desconectado", ssrc);
-                        self.remote_texture = None;
-                        self.last_notification = Some((
-                            format!("El usuario con SSRC {} se desconectó", ssrc),
-                            std::time::Instant::now(),
-                        ));
+                        println!("[VideoScreen] Recibido BYE de {}", ssrc);
+                        self.status = format!("Peer {} finalizó la llamada", ssrc);
+                        
+                        // IMPORTANTE: Activamos la bandera para salir
+                        self.close_requested = true; 
+
+                        if let Some(ctrl) = &self.camera_controller {
+                            ctrl.stop_camera();
+                        }
                         ctx.request_repaint();
                     }
                 }
             }
         }
     }
+
     //* Módulo 2: Mostrar notificaciones visuales
     fn show_notifications(&mut self, ctx: &egui::Context) {
         if let Some((msg, time)) = &self.last_notification {
@@ -132,12 +136,7 @@ impl VideoScreen {
     }
 
     //* Módulo 3: Controles superiores (botones)
-    fn show_controls(
-        &mut self,
-        ui: &mut egui::Ui,
-        ctx: &egui::Context,
-        should_go_to_sdp: &mut bool,
-    ) {
+    fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         if let Some(ctrl) = &self.camera_controller {
             ui.horizontal(|ui| {
                 if ui.button("Camara ON").clicked() {
@@ -148,16 +147,15 @@ impl VideoScreen {
                     ctrl.stop_camera();
                     self.status = "Camara: OFF".to_string();
                 }
-                if ui.button("Cerrar programa").clicked() {
-                    self.running.store(false, std::sync::atomic::Ordering::SeqCst);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                
+                // BOTÓN FINALIZAR
                 if ui.button("Finalizar llamada").clicked() {
-                    if let Some(ctrl) = &self.camera_controller {
-                        ctrl.stop_camera();
-                    }
+                    // 1. Parar hardware
+                    ctrl.stop_camera();
+                    // 2. Avisar al otro
                     self.engine.send_bye();
-                    *should_go_to_sdp = true;
+                    // 3. IMPORTANTE: Activamos la bandera para salir
+                    self.close_requested = true;
                 }
             });
         }

@@ -1,13 +1,19 @@
 use eframe::egui;
 use std::sync::{Arc, Mutex};
-use std::fs::File;
-use std::io::{BufReader, BufRead};
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::server::servidor::{ServerClient, ServerMessage, UserStatus};
+// Importamos el nuevo módulo de almacenamiento
+use crate::client::storage;
 
-const CREDENTIALS_FILE: &str = "credentials.csv";
+const CALL_TIMEOUT_SECS: u64 = 20; // Tiempo de espera máximo para una llamada
+
+// Nuevo estado interno para la pantalla de lista de usuarios
+#[derive(Clone, Debug, PartialEq)]
+pub enum UserListScreenState {
+    List,
+    WaitingForAcceptance(String, Instant),
+}
 
 #[derive(Clone, Debug)]
 pub struct UserEntry {
@@ -32,6 +38,9 @@ pub struct UserListScreen {
     refresh_interval: Duration,
     server_addr: String,
     
+    // Estado interno
+    state: UserListScreenState,
+    
     // Nueva funcionalidad para llamadas entrantes
     incoming_call: Option<IncomingCall>,
     show_call_dialog: bool,
@@ -52,51 +61,47 @@ impl UserListScreen {
             server_client,
             refresh_interval: Duration::from_secs(2),
             server_addr: server_addr.to_string(),
+            
+            state: UserListScreenState::List,
+            
             incoming_call: None,
             show_call_dialog: false,
         };
 
-        screen.load_users_from_csv();
+        // Usamos el nuevo método limpio
+        screen.load_users_from_storage();
         screen.update_user_status();
         
         screen
     }
-
-    fn load_users_from_csv(&mut self) {
-        if !Path::new(CREDENTIALS_FILE).exists() {
-            self.status_message = "No hay usuarios registrados".to_string();
-            return;
+    
+    // Helper para revertir el estado si la transición a video falla
+    pub fn revert_state_on_transition_failure(&mut self) {
+        if let UserListScreenState::WaitingForAcceptance(_, _) = self.state {
+             self.status_message = "Fallo al iniciar video".to_string();
+             self.state = UserListScreenState::List;
         }
-
-        let file = match File::open(CREDENTIALS_FILE) {
-            Ok(f) => f,
-            Err(e) => {
-                self.status_message = format!("Error leyendo archivo: {}", e);
-                return;
-            }
-        };
-
-        let reader = BufReader::new(file);
+    }
+    
+    // *** MÉTODO REFACTORIZADO ***
+    // Ya no toca archivos, solo pide la lista al módulo storage
+    fn load_users_from_storage(&mut self) {
+        let all_usernames = storage::get_all_usernames();
+        
         self.users.clear();
 
-        for line in reader.lines().skip(1) {
-            if let Ok(line_content) = line {
-                let parts: Vec<&str> = line_content.split(',').collect();
-                if parts.len() >= 1 {
-                    let username = parts[0].to_string();
-                    
-                    if username != self.current_username {
-                        self.users.push(UserEntry {
-                            username,
-                            status: UserStatus::Offline,
-                        });
-                    }
-                }
+        for username in all_usernames {
+            // Filtramos para no mostrarnos a nosotros mismos
+            if username != self.current_username {
+                self.users.push(UserEntry {
+                    username,
+                    status: UserStatus::Offline, // Estado inicial
+                });
             }
         }
 
         if self.users.is_empty() {
-            self.status_message = "No hay otros usuarios disponibles".to_string();
+            self.status_message = "No hay otros usuarios registrados".to_string();
         } else {
             self.status_message = format!("{} usuarios encontrados", self.users.len());
         }
@@ -154,15 +159,14 @@ impl UserListScreen {
         }
     }
 
-    // Verificar si hay mensajes entrantes del servidor
-    fn check_incoming_messages(&mut self) {
+
+    fn check_incoming_messages(&mut self) -> Option<CallAction> {
         let mut client_guard = match self.server_client.lock() {
             Ok(guard) => guard,
-            Err(_) => return,
+            Err(_) => return None,
         };
         
         if let Some(ref mut client) = *client_guard {
-            // Intentar recibir mensajes sin bloquear
             match client.try_receive_message() {
                 Ok(Some(message)) => {
                     match message {
@@ -176,93 +180,106 @@ impl UserListScreen {
                             self.show_call_dialog = true;
                             self.status_message = format!("Llamada entrante de {}", from);
                         }
+                        ServerMessage::CallAccepted { from, sdp } => {
+                            println!("[UserList] Llamada aceptada por '{}'", from);
+                            self.status_message = format!("Llamada aceptada por {}", from);
+                            
+                            if let UserListScreenState::WaitingForAcceptance(_, _) = self.state {
+                                self.state = UserListScreenState::List;
+                            }
+
+                            return Some(CallAction::CallAccepted(from, sdp));
+                        }
                         ServerMessage::CallRejected { from } => {
                             println!("[UserList] Llamada rechazada por '{}'", from);
                             self.status_message = format!("{} rechazó tu llamada", from);
+                            
+                            if let UserListScreenState::WaitingForAcceptance(_, _) = self.state {
+                                self.state = UserListScreenState::List; 
+                            }
+                            return Some(CallAction::CallRejected(from));
                         }
                         _ => {
-                            println!("[UserList] Mensaje inesperado: {:?}", message);
+                           // Ignoramos otros mensajes
                         }
                     }
                 }
-                Ok(None) => {
-                    // No hay mensajes, continuar
-                }
-                Err(e) => {
-                    eprintln!("[UserList] Error recibiendo mensaje: {}", e);
-                }
+                Ok(None) => {}
+                Err(e) => eprintln!("[UserList] Error recibiendo mensaje: {}", e),
             }
         }
+        None
     }
 
+
     pub fn update(&mut self, ctx: &egui::Context) -> Option<CallAction> {
-        let mut action = None;
+        if let Some(action) = self.check_incoming_messages() {
+            return Some(action);
+        }
 
-        // Verificar mensajes entrantes
-        self.check_incoming_messages();
-
-        // Actualizar periódicamente
         if self.last_update.elapsed() >= self.refresh_interval {
             self.update_user_status();
             self.last_update = Instant::now();
         }
+        
+        let state_to_draw = self.state.clone(); 
 
-        // Mostrar diálogo de llamada entrante si existe
-        if self.show_call_dialog {
-            if let Some(ref call) = self.incoming_call {
-                let mut close_dialog = false;
-                let mut accept = false;
-                let mut reject = false;
-
-                egui::Window::new("📞 Llamada Entrante")
-                    .collapsible(false)
-                    .resizable(false)
-                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                    .show(ctx, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(10.0);
-                            ui.heading(&call.from);
-                            ui.add_space(10.0);
-                            ui.label("Te está llamando...");
-                            ui.add_space(20.0);
-
-                            ui.horizontal(|ui| {
-                                if ui.button("✅ Aceptar").clicked() {
-                                    accept = true;
-                                    close_dialog = true;
-                                }
-                                if ui.button("❌ Rechazar").clicked() {
-                                    reject = true;
-                                    close_dialog = true;
-                                }
-                            });
-                            ui.add_space(10.0);
-                        });
-                    });
-
-                if accept {
-                    action = Some(CallAction::AcceptIncoming(
-                        call.from.clone(),
-                        call.sdp.clone(),
-                    ));
+        match state_to_draw {
+            UserListScreenState::List => self.show_user_list(ctx),
+            UserListScreenState::WaitingForAcceptance(target, start_time) => {
+                if start_time.elapsed() >= Duration::from_secs(CALL_TIMEOUT_SECS) {
+                    self.status_message = format!("Tiempo de espera excedido llamando a {}", target);
+                    self.cancel_outgoing_call();
+                    self.state = UserListScreenState::List;
+                    
+                    ctx.request_repaint(); 
+                    return None;
                 }
-
-                if reject {
-                    self.reject_incoming_call();
-                }
-
-                if close_dialog {
-                    self.show_call_dialog = false;
-                    if accept {
-                        self.incoming_call = None;
-                    }
-                }
-            } else {
-                self.show_call_dialog = false;
-            }
+                
+                self.show_waiting_screen(ctx, &target)
+            },
         }
+    }
 
-        // Panel principal de lista de usuarios
+
+    fn show_waiting_screen(&mut self, ctx: &egui::Context, waiting_for: &str) -> Option<CallAction> {
+        let mut action = None;
+        
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(100.0);
+                ui.heading("Esperando respuesta...");
+                
+                if let UserListScreenState::WaitingForAcceptance(_, start_time) = self.state {
+                    let elapsed = start_time.elapsed().as_secs();
+                    let remaining = CALL_TIMEOUT_SECS.saturating_sub(elapsed);
+                    ui.label(format!("Tiempo restante: {}s", remaining));
+                }
+
+                ui.add_space(20.0);
+                ui.label(format!("Llamando a: {}", waiting_for));
+                ui.add_space(20.0);
+                ui.spinner();
+                ui.add_space(40.0);
+                
+                if ui.button("Cancelar").clicked() {
+                    self.cancel_outgoing_call();
+                    self.state = UserListScreenState::List;
+                    action = Some(CallAction::CancelOutgoing(waiting_for.to_string()));
+                }
+            });
+        });
+        
+        if let Some(dialog_action) = self.show_call_dialog_window(ctx) {
+            action = Some(dialog_action);
+        }
+        
+        action
+    }
+    
+    fn show_user_list(&mut self, ctx: &egui::Context) -> Option<CallAction> {
+        let mut action = None;
+        
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.heading("Bogosoft - Usuarios Disponibles");
@@ -289,7 +306,6 @@ impl UserListScreen {
                 ui.separator();
                 ui.add_space(10.0);
 
-                // Lista de usuarios
                 egui::ScrollArea::vertical()
                     .max_height(400.0)
                     .show(ui, |ui| {
@@ -347,6 +363,67 @@ impl UserListScreen {
             });
         });
 
+        if let Some(dialog_action) = self.show_call_dialog_window(ctx) {
+            action = Some(dialog_action);
+        }
+        
+        action
+    }
+
+    fn show_call_dialog_window(&mut self, ctx: &egui::Context) -> Option<CallAction> {
+        let mut action = None;
+
+        if self.show_call_dialog {
+            if let Some(ref call) = self.incoming_call.clone() {
+                let mut close_dialog = false;
+                let mut accept = false;
+                let mut reject = false;
+
+                egui::Window::new("📞 Llamada Entrante")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ctx, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(10.0);
+                            ui.heading(&call.from);
+                            ui.add_space(10.0);
+                            ui.label("Te está llamando...");
+                            ui.add_space(20.0);
+
+                            ui.horizontal(|ui| {
+                                if ui.button("✅ Aceptar").clicked() {
+                                    accept = true;
+                                    close_dialog = true;
+                                }
+                                if ui.button("❌ Rechazar").clicked() {
+                                    reject = true;
+                                    close_dialog = true;
+                                }
+                            });
+                            ui.add_space(10.0);
+                        });
+                    });
+
+                if accept {
+                    action = Some(CallAction::AcceptIncoming(
+                        call.from.clone(),
+                        call.sdp.clone(),
+                    ));
+                    self.incoming_call = None;
+                }
+
+                if reject {
+                    self.reject_incoming_call();
+                }
+
+                if close_dialog {
+                    self.show_call_dialog = false;
+                }
+            } else {
+                self.show_call_dialog = false;
+            }
+        }
         action
     }
 
@@ -367,11 +444,32 @@ impl UserListScreen {
         }
     }
 
+    fn cancel_outgoing_call(&mut self) {
+        let mut client_guard = match self.server_client.lock() {
+            Ok(guard) => guard,
+            Err(_) => return,
+        };
+
+        if let Some(ref mut client) = *client_guard {
+            let _ = client.end_call(&self.current_username);
+            println!("[UserList] Llamada saliente cancelada por '{}'", self.current_username);
+        }
+    }
+
     pub fn get_selected_user(&self) -> Option<String> {
         self.selected_user.clone()
     }
 
-    pub fn initiate_call(&mut self, target_user: &str) -> Result<(), String> {
+    pub fn on_initiate_call(&mut self, target_user: &str) -> Result<(), String> {
+        let result = self.initiate_call(target_user);
+        
+        if result.is_ok() {
+            self.state = UserListScreenState::WaitingForAcceptance(target_user.to_string(), Instant::now());
+        }
+        result
+    }
+
+    fn initiate_call(&mut self, target_user: &str) -> Result<(), String> {
         let mut client_guard = self.server_client.lock()
             .map_err(|_| "Error bloqueando cliente".to_string())?;
 
@@ -386,7 +484,7 @@ impl UserListScreen {
         }
     }
 
-    pub fn accept_call(&mut self, from: &str, sdp_remote: &str, sdp_local: &str) -> Result<(), String> {
+    pub fn accept_call(&mut self, from: &str, _sdp_remote: &str, sdp_local: &str) -> Result<(), String> {
         let mut client_guard = self.server_client.lock()
             .map_err(|_| "Error bloqueando cliente".to_string())?;
 
@@ -402,11 +500,13 @@ impl UserListScreen {
     }
 }
 
-// Enum para las acciones que puede retornar UserListScreen
 #[derive(Debug, Clone)]
 pub enum CallAction {
-    InitiateOutgoing(String),  
+    InitiateOutgoing(String), 
     AcceptIncoming(String, String), 
+    CallAccepted(String, String), 
+    CallRejected(String), 
+    CancelOutgoing(String), 
 }
 
 #[cfg(test)]
