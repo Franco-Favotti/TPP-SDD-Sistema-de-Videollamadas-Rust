@@ -128,7 +128,7 @@ pub fn rgb_to_i420(frame: &RgbFrame) -> Vec<u8> {
     let w = frame.width;
     let h = frame.height;
     let rgb = frame.buffer.clone();
-    let stride = (w * 3) as u32; // RGB interleaved stride
+    let stride = w * 3; // RGB interleaved stride
 
     let mut yuv = YuvPlanarImageMut::<u8>::alloc(w, h, YuvChromaSubsampling::Yuv420);
 

@@ -2,6 +2,8 @@ use local_ip_address::local_ip;
 use std::net::SocketAddr;
 use std::{net::UdpSocket, sync::Arc};
 
+// Eliminamos la dependencia de login_screen ya que la UI maneja el login
+// use crate::client::ui::login_screen; 
 use crate::client::packets::rtp::RtpSession;
 use crate::{
     client::{sdp::Sdp},
@@ -17,16 +19,17 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Crea una conexión SIN pedir el username (para GUI)
-    /// El username se establecerá después desde la pantalla de login
-    pub fn new_for_gui() -> Result<Self, Error> {
-        // Username vacío - se actualizará desde la GUI
-        let username = String::new();  // ← Vacío en lugar de "temp_user"
-        
+    /// Crea una conexión SIN pedir el username. 
+    /// El nombre de usuario (inicialmente un placeholder) debe ser provisto.
+    /// Es ideal para el flujo de la GUI donde el login se hace después.
+    pub fn new_for_gui(username: String) -> Result<Self, Error> {
         Self::create_connection(username)
     }
 
-    /// Crea una conexión pidiendo el username interactivamente (modo consola)
+    // ! Checkeen si tienen algun uso en otro lado.
+    // La función new_interactive fue eliminada ya que la interfaz gráfica
+    // ahora maneja el flujo de inicio de sesión.
+    /*
     pub fn new_interactive() -> Result<Self, Error> {
         let username = match crate::client::ui::login_screen::pedir_username() {
             Some(name) => name.to_string(),
@@ -38,6 +41,7 @@ impl Connection {
         
         Self::create_connection(username)
     }
+    */
 
     /// Lógica común de creación de conexión
     pub fn create_connection(username: String) -> Result<Self, Error> {
@@ -77,6 +81,7 @@ impl Connection {
         println!("[SDP] Socket binded en {}:{}", local_addr.ip(), local_port);
 
         let socket = Arc::new(socket);
+        // Si el nombre de usuario es un placeholder, se usará "placeholder_user" en el SDP inicial
         let sdp_local = Sdp::generate(local_ip, local_port, &username);
         let ssrc = RtpSession::generate_ssrc();
         let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
