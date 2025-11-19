@@ -283,22 +283,31 @@ fn process_message(
         ServerMessage::AcceptCall { from, to, sdp } => {
             println!("[Servidor] '{}' aceptó llamada de '{}'", to, from);
             
-            // Notificar al que llamó que fue aceptada
             let mut conn_guard = connections.lock().unwrap();
             
             if let Some(caller_stream) = conn_guard.get_mut(&from) {
-                let notification = ServerMessage::CallAccepted {
-                    from: to.clone(),
-                    sdp,
-                };
-                
-                if send_message(caller_stream, &notification).is_ok() {
-                    println!("[Servidor] Notificación de aceptación enviada a '{}'", from);
+                // Clonar stream para el hilo
+                if let Ok(caller_stream_clone) = caller_stream.try_clone() {
+                    let notification = ServerMessage::CallAccepted {
+                        from: to.clone(),
+                        sdp,
+                    };
+
+                    // HILO SEPARADO PARA NO BLOQUEAR
+                    thread::spawn(move || {
+                        let mut stream = caller_stream_clone;
+                        if send_message(&mut stream, &notification).is_ok() {
+                            println!("[Servidor] Notificación enviada a '{}' (Async)", from);
+                        } else {
+                            eprintln!("[Servidor] Error enviando notificación async a '{}'", from);
+                        }
+                    });
                 } else {
-                    eprintln!("[Servidor] Error enviando aceptación a '{}'", from);
+                    eprintln!("[Servidor] Error clonando stream para '{}'", from);
                 }
             }
             
+            // Respuesta inmediata
             Some(ServerMessage::Success {
                 message: "Llamada aceptada".to_string(),
             })

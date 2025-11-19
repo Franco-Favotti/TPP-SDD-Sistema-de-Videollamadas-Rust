@@ -4,7 +4,6 @@ use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
 use std::sync::{Arc, atomic::AtomicBool};
-use room_rtc::client::ui::login_screen::pedir_username;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server_addr = "127.0.0.1:8080".to_string();
@@ -13,17 +12,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("║         Bogosoft - Cliente de Videollamadas       ║");
     println!("╚════════════════════════════════════════════════════╝\n");
 
-    let username = pedir_username();  
-    if username.is_none() {
-        println!("El usuario canceló el inicio.");
-        return Ok(());
-    }
+    // NOTA: El login ahora se maneja dentro de GuiApp. Se inicia sin usuario.
+    let username: Option<String> = None;
     
-    let username = username.unwrap();
-    println!("[Main] Usuario logueado: {}", username);
-
+    // Solo crea la conexión inicial (sin el nombre de usuario final)
     let conexion = Arc::new(
-        Connection::create_connection(username)
+        Connection::create_connection("placeholder_user".to_string())
             .map_err(|e| format!("Error creando conexión: {}", e))?
     );
 
@@ -58,13 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 conexion.sdp_local.clone(),
                 peer_state.clone(),
                 Some(camera_controller.clone()),
-                running.clone(),
-                Some(conexion.username.clone()),
-                conexion.clone(),
+                username, // Se pasa None, GuiApp iniciará en Login
                 Some(ui_receivers.local_rx.clone()),
                 Some(ui_receivers.remote_rx.clone()),
                 engine_arc.clone(),
-                ui_receivers.ui_tx.clone(),
                 Some(event_rx_wrapped.clone()),
                 server_addr.clone(),
             )))
