@@ -185,6 +185,35 @@ fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
         .parse()
         .map_err(|_| format!("Prioridad inválida: '{}'", parts[3]))?;
 
+    // normal host or srflx
+    let typ = parts[7].to_string();
+
+    // campos STUN opcionales
+    let mut related_address = None;
+    let mut related_port = None;
+
+    let mut i = 8;
+    while i + 1 < parts.len() {
+        match parts[i] {
+            "raddr" => {
+                related_address = Some(
+                    parts[i + 1]
+                        .parse()
+                        .map_err(|_| format!("raddr inválido: '{}'", parts[i + 1]))?,
+                );
+            }
+            "rport" => {
+                related_port = Some(
+                    parts[i + 1]
+                        .parse()
+                        .map_err(|_| format!("rport inválido: '{}'", parts[i + 1]))?,
+                );
+            }
+            _ => {}
+        }
+        i += 2;
+    }
+
     Ok(IceCandidate {
         foundation: parts[0].to_string(),
         component_id,
@@ -192,7 +221,9 @@ fn parse_candidate(value: &str) -> Result<IceCandidate, String> {
         priority,
         address,
         port,
-        typ: parts[7].to_string(),
+        typ,
+        related_address,
+        related_port,
     })
 }
 

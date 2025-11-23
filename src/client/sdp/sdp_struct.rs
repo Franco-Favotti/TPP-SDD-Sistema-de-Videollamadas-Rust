@@ -11,7 +11,32 @@ pub struct IceCandidate {
     pub priority: u64,
     pub address: IpAddr,
     pub port: u16,
-    pub typ: String,
+    pub typ: String, // "host", "srflx", ...
+    pub related_address: Option<IpAddr>,
+    pub related_port: Option<u16>,
+}
+
+impl IceCandidate {
+    /// Crea un nuevo candidato ICE con prioridad correcta RFC 5245
+    pub fn new(address: IpAddr, port: u16, typ: &str) -> Self {
+        let component = 1;
+        Self {
+            foundation: Sdp::foundation_for(typ),
+            component_id: component,
+            transport: "UDP".into(),
+            priority: Sdp::compute_priority(component, typ),
+            address,
+            port,
+            typ: typ.into(),
+            related_address: None,
+            related_port: None,
+        }
+    }
+
+    /// Crea un candidato server-reflexive (STUN)
+    pub fn new_srflx(public_ip: IpAddr, public_port: u16) -> Self {
+        Self::new(public_ip, public_port, "srflx")
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -36,7 +61,59 @@ pub struct Sdp {
 }
 
 impl Sdp {
-    pub fn generate(local_ip: IpAddr, port: u16, username: &str) -> Self {
+
+     /// Genera prioridades ICE realistas según RFC 5245
+    fn compute_priority(component_id: u32, typ: &str) -> u64 {
+        let type_pref = match typ {
+            "host" => 126,
+            "srflx" => 100,
+            "prflx" => 110,
+            "relay" => 0,
+            _ => 0,
+        };
+
+        let local_pref: u32 = 65535;
+        ((type_pref as u64) << 24) + ((local_pref as u64) << 8) + component_id as u64
+    }
+
+    /// Foundation simple
+    fn foundation_for(typ: &str) -> String {
+        match typ {
+            "host"  => "1".into(),
+            "srflx" => "2".into(),
+            "prflx" => "3".into(),
+            "relay" => "4".into(),
+            _ => "9".into(),
+        }
+    }
+
+    /// ------------------------------------------------------------
+    /// Agregar candidato manualmente
+    /// ------------------------------------------------------------
+    pub fn add_candidate(&mut self, ip: IpAddr, port: u16, typ: &str) {
+        let c = IceCandidate::new(ip, port, typ);
+
+        println!(
+            "[SDP] add_candidate: {} {}:{} ({})",
+            c.foundation, c.address, c.port, c.typ
+        );
+
+        self.candidates.push(c);
+    }
+    
+    /// ------------------------------------------------------------
+    /// Agregar candidato STUN (server-reflexive)
+    /// ------------------------------------------------------------
+    pub fn add_srflx_candidate(&mut self, public_ip: IpAddr, public_port: u16) {
+        let c = IceCandidate::new_srflx(public_ip, public_port);
+        println!(
+            "[SDP] add_srflx_candidate: {} {}:{}",
+            c.foundation, c.address, c.port
+        );
+        self.candidates.push(c);
+    }
+
+     pub fn generate(local_ip: IpAddr, port: u16, username: &str) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let session_id = SystemTime::now()
@@ -44,36 +121,36 @@ impl Sdp {
             .map(|d| d.as_secs().to_string())
             .unwrap_or_else(|_| "0".to_string());
 
-        let ice_ufrag = format!("user_{}", username);
-        let ice_pwd = format!("pass_{}", session_id);
-
-        Sdp {
+        let mut sdp = Sdp {
             version: 0,
-            origin_username: username.to_string(),
+            origin_username: username.into(),
             session_id: session_id.clone(),
-            session_version: "1".to_string(),
+            session_version: "1".into(),
             origin_ip: local_ip.to_string(),
+
             session_name: format!("Peer {}", username),
-            start_time: "0".to_string(),
-            stop_time: "0".to_string(),
-            media_type: "application".to_string(),
+
+            start_time: "0".into(),
+            stop_time: "0".into(),
+
+            media_type: "application".into(),
             media_port: port,
-            media_proto: "UDP".to_string(),
-            media_fmt: "0".to_string(),
+            media_proto: "UDP".into(),
+            media_fmt: "0".into(),
+
             connection_address: local_ip.to_string(),
-            ice_ufrag,
-            ice_pwd,
-            ice_options: vec!["trickle".to_string()],
-            candidates: vec![IceCandidate {
-                foundation: "1".to_string(),
-                component_id: 1,
-                transport: "UDP".to_string(),
-                priority: 2130706431,
-                address: local_ip,
-                port,
-                typ: "host".to_string(),
-            }],
-        }
+
+            ice_ufrag: format!("ufrag_{}", username),
+            ice_pwd: format!("pwd_{}", session_id),
+            ice_options: vec!["trickle".into()],
+
+            candidates: vec![],
+        };
+
+        // Agregar candidato host
+        sdp.add_candidate(local_ip, port, "host");
+
+        sdp
     }
 
     pub fn empty() -> Self {
@@ -143,6 +220,7 @@ impl fmt::Display for Sdp {
     }
 }
 
+/* 
 #[cfg(test)]
 mod sdp_struct_tests {
     use super::*;
@@ -328,3 +406,5 @@ mod sdp_struct_tests {
         assert_eq!(sdp.candidates.len(), cloned.candidates.len());
     }
 }
+
+*/

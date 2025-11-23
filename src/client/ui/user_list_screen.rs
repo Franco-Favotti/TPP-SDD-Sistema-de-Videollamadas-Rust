@@ -2,7 +2,8 @@ use eframe::egui;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::server::servidor::{ServerClient, ServerMessage, UserStatus};
+use crate::server::protocol::{ServerMessage, UserStatus};
+use crate::client::server_client::ServerClient;
 // Importamos el nuevo módulo de almacenamiento
 use crate::client::storage;
 

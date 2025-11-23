@@ -6,8 +6,10 @@ use std::{
     thread,
 };
 
-use serde::{Deserialize, Serialize};
+//use serde::{Deserialize, Serialize};
+use crate::server::protocol::{ServerMessage, UserStatus, UserInfo};
 
+/* 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum UserStatus {
     Available,
@@ -22,6 +24,7 @@ pub struct UserInfo {
     pub sdp: Option<String>,
     pub stream: Option<String>,
 }
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ServerMessage {
@@ -43,7 +46,7 @@ pub enum ServerMessage {
     CallEnded { from: String },
     Error { message: String },
     Success { message: String },
-}
+}*/
 
 // Estructura para mantener conexiones activas
 /*struct ClientConnection {
@@ -113,7 +116,15 @@ fn handle_client(
             break;
         }
 
-        let message: ServerMessage = match serde_json::from_slice(&buffer) {
+        /*let message: ServerMessage = match serde_json::from_slice(&buffer) {
+            Ok(msg) => msg,
+            Err(e) => {
+                eprintln!("[Servidor] Error deserializando: {}", e);
+                continue;
+            }
+        };*/
+
+        let message: ServerMessage = match ServerMessage::from_bytes(&buffer) {
             Ok(msg) => msg,
             Err(e) => {
                 eprintln!("[Servidor] Error deserializando: {}", e);
@@ -381,7 +392,8 @@ fn process_message(
 }
 
 fn send_message(stream: &mut TcpStream, message: &ServerMessage) -> std::io::Result<()> {
-    let data = serde_json::to_vec(message)?;
+    //let data = serde_json::to_vec(message)?;
+    let data = message.to_bytes();
     let len = u32::try_from(data.len())
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Message too large"))?;
     
@@ -393,6 +405,7 @@ fn send_message(stream: &mut TcpStream, message: &ServerMessage) -> std::io::Res
 }
 
 
+/*
 // Cliente para conectarse al servidor
 pub struct ServerClient {
     stream: TcpStream,
@@ -566,4 +579,4 @@ impl ServerClient {
         
         Ok(())
     }
-}
+}*/

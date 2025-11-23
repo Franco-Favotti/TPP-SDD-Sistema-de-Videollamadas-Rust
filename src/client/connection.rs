@@ -82,7 +82,30 @@ impl Connection {
 
         let socket = Arc::new(socket);
         // Si el nombre de usuario es un placeholder, se usará "placeholder_user" en el SDP inicial
-        let sdp_local = Sdp::generate(local_ip, local_port, &username);
+        let mut sdp_local = Sdp::generate(local_ip, local_port, &username);
+        
+        //
+        // 4. Obtener candidato srflx vía STUN antes de crear la Connection
+        //
+        let srflx_candidate = match Self::get_public_addr_from_socket(&socket) {
+            Ok((pub_ip, pub_port)) => {
+                println!("[STUN] Candidato srflx obtenido: {}:{}", pub_ip, pub_port);
+                Some((pub_ip, pub_port))
+            }
+            Err(e) => {
+                eprintln!("[STUN] No se pudo obtener candidato srflx: {}", e);
+                None
+            }
+        };
+
+        //
+        // 5. Agregar candidato srflx al SDP
+        //
+        if let Some((pub_ip, pub_port)) = srflx_candidate {
+            println!("[SDP] Agregando candidato srflx al SDP…");
+            sdp_local.add_candidate(pub_ip, pub_port, "srflx");
+        }
+        
         let ssrc = RtpSession::generate_ssrc();
         let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
 
@@ -116,5 +139,50 @@ impl Connection {
         );
         
         println!("[Connection] Username actualizado a: {}", username);
+    }
+
+     pub fn get_public_addr_from_socket(
+        socket: &UdpSocket,
+    ) -> Result<(std::net::IpAddr, u16), Error> {
+        use std::net::ToSocketAddrs;
+
+        let stun_server = "stun.l.google.com:19302";
+        let stun_addr = stun_server
+            .to_socket_addrs()
+            .map_err(|_| Error::ConnectionFailed("No se pudo resolver STUN".into()))?
+            .next()
+            .ok_or_else(|| Error::ConnectionFailed("STUN sin dirección válida".into()))?;
+
+        let (request, tx_id) = crate::client::stun::create_binding_request()?;
+
+        socket
+            .send_to(&request, stun_addr)
+            .map_err(|e| Error::CriticalIO(format!("Error enviando STUN: {}", e)))?;
+
+        let mut buf = [0u8; 1024];
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .ok();
+
+        match socket.recv_from(&mut buf) {
+            Ok((n, _)) => {
+                let data = &buf[..n];
+
+                if !crate::client::stun::is_valid_binding_response(data, &tx_id) {
+                    return Err(Error::ConnectionFailed("STUN response inválido".into()));
+                }
+
+                if let Some((ip, port)) =
+                    crate::client::stun::parse_xor_mapped_address(data)
+                {
+                    return Ok((ip, port));
+                }
+
+                Err(Error::ConnectionFailed(
+                    "STUN: no se pudo leer XOR-MAPPED-ADDRESS".into(),
+                ))
+            }
+            Err(_) => Err(Error::ConnectionFailed("Timeout STUN".into())),
+        }
     }
 }

@@ -20,53 +20,70 @@ impl LoginScreen {
 
     pub fn update(&mut self, ui: &mut egui::Ui) -> Option<LoginAction> {
         let mut action = None;
-        
+
         ui.vertical_centered(|ui| {
             ui.heading("Iniciar Sesión");
             ui.add_space(20.0);
 
+            // Campos de entrada
             ui.label("Nombre de usuario:");
-            ui.add(egui::TextEdit::singleline(&mut self.username).hint_text("Usuario").desired_width(200.0));
-
+            ui.add(
+                egui::TextEdit::singleline(&mut self.username)
+                    .hint_text("Usuario")
+                    .desired_width(200.0)
+            );
+            
             ui.add_space(10.0);
-
+            
             ui.label("Contraseña:");
-            ui.add(egui::TextEdit::singleline(&mut self.password).password(true).hint_text("Contraseña").desired_width(200.0));
-
+            ui.add(
+                egui::TextEdit::singleline(&mut self.password)
+                    .password(true)
+                    .hint_text("Contraseña")
+                    .desired_width(200.0)
+            );
+            
             ui.add_space(20.0);
 
+            // Mensaje de error
             if !self.error_message.is_empty() {
                 ui.colored_label(egui::Color32::RED, &self.error_message);
                 ui.add_space(10.0);
             }
 
+            // BOTONES CENTRADOS
             ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), 0.0), 
-                    egui::Layout::left_to_right(egui::Align::Center), 
-                    |ui| {
-                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                             ui.horizontal(|ui| {
-                                if ui.button("Ingresar").clicked() {
-                                    if self.username.trim().is_empty() || self.password.trim().is_empty() {
-                                        self.error_message = "Complete todos los campos".to_string();
-                                    } else {
-                                        action = Some(LoginAction::Login(self.username.clone(), self.password.clone()));
-                                    }
-                                }
-                                if ui.button("Volver").clicked() {
-                                    action = Some(LoginAction::GoBack);
-                                }
-                             });
-                        });
+                // Calcular espacio necesario para centrar
+                let button_width = 80.0; // Ancho estimado de cada botón
+                let spacing = ui.spacing().item_spacing.x;
+                let total_buttons_width = (button_width * 2.0) + spacing;
+                let available_width = ui.available_width();
+                let padding = (available_width - total_buttons_width) / 2.0;
+
+                // Agregar padding izquierdo para centrar
+                ui.add_space(padding.max(0.0));
+
+                // Botones
+                if ui.button("Ingresar").clicked() {
+                    if self.username.trim().is_empty() || self.password.trim().is_empty() {
+                        self.error_message = "Complete todos los campos".to_string();
+                    } else {
+                        action = Some(LoginAction::Login(
+                            self.username.clone(),
+                            self.password.clone()
+                        ));
                     }
-                );
+                }
+
+                if ui.button("Volver").clicked() {
+                    action = Some(LoginAction::GoBack);
+                }
             });
         });
-        
+
         action
     }
-    
+
     pub fn set_error(&mut self, msg: &str) {
         self.error_message = msg.to_string();
     }

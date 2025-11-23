@@ -3,7 +3,8 @@ use room_rtc::client::{camera::CameraController, packets::rtc_engine::RtcEngine}
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use room_rtc::client::peer::create_peer_state;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server_addr = "127.0.0.1:8080".to_string();
@@ -14,12 +15,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // NOTA: El login ahora se maneja dentro de GuiApp. Se inicia sin usuario.
     let username: Option<String> = None;
+    let placeholder_username = "placeholder_user".to_string();
+    let conexion = Connection::create_connection(placeholder_username)
+        .map_err(|e| format!("Error creando conexión: {}", e))?;
     
     // Solo crea la conexión inicial (sin el nombre de usuario final)
-    let conexion = Arc::new(
-        Connection::create_connection("placeholder_user".to_string())
-            .map_err(|e| format!("Error creando conexión: {}", e))?
-    );
+    let conexion = Arc::new(conexion);
 
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());
@@ -62,6 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     )?;
 
+    running.store(false, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(150));
     println!("\n[Main] Aplicación cerrada correctamente");
     Ok(())
 }

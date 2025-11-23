@@ -7,6 +7,7 @@ use crate::client::packets::rtc_engine::{EngineEvent, RtcEngine};
 use crate::client::peer::SharedPeerState;
 use crate::client::sdp::Sdp;
 use crate::client::storage; 
+use crate::client::server_client::ServerClient;
 
 use crate::client::ui::{
     user_list_screen::{UserListScreen, CallAction}, 
@@ -15,7 +16,6 @@ use crate::client::ui::{
     register_screen::{RegisterScreen, RegisterAction},
     login_screen::{LoginScreen, LoginAction},
 };
-use crate::server::servidor::ServerClient;
 
 pub enum UiEvent {
     Addpeer,
