@@ -1,13 +1,10 @@
 use crate::client::{
     camera::{CameraController, RgbFrame}, connection::Connection, interfaz::UiEvent, packets::{network::NetworkPacket, rtcp::RtcpPacket, rtp::RtpPacket}, peer::PeerState, threads::{
-        camera_thread, packet_router_thread, rtcp_handler_thread, rtp_handler_thread,
-        rtp_packetizer_thread, rtp_sender_thread, socket_reader_thread, stun_handler_thread,
-        vp8_decoder_thread, vp8_thread,
+        camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread, socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread
     }
 };
 use std::{
     collections::HashMap,
-    io,
     net::SocketAddr,
     sync::{
         Arc, Mutex,
@@ -284,6 +281,7 @@ impl RtcEngine {
         let (rtp_tx, rtp_rx) = mpsc::channel();
         let (rtcp_tx, rtcp_rx) = mpsc::channel();
         let (stun_tx, stun_rx) = mpsc::channel();
+        let (jitter_tx, jitter_rx) = mpsc::channel();
         let (frame_tx, frame_rx) = mpsc::sync_channel(3);
 
         // Socket -> router
@@ -310,7 +308,7 @@ impl RtcEngine {
             let peer_state = self.peer_state.clone();
             let remote_ssrc = remote_ssrc.clone();
             std::thread::spawn(move || {
-                rtp_handler_thread(rtp_rx, frame_tx, peer_state, remote_ssrc)
+                rtp_handler_thread(rtp_rx, jitter_tx, peer_state, remote_ssrc)
             });
         }
 
@@ -321,6 +319,14 @@ impl RtcEngine {
             let event_tx = event_tx.clone();
             std::thread::spawn(move || {
                 rtcp_handler_thread(rtcp_rx, peer_state, decoders, event_tx)
+            });
+        }
+
+        // Thread del jitter buffer
+        {
+            let running = running.clone();
+            std::thread::spawn(move || {
+                jitter_buffer_thread(jitter_rx, frame_tx, running);
             });
         }
 
@@ -335,36 +341,36 @@ impl RtcEngine {
         }
 
         // CLI /list
-        {
-            let peer_state = self.peer_state.clone();
-            std::thread::spawn(move || loop {
-                let mut line = String::new();
-                if io::stdin().read_line(&mut line).unwrap() == 0 {
-                    break;
-                }
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                if trimmed == "/list" {
-                    let state = peer_state.lock().unwrap();
-                    if state.peers.is_empty() {
-                        println!("No hay peers activos");
-                    } else {
-                        for peer in state.peers.values() {
-                            let status = if peer.is_active {
-                                "ACTIVO"
-                            } else {
-                                "Inactivo (intentando reconectar...)"
-                            };
-                            println!(
-                                "  {} - {} ({})",
-                                status, peer.ice_ufrag, peer.remote_addr
-                            );
-                        }
-                    }
-                }
-            });
-        }
+        // {
+        //     let peer_state = self.peer_state.clone();
+        //     std::thread::spawn(move || loop {
+        //         let mut line = String::new();
+        //         if io::stdin().read_line(&mut line).unwrap() == 0 {
+        //             break;
+        //         }
+        //         let trimmed = line.trim();
+        //         if trimmed.is_empty() {
+        //             continue;
+        //         }
+        //         if trimmed == "/list" {
+        //             let state = peer_state.lock().unwrap();
+        //             if state.peers.is_empty() {
+        //                 println!("No hay peers activos");
+        //             } else {
+        //                 for peer in state.peers.values() {
+        //                     let status = if peer.is_active {
+        //                         "ACTIVO"
+        //                     } else {
+        //                         "Inactivo (intentando reconectar...)"
+        //                     };
+        //                     println!(
+        //                         "  {} - {} ({})",
+        //                         status, peer.ice_ufrag, peer.remote_addr
+        //                     );
+        //                 }
+        //             }
+        //         }
+        //     });
+        // }
     }
 }

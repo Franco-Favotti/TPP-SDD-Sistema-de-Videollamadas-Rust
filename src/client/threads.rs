@@ -6,7 +6,7 @@ use vpx_rs::{
 use crate::client::{
         camera::{
             CameraController, HEIGHT, RgbFrame, WIDTH, i420_to_rgb_vpx, rgb_to_i420, start_camera,
-        }, packets::{network::NetworkPacket, rtc_engine::EngineEvent, rtcp::{RtcpPacket, RtcpPacketType}, rtp::{RtpPacket, RtpSession}}, peer::{PeerState, SharedPeerState}
+        }, packets::{jitter_buffer::JitterBuffer, network::NetworkPacket, rtc_engine::EngineEvent, rtcp::{RtcpPacket, RtcpPacketType}, rtp::{RtpPacket, RtpSession}}, peer::{PeerState, SharedPeerState}
     };
 use std::{
     collections::HashMap,
@@ -336,12 +336,10 @@ pub fn stun_handler_thread(
 
 pub fn rtp_handler_thread(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
-    frame_tx: SyncSender<(u32, Vec<u8>)>, // (ssrc, vp8_frame)
+    jitter_tx: Sender<(u32, RtpPacket)>, // (ssrc, vp8_frame)
     peer_state: SharedPeerState,
     remote_ssrc: Arc<Mutex<Option<u32>>>,
 ) {
-    let mut buffers: HashMap<(u32, u32), Vec<u8>> = HashMap::new();
-
     for (addr, data) in rtp_rx {
         let pkt = match RtpPacket::from_bytes(&data) {
             Ok(p) => p,
@@ -349,7 +347,6 @@ pub fn rtp_handler_thread(
         };
 
         let ssrc = pkt.header.ssrc;
-        let ts = pkt.header.timestamp;
 
         // Primer SSRC que vemos lo tomamos como remoto principal (solo 1 peer)
         {
@@ -373,14 +370,26 @@ pub fn rtp_handler_thread(
             }
         }
 
-        buffers.entry((ssrc, ts)).or_default().extend_from_slice(&pkt.payload);
+        let _ = jitter_tx.send((ssrc, pkt));
+    }
+}
 
-        if pkt.header.marker {
-            if let Some(frame_data) = buffers.remove(&(ssrc, ts)) {
-                let _ = frame_tx.try_send((ssrc, frame_data));
-            }
+
+pub fn jitter_buffer_thread(rtp_in: Receiver<(u32, RtpPacket)>, frame_tx: SyncSender<(u32, Vec<u8>)>, running: Arc<AtomicBool>){
+
+    let mut buffer = JitterBuffer::new(25);
+
+    while running.load(Ordering::SeqCst){
+
+        if let Ok((ssrc, pkt)) = rtp_in.try_recv(){
+            buffer.insert(ssrc, pkt);
+        }
+
+        if let Some((ssrc, frame)) = buffer.get_frame_ready(){
+            let _ = frame_tx.send((ssrc,frame));
         }
     }
+
 }
 
 pub fn vp8_decoder_thread(
