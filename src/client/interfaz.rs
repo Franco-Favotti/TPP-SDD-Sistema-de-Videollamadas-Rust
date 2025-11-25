@@ -1,11 +1,10 @@
 use eframe::egui;
-use std::sync::mpsc::{Receiver};
 use std::sync::{Arc, Mutex};
 
-use crate::client::camera::{CameraController, RgbFrame};
-use crate::client::packets::rtc_engine::{EngineEvent, RtcEngine};
-use crate::client::peer::SharedPeerState;
-use crate::client::sdp::Sdp;
+use crate::client::call::call_session::CallSession;
+use crate::client::camera::{CameraController};
+use crate::client::connection::Connection;
+use crate::client::sdp::{Sdp, sdp_parser::parse_sdp_from_string};
 use crate::client::storage; 
 use crate::client::server_client::ServerClient;
 
@@ -17,12 +16,6 @@ use crate::client::ui::{
     login_screen::{LoginScreen, LoginAction},
 };
 
-pub enum UiEvent {
-    Addpeer,
-    StartCamera,
-    StopCamera,
-    EndCall,
-}
 
 #[derive(PartialEq)]
 enum ScreenState {
@@ -37,70 +30,53 @@ pub struct GuiApp {
     screen: ScreenState,
     username: Option<String>,
     sdp_local: Sdp,
-    peer_state: SharedPeerState,
-    camera_controller: Option<Arc<CameraController>>,
-    
+    camera_controller: Arc<CameraController>,
+    connection: Arc<Connection>,
+
     start_screen: Option<StartScreen>,
     register_screen: Option<RegisterScreen>,
     login_screen: Option<LoginScreen>,
-
     user_list_screen: Option<UserListScreen>,
     video_screen: Option<VideoScreen>,
     
-    local_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
-    rgb_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
-    
-    rtc_engine: Arc<RtcEngine>,
-    event_rx: Option<Arc<Mutex<Option<Receiver<EngineEvent>>>>>,
     server_client: Option<Arc<Mutex<Option<ServerClient>>>>,
     server_addr: String,
     remote_sdp: Option<String>,
+
+    current_call: Option<CallSession>
 }
 
 impl GuiApp {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         sdp_local: Sdp,
-        peer_state: SharedPeerState,
-        camera_controller: Option<Arc<CameraController>>,
-        username: Option<String>, 
-        local_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
-        rgb_rx_ui: Option<Arc<Mutex<Option<Receiver<RgbFrame>>>>>,
-        rtc_engine: Arc<RtcEngine>,
-        event_rx: Option<Arc<Mutex<Option<Receiver<EngineEvent>>>>>,
+        camera_controller: Arc<CameraController>,
+        connection: Arc<Connection>,
         server_addr: String,
     ) -> Self {
-        let screen = if username.is_some() {
-            ScreenState::UserList
-        } else {
-            ScreenState::Start
-        };
-
         Self {
-            screen,
-            username: username.and_then(|s| {
-                let t = s.trim().to_string();
-                if t.is_empty() { None } else { Some(t) }
-            }),
+            screen: ScreenState::Start,
+            username: None,
             sdp_local,
-            peer_state,
             camera_controller,
+            connection,
+
+            server_addr,
             
+            // Pantallas
             start_screen: Some(StartScreen::new()),
             register_screen: Some(RegisterScreen::new()),
             login_screen: Some(LoginScreen::new()),
-            
             user_list_screen: None,
             video_screen: None,
-            local_rx_ui,
-            rgb_rx_ui,
-            rtc_engine,
-            event_rx,
+
+            // CallSession (NO HAY hasta que arranca una llamada)
+            current_call: None,
             server_client: None,
-            server_addr,
             remote_sdp: None,
         }
     }
+
 
     fn register_with_server_now(&mut self, username: &str) -> Result<(), String> {
         match ServerClient::connect(&self.server_addr) {
@@ -117,58 +93,36 @@ impl GuiApp {
         }
     }
 
-    fn transition_to_video(&mut self, remote_sdp: String) -> Result<(), String> {
-        println!("[GUI] Transicionando a pantalla de video");
 
-        let remote_sdp_parsed = match crate::client::sdp::sdp_parser::parse_sdp_from_string(&remote_sdp) {
+    fn transition_to_video(&mut self, remote_sdp: String) -> Result<(), String> { 
+
+        let remote_sdp_parsed = match parse_sdp_from_string(&remote_sdp){ 
             Ok(sdp) => sdp,
             Err(e) => {
                 eprintln!("[GUI] Error parseando SDP remoto: {}", e);
                 return Err(format!("Error parseando SDP: {}", e));
             }
         };
-        
-        {
-            let mut peer_guard = self.rtc_engine.peer_state.lock().unwrap();
-            match peer_guard.add_peer(&remote_sdp_parsed){
-                Ok(_) => {
-                    println!("[GUI] Peer remoto agregado exitosamente");
-                }
-                Err(e) => {
-                    eprintln!("[GUI] Error agregando peer remoto: {}", e);
-                    return Err(format!("Error agregando peer: {}", e));
-                }
-            }
-        }
 
-        self.rtc_engine.start_camera();
-
-        let local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>> =
-            self.local_rx_ui.clone() 
-                .unwrap_or_else(|| Arc::new(Mutex::new(None)));
-
-
-        let remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>> =
-            self.rgb_rx_ui.clone()
-                .unwrap_or_else(|| Arc::new(Mutex::new(None)));
-
-        let engine_event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>> =
-            self.event_rx.clone()
-                .unwrap_or_else(|| Arc::new(Mutex::new(None)));
+        let (call, ui_receivers, event_rx) =
+            CallSession::new(self.connection.clone(),
+                            self.camera_controller.clone(),
+                            self.sdp_local.clone(),
+                            remote_sdp_parsed);
 
         self.video_screen = Some(VideoScreen::new(
-            self.peer_state.clone(),
+            call.peer_state.clone(),
             self.camera_controller.clone(),
-            local_rx,
-            remote_rx,
-            self.rtc_engine.clone(),
-            engine_event_rx,
+            ui_receivers.local_rx,
+            ui_receivers.remote_rx,
+            event_rx,
         ));
 
+        self.current_call = Some(call);
         self.screen = ScreenState::Video;
-        self.remote_sdp = None;
         Ok(())
     }
+
 }
 
 impl eframe::App for GuiApp {
@@ -308,6 +262,11 @@ impl eframe::App for GuiApp {
                         if let Some(video_screen) = &mut self.video_screen {
                             if video_screen.update(ctx) {
                                 
+                                // Cortar la llamada
+                                if let Some(call) = self.current_call.take() { 
+                                    call.hangup();
+                                }
+
                                 // Avisar al servidor 
                                 if let Some(ref server_client) = self.server_client {
                                     if let Ok(mut client_guard) = server_client.lock() {
@@ -319,12 +278,12 @@ impl eframe::App for GuiApp {
                                     }
                                 }
 
-                                // Limpiar memoria WebRTC
-                                if let Ok(mut peer_guard) = self.peer_state.lock() {
-                                    peer_guard.last_event = None;                                    
-                                    peer_guard.peers.clear(); 
-                                    println!("[GuiApp] Memoria WebRTC limpiada para nueva llamada");
-                                }
+                                // // Limpiar memoria WebRTC
+                                // if let Ok(mut peer_guard) = self.peer_state.lock() {
+                                //     peer_guard.last_event = None;                                    
+                                //     peer_guard.peers.clear(); 
+                                //     println!("[GuiApp] Memoria WebRTC limpiada para nueva llamada");
+                                // }
 
                                 // Recrear pantalla de lista de usuarios
                                 if let Some(u) = &self.username {

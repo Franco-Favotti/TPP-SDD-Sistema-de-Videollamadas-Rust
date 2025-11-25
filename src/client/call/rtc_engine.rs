@@ -1,5 +1,5 @@
 use crate::client::{
-    camera::{CameraController, RgbFrame}, connection::Connection, interfaz::UiEvent, packets::{network::NetworkPacket, rtcp::RtcpPacket, rtp::RtpPacket}, peer::PeerState, threads::{
+    camera::{CameraController, RgbFrame}, connection::Connection, packets::{network::NetworkPacket, rtcp::RtcpPacket, rtp::RtpPacket}, peer::PeerState, threads::{
         camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread, socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread
     }
 };
@@ -27,9 +27,8 @@ pub struct Receivers {
 // Lo que expone el engine a la UI: dos receivers, local y remoto,
 // envueltos en Arc<Mutex<Option<...>>> para soportar re-creación de pantallas.
 pub struct UiReceivers {
-    pub local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
-    pub remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
-    pub ui_tx: Sender<UiEvent>,
+    pub local_rx: Receiver<RgbFrame>,
+    pub remote_rx: Receiver<RgbFrame>,
 }
 
 pub struct RtcEngine {
@@ -46,14 +45,14 @@ pub struct RtcEngine {
     event_tx: Sender<EngineEvent>,
 
     // --- Media ---
-    decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
+    pub decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
 
     // --- UI: 1 canal local, 1 canal remoto ---
     ui_tx_local: SyncSender<RgbFrame>,
     ui_tx_remote: SyncSender<RgbFrame>,
 
     // --- Para saber cuál SSRC es el remoto principal ---
-    remote_ssrc: Arc<Mutex<Option<u32>>>,
+    pub remote_ssrc: Arc<Mutex<Option<u32>>>,
 }
 
 impl RtcEngine {
@@ -78,82 +77,12 @@ impl RtcEngine {
         let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3);
         // UI: remoto
         let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(3);
-        let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>();
         
         let ui_receivers = UiReceivers {
-            local_rx: Arc::new(Mutex::new(Some(ui_rx_local_raw))),
-            remote_rx: Arc::new(Mutex::new(Some(ui_rx_remote_raw))),
-            ui_tx,
+            local_rx: ui_rx_local_raw,
+            remote_rx: ui_rx_remote_raw,
         };
-
-        let running_clone = running.clone();
-        let camera_controller_clone = camera_control.clone();
-        let peer_state_clone = peer_state.clone();
-        let socket_clone = connection.socket.clone();
-        let rtp_session_clone = connection.rtp_session.clone();
-
-        std::thread::spawn(move || {
-            println!("[UI Event Thread] Iniciado");
-            
-            for event in ui_rx {
-                match event {
-                    UiEvent::StartCamera => {
-                        println!("[UI Event] Encendiendo cámara");
-                        camera_controller_clone.start_camera();
-                    }
-                    
-                    UiEvent::StopCamera => {
-                        println!("[UI Event] Apagando cámara");
-                        camera_controller_clone.stop_camera();
-                    }
-                    
-                    UiEvent::EndCall => {
-                        println!("[UI Event] Finalizando llamada");
-                        
-                        // 1. Enviar paquete RTCP BYE a todos los peers activos
-                        if let Ok(state) = peer_state_clone.lock() {
-                            let active_peers = state.get_active_peers();
-                            
-                            for peer in active_peers {
-                                let ssrc = rtp_session_clone.ssrc();
-                                
-                                // Crear paquete RTCP BYE
-                                let rtcp_bye = RtcpPacket::new_bye(ssrc, Some("User ended call".to_string()));
-                                let rtcp_bytes = rtcp_bye.to_bytes();
-                                
-                                // Enviar al peer
-                                if let Err(e) = socket_clone.send_to(&rtcp_bytes, peer.remote_addr) {
-                                    eprintln!("[UI Event] Error enviando BYE a {}: {}", peer.ice_ufrag, e);
-                                } else {
-                                    println!("[UI Event] RTCP BYE enviado a '{}'", peer.ice_ufrag);
-                                }
-                            }
-                        }
-                        
-                        // 2. Apagar cámara
-                        camera_controller_clone.stop_camera();
-                        
-                        // 3. Marcar todos los peers como inactivos
-                        if let Ok(mut state) = peer_state_clone.lock() {
-                            state.disconnect_from_all_peers();
-                        }
-                        
-                        println!("[UI Event] Llamada finalizada correctamente");
-                    }
-                    
-                    UiEvent::Addpeer => {
-                        println!("[UI Event] Agregar peer (no implementado en modo GUI)");
-                        // En modo GUI con servidor, esta funcionalidad la maneja
-                        // la pantalla de lista de usuarios automáticamente
-                        // Si necesitas agregar manualmente, implementar aquí
-                    }
-                }
-            }
-            
-            println!("[UI Event Thread] Finalizado");
-        });
-
-
+        
         let engine = Self {
             connection,
             camera_control,
@@ -186,7 +115,7 @@ impl RtcEngine {
         let camera = self.camera_control.clone();
         let ssrc = self.connection.rtp_session.ssrc();
 
-        camera_thread(camera, tx_to_vp8, tx_ui, ssrc);
+        camera_thread(self.running.clone(), camera, tx_to_vp8, tx_ui, ssrc);
     }
 
     pub fn send_bye(&self) {
@@ -215,9 +144,6 @@ impl RtcEngine {
                 let _ = self.event_tx.send(EngineEvent::Bye(ssrc));
             }
         }
-
-        self.peer_state.lock().unwrap().peers.clear();
-        *self.remote_ssrc.lock().unwrap() = None;
     }
 
     pub fn spawn_threads(&self, receivers: Receivers) {

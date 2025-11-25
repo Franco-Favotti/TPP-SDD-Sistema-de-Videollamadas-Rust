@@ -1,27 +1,26 @@
-use crate::client::packets::rtc_engine::{EngineEvent, RtcEngine};
+use crate::client::call::rtc_engine::{EngineEvent};
 use crate::{client::camera::CameraController};
 use crate::client::camera::RgbFrame;
 use crate::client::peer::SharedPeerState;
 use eframe::egui;
 use std::{
-    sync::{Arc, Mutex, mpsc::Receiver},
+    sync::{Arc, mpsc::Receiver},
     time::Instant,
 };
 
 pub struct VideoScreen {
  
     peer_state: SharedPeerState,
-    engine: Arc<RtcEngine>,
 
-    camera_controller: Option<Arc<CameraController>>,
+    camera_controller: Arc<CameraController>,
     status: String,
-    local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
-    remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
+    local_rx: Receiver<RgbFrame>,
+    remote_rx: Receiver<RgbFrame>,
 
     local_texture: Option<egui::TextureHandle>,
     remote_texture: Option<egui::TextureHandle>,
 
-    event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
+    event_rx: Receiver<EngineEvent>,
     last_notification: Option<(String, Instant)>,
 
     close_requested: bool,
@@ -31,16 +30,14 @@ impl VideoScreen {
   
     pub fn new(
         peer_state: SharedPeerState,
-        camera_controller: Option<Arc<CameraController>>,
-        local_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
-        remote_rx: Arc<Mutex<Option<Receiver<RgbFrame>>>>,
-        engine: Arc<RtcEngine>,
-        event_rx: Arc<Mutex<Option<Receiver<EngineEvent>>>>,
+        camera_controller: Arc<CameraController>,
+        local_rx: Receiver<RgbFrame>,
+        remote_rx: Receiver<RgbFrame>,
+        event_rx: Receiver<EngineEvent>,
     ) -> Self {
         Self {
             peer_state,
             camera_controller,
-            engine,
             status: "Transmisión activa".into(),
 
             local_rx,
@@ -80,22 +77,14 @@ impl VideoScreen {
 
     //* Módulo 1: Eventos (BYE u otros)
     fn process_engine_events(&mut self, ctx: &egui::Context) {
-        let mut guard = self.event_rx.lock().unwrap();
-        if let Some(rx) = guard.as_mut() {
-            while let Ok(event) = rx.try_recv() {
-                match event {
-                    EngineEvent::Bye(ssrc) => {
-                        println!("[VideoScreen] Recibido BYE de {}", ssrc);
-                        self.status = format!("Peer {} finalizó la llamada", ssrc);
-                        
-                        // IMPORTANTE: Activamos la bandera para salir
-                        self.close_requested = true; 
-
-                        if let Some(ctrl) = &self.camera_controller {
-                            ctrl.stop_camera();
-                        }
-                        ctx.request_repaint();
-                    }
+        while let Ok(event) = self.event_rx.try_recv() {
+            match event {
+                EngineEvent::Bye(ssrc) => {
+                    println!("[VideoScreen] Recibido BYE de {}", ssrc);
+                    self.status = format!("Peer {} finalizó la llamada", ssrc);
+                    self.close_requested = true;
+                    self.camera_controller.stop_camera();
+                    ctx.request_repaint();
                 }
             }
         }
@@ -136,79 +125,66 @@ impl VideoScreen {
     }
 
     //* Módulo 3: Controles superiores (botones)
-    fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
-        if let Some(ctrl) = &self.camera_controller {
-            ui.horizontal(|ui| {
-                if ui.button("Camara ON").clicked() {
-                    ctrl.start_camera();
-                    self.status = "Camara: ON".to_string();
-                }
-                if ui.button("Camara OFF").clicked() {
-                    ctrl.stop_camera();
-                    self.status = "Camara: OFF".to_string();
-                }
-                
-                // BOTÓN FINALIZAR
-                if ui.button("Finalizar llamada").clicked() {
-                    // 1. Parar hardware
-                    ctrl.stop_camera();
-                    // 2. Avisar al otro
-                    self.engine.send_bye();
-                    // 3. IMPORTANTE: Activamos la bandera para salir
-                    self.close_requested = true;
-                }
-            });
-        }
+   fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
+        ui.horizontal(|ui| {
+            if ui.button("Camara ON").clicked() {
+                self.camera_controller.start_camera();
+                self.status = "Camara: ON".to_string();
+            }
+            if ui.button("Camara OFF").clicked() {
+                self.camera_controller.stop_camera();
+                self.status = "Camara: OFF".to_string();
+            }
+            
+            // BOTÓN FINALIZAR
+            if ui.button("Finalizar llamada").clicked() {
+                self.close_requested = true;
+            }
+        });
     }
+
 
     //* Módulo 4: Procesar frames RGB
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
-        // Local
-        if let Ok(mut guard) = self.local_rx.lock() {
-            if let Some(rx) = guard.as_mut() {
-                if let Ok(frame) = rx.try_recv() {
-                    let img = egui::ColorImage::from_rgb(
-                        [frame.width as usize, frame.height as usize],
-                        &frame.buffer,
+        // LOCAL
+        if let Ok(frame) = self.local_rx.try_recv() {
+            let img = egui::ColorImage::from_rgb(
+                [frame.width as usize, frame.height as usize],
+                &frame.buffer,
+            );
+            match &mut self.local_texture {
+                Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
+                None => {
+                    let tex = ctx.load_texture(
+                        "local_cam",
+                        img,
+                        egui::TextureOptions::LINEAR,
                     );
-                    match &mut self.local_texture {
-                        Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
-                        None => {
-                            let tex = ctx.load_texture(
-                                "local_cam",
-                                img,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            self.local_texture = Some(tex);
-                        }
-                    }
+                    self.local_texture = Some(tex);
                 }
             }
         }
 
-        // Remoto
-        if let Ok(mut guard) = self.remote_rx.lock() {
-            if let Some(rx) = guard.as_mut() {
-                if let Ok(frame) = rx.try_recv() {
-                    let img = egui::ColorImage::from_rgb(
-                        [frame.width as usize, frame.height as usize],
-                        &frame.buffer,
+        // REMOTO
+        if let Ok(frame) = self.remote_rx.try_recv() {
+            let img = egui::ColorImage::from_rgb(
+                [frame.width as usize, frame.height as usize],
+                &frame.buffer,
+            );
+            match &mut self.remote_texture {
+                Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
+                None => {
+                    let tex = ctx.load_texture(
+                        "remote_cam",
+                        img,
+                        egui::TextureOptions::LINEAR,
                     );
-                    match &mut self.remote_texture {
-                        Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
-                        None => {
-                            let tex = ctx.load_texture(
-                                "remote_cam",
-                                img,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            self.remote_texture = Some(tex);
-                        }
-                    }
+                    self.remote_texture = Some(tex);
                 }
             }
         }
     }
+
 
 
     //* Módulo 5: Mostrar cámaras

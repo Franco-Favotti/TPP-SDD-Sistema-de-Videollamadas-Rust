@@ -4,9 +4,9 @@ use vpx_rs::{
 };
 
 use crate::client::{
-        camera::{
+        call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent}, camera::{
             CameraController, HEIGHT, RgbFrame, WIDTH, i420_to_rgb_vpx, rgb_to_i420, start_camera,
-        }, packets::{jitter_buffer::JitterBuffer, network::NetworkPacket, rtc_engine::EngineEvent, rtcp::{RtcpPacket, RtcpPacketType}, rtp::{RtpPacket, RtpSession}}, peer::{PeerState, SharedPeerState}
+        }, packets::{network::NetworkPacket, rtcp::{RtcpPacket, RtcpPacketType}, rtp::{RtpPacket, RtpSession}}, peer::{PeerState, SharedPeerState}
     };
 use std::{
     collections::HashMap,
@@ -16,9 +16,9 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, Sender, SyncSender},
+        mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender},
     },
-    thread,
+    thread, time::Duration,
 };
 
 fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
@@ -41,13 +41,14 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
 }
 
 pub fn camera_thread(
+    call_running: Arc<AtomicBool>,
     camera_controller: Arc<CameraController>,
     rgb_tx_vp8: SyncSender<RgbFrame>,
     rgb_tx_ui: SyncSender<RgbFrame>,
     ssrc: u32,
 ) {
     thread::spawn(move || {
-        if let Err(e) = start_camera(camera_controller, rgb_tx_vp8, rgb_tx_ui, ssrc) {
+        if let Err(e) = start_camera(call_running, camera_controller, rgb_tx_vp8, rgb_tx_ui, ssrc) {
             eprintln!("[Camera Error] {}", e);
         }
     });
@@ -118,6 +119,7 @@ pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>) {
 
         frame_index += 1;
     }
+    println!("[THREAD] Thread de encoder vp8 finalizado correctamente");
 }
 
 pub fn rtp_packetizer_thread(
@@ -152,6 +154,7 @@ pub fn rtp_packetizer_thread(
         // Enviar batch al engine
         let _ = rtp_batch_tx.send(batch);
     }
+    println!("[THREAD] Thread de empaquetar RTP finalizado correctamente");
 }
 
 pub fn rtp_sender_thread(receiver: Receiver<(SocketAddr, NetworkPacket)>, socket: Arc<UdpSocket>) {
@@ -159,6 +162,7 @@ pub fn rtp_sender_thread(receiver: Receiver<(SocketAddr, NetworkPacket)>, socket
         let bytes = packet.to_bytes();
         let _ = socket.send_to(&bytes, addr);
     }
+    println!("[THREAD] Thread de envio a socket finalizado correctamente");
 }
 
 pub fn socket_reader_thread(
@@ -166,12 +170,14 @@ pub fn socket_reader_thread(
     socket: Arc<UdpSocket>,
     route_tx: Sender<(SocketAddr, Vec<u8>)>,
 ) {
+    
     let mut buf = [0u8; 2048];
     while running.load(Ordering::SeqCst) {
         if let Ok((n, addr)) = socket.recv_from(&mut buf) {
             let _ = route_tx.send((addr, buf[..n].to_vec()));
         }
     }
+    println!("[THREAD] Thread de lectura del socket finalizado correctamente");
 }
 
 pub fn packet_router_thread(
@@ -216,6 +222,7 @@ pub fn packet_router_thread(
         // --- 4) DESCONOCIDO ---
         println!("[Router] Paquete desconocido ({} bytes) de {}", data.len(), addr);
     }
+    println!("[THREAD] Thread del router finalizado correctamente");
 }
 
 
@@ -270,8 +277,8 @@ pub fn rtcp_handler_thread(
 
             continue; // este paquete ya se procesó
         }
-
     }
+    println!("[THREAD] Thread de rtcp_handler finalizado correctamente");
 }
 
 pub fn stun_handler_thread(
@@ -331,6 +338,7 @@ pub fn stun_handler_thread(
             continue;
         }
     }
+    println!("[THREAD] thread del stun finalizado correctamente");
 }
 
 
@@ -372,6 +380,7 @@ pub fn rtp_handler_thread(
 
         let _ = jitter_tx.send((ssrc, pkt));
     }
+    println!("[THREAD] El thread rtp_handler termino correctamente")
 }
 
 
@@ -380,16 +389,22 @@ pub fn jitter_buffer_thread(rtp_in: Receiver<(u32, RtpPacket)>, frame_tx: SyncSe
     let mut buffer = JitterBuffer::new(25);
 
     while running.load(Ordering::SeqCst){
-
-        if let Ok((ssrc, pkt)) = rtp_in.try_recv(){
-            buffer.insert(ssrc, pkt);
+        match rtp_in.recv_timeout(Duration::from_millis(5)) {
+            Ok((ssrc, pkt)) => {
+                buffer.insert(ssrc, pkt);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                // no llegó paquete → seguimos sin gastar CPU
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                break;
+            }
         }
-
         if let Some((ssrc, frame)) = buffer.get_frame_ready(){
             let _ = frame_tx.send((ssrc,frame));
         }
     }
-
+    println!("[THREAD] El thread jitter buffer termino correctamente")
 }
 
 pub fn vp8_decoder_thread(
@@ -430,140 +445,6 @@ pub fn vp8_decoder_thread(
             }
         }
     }
+    println!("[THREAD] El thread decoder vp8 ha finalizado correctamente");
 }
 
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//     use std::sync::Arc;
-//     use std::sync::mpsc::{RecvTimeoutError, channel};
-//     use std::thread;
-//     use std::time::{Duration, Instant};
-
-//     ///Verifica que un paquete RTP válido sea reconocido como RTP
-//     #[test]
-//     fn test_rtp_packet_validation() {
-//         let valid_rtp = vec![
-//             0x80, 0x60, 0x00, 0x01, // Version, PT, Seq
-//             0x00, 0x00, 0x00, 0x00, // Timestamp
-//             0x12, 0x34, 0x56, 0x78, // SSRC
-//         ];
-
-//         assert!(RtpPacket::is_rtp(&valid_rtp));
-
-//         // Paquete inválido (muy corto)
-//         let invalid_rtp = vec![0x80, 0x60];
-//         assert!(!RtpPacket::is_rtp(&invalid_rtp));
-//     }
-
-//     ///Verifica el formato mínimo de un STUN Binding Request
-//     #[test]
-//     fn test_stun_binding_request_format() {
-//         let stun_request = create_binding_request().unwrap();
-
-//         // Verificar header STUN (primeros 2 bytes)
-//         assert_eq!(stun_request[0], 0x00);
-//         assert_eq!(stun_request[1], 0x01);
-
-//         // Verificar longitud mínima
-//         assert_eq!(stun_request.len(), 20);
-//     }
-
-//     ///Verifica que una respuesta STUN de éxito tenga formato correcto
-//     #[test]
-//     fn test_stun_response_validation() {
-//         let stun_response = [
-//             0x01, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-//             0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-//         ];
-
-//         //Verificar que es una respuesta STUN válida
-//         assert_eq!(stun_response[0], 0x01);
-//         assert_eq!(stun_response[1], 0x01);
-//         assert!(stun_response.len() >= 20);
-//     }
-
-//     ///Verifica que el mensaje KEEPALIVE tenga el formato correcto
-//     #[test]
-//     fn test_keepalive_message_format() {
-//         let keepalive = b"KEEPALIVE";
-//         assert_eq!(keepalive.len(), 9);
-//         assert_eq!(keepalive, b"KEEPALIVE");
-//     }
-
-//     ///Verifica la creación de un VP8FrameBuffer
-//     #[test]
-//     fn test_vp8_frame_buffer_creation() {
-//         let buffer = VP8FrameBuffer {
-//             data: Vec::new(),
-//             timestamp: 12345,
-//             started: true,
-//             received_time: Instant::now(),
-//         };
-
-//         assert_eq!(buffer.timestamp, 12345);
-//         assert!(buffer.started);
-//         assert_eq!(buffer.data.len(), 0);
-//     }
-
-//     ///Verifica que el VP8FrameBuffer acumula correctamente datos de múltiples payloads
-//     #[test]
-//     fn test_vp8_frame_buffer_data_accumulation() {
-//         let mut buffer = VP8FrameBuffer {
-//             data: Vec::new(),
-//             timestamp: 12345,
-//             started: true,
-//             received_time: Instant::now(),
-//         };
-
-//         let payload1 = vec![1, 2, 3, 4, 5];
-//         let payload2 = vec![6, 7, 8, 9, 10];
-
-//         buffer.data.extend_from_slice(&payload1);
-//         buffer.data.extend_from_slice(&payload2);
-
-//         assert_eq!(buffer.data.len(), 10);
-//         assert_eq!(buffer.data, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-//     }
-
-//     ///Verifica que AtomicBool es seguro para hilos y puede ser modificado desde otro hilo
-//     #[test]
-//     fn test_atomic_bool_thread_safety() {
-//         let running = Arc::new(AtomicBool::new(true));
-//         let running_clone = running.clone();
-
-//         let handle = thread::spawn(move || {
-//             thread::sleep(Duration::from_millis(10));
-//             running_clone.store(false, Ordering::SeqCst);
-//         });
-
-//         thread::sleep(Duration::from_millis(50));
-//         assert!(!running.load(Ordering::SeqCst));
-//         handle.join().unwrap();
-//     }
-
-//     ///Verifica que un canal MPSC con timeout devuelve Timeout si no hay mensaje
-//     #[test]
-//     fn test_mpsc_channel_with_timeout() {
-//         let (_tx, rx) = channel::<String>();
-
-//         let result = rx.recv_timeout(Duration::from_millis(10));
-//         assert!(matches!(result, Err(RecvTimeoutError::Timeout)));
-//     }
-
-//     ///Verifica que la duración de frame para un FPS dado sea correcta
-//     #[test]
-//     fn test_encoder_config_fps_settings() {
-//         const FPS: u32 = 30;
-//         let frame_duration = Duration::from_millis(1000 / FPS as u64);
-
-//         assert_eq!(frame_duration.as_millis(), 33);
-//     }
-
-//     ///Verifica que el tamaño del buffer sea el esperado
-//     #[test]
-//     fn test_buffer_size_constants() {
-//         let buffer = [0u8; 2048];
-//         assert_eq!(buffer.len(), 2048);
-//     }
-// }

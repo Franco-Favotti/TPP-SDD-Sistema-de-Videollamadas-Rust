@@ -12,3 +12,4 @@ pub mod ui;
 pub mod packets;
 pub mod storage;
 pub mod server_client;
+pub mod call;

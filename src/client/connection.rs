@@ -1,5 +1,6 @@
 use local_ip_address::local_ip;
 use std::net::SocketAddr;
+use std::time::Duration;
 use std::{net::UdpSocket, sync::Arc};
 
 // Eliminamos la dependencia de login_screen ya que la UI maneja el login
@@ -79,7 +80,7 @@ impl Connection {
 
         let local_port = local_addr.port();
         println!("[SDP] Socket binded en {}:{}", local_addr.ip(), local_port);
-
+        socket.set_read_timeout(Some(Duration::from_millis(200))).expect("No se pudo setear el timeout al socket");
         let socket = Arc::new(socket);
         // Si el nombre de usuario es un placeholder, se usará "placeholder_user" en el SDP inicial
         let mut sdp_local = Sdp::generate(local_ip, local_port, &username);

@@ -11,6 +11,7 @@ use yuv::{
 
 use nokhwa::{Camera, query};
 use std::error::Error;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
@@ -220,6 +221,7 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
 }
 
 pub fn start_camera(
+    call_running: Arc<AtomicBool>,
     controller: Arc<CameraController>,
     rgb_tx_vp8: SyncSender<RgbFrame>,
     rgb_tx_ui: SyncSender<RgbFrame>,
@@ -258,8 +260,8 @@ pub fn start_camera(
         return Err("[Camera Error] No se pudo abrir ninguna cámara".into());
     }
 
-    // TODO: cambiar para que cuando la camara esta apagada se joine el thread.
-    loop {
+    // Cambiar que segun cam oncapture frames, pero camm off dropee la cam y mande frames negros el thread sigue vivo
+    while call_running.load(Ordering::SeqCst) {
         let cam_ref = cam_ref.as_mut().unwrap();
 
         let frame = if controller.is_running() {
@@ -305,244 +307,30 @@ pub fn start_camera(
         if rgb_tx_ui.try_send(rgb_frame).is_err() {
             // Se dropea
         }
+        
     }
+
+    println!("[THREAD] thread camara finalizado");
+    Ok(())
 }
 
 
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//     // use std::sync::{Arc, Condvar, Mutex};
+/*
+if controller.is_running() {
+    // Abrir la cámara si no está abierta
+    if cam_ref.is_none() {
+        cam_ref = Some(open_camera()?);
+    }
 
-//     ///Verifica que el controlador de camara se crea apagado
-//     #[test]
-//     fn test_camera_controller_creation() {
-//         let controller = CameraController::new();
-//         assert!(!controller.is_running());
-//     }
+    // Capturar frame real
+    let frame = cam_ref.as_mut().unwrap().frame()?;
+    send(frame);
 
-//     ///Verifica el comportamiento por defecto del controlador
-//     #[test]
-//     fn test_camera_controller_default() {
-//         let controller = CameraController::default();
-//         assert!(!controller.is_running());
-//     }
+} else {
+    // Cerrar la cámara si estaba abierta → LED OFF
+    cam_ref = None;
 
-//     ///Verifica que la camara puede iniciarse y detenerse correctamente
-//     #[test]
-//     fn test_camera_controller_start_stop() {
-//         let controller = CameraController::new();
-
-//         controller.start_camera();
-//         assert!(controller.is_running());
-
-//         controller.stop_camera();
-//         assert!(!controller.is_running());
-//     }
-
-//     ///Verifica que multiples llamadas a start_camera no generen error
-//     #[test]
-//     fn test_camera_controller_multiple_starts() {
-//         let controller = CameraController::new();
-
-//         controller.start_camera();
-//         controller.start_camera(); // doble start
-
-//         assert!(controller.is_running());
-//     }
-
-//     ///Verifica la conversion RGB->YUV con dimensiones pares validas
-//     #[test]
-//     fn test_rgb_to_yuv420p_dimensions() {
-//         let width = 4u32;
-//         let height = 4u32;
-//         let rgb_data = vec![0u8; (width * height * 3) as usize];
-
-//         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-//         let expected_size = (width * height + (width * height / 2)) as usize;
-//         assert_eq!(yuv.len(), expected_size);
-//     }
-
-//     ///Verifica que la conversion falle con dimensiones impares
-//     #[test]
-//     fn test_rgb_to_yuv420p_odd_dimensions() {
-//         let width = 3u32;
-//         let height = 3u32;
-//         let rgb_data = vec![0u8; (width * height * 3) as usize];
-
-//         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-//         assert_eq!(yuv.len(), 0);
-//     }
-
-//     ///Verifica la conversion de un pixel negro (debe generar bajo valor Y)
-//     #[test]
-//     fn test_rgb_to_yuv420p_black_pixel() {
-//         let width = 2u32;
-//         let height = 2u32;
-//         let rgb_data = vec![0u8; (width * height * 3) as usize];
-
-//         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-//         assert!(!yuv.is_empty());
-//         assert!(yuv[0] <= 20);
-//     }
-
-//     ///Verifica la conversion de un pixel blanco (alto valor Y)
-//     #[test]
-//     fn test_rgb_to_yuv420p_white_pixel() {
-//         let width = 2u32;
-//         let height = 2u32;
-//         let rgb_data = vec![255u8; (width * height * 3) as usize];
-
-//         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-//         assert!(!yuv.is_empty());
-//         assert!(yuv[0] >= 230);
-//     }
-
-//     ///Verifica el tamaño correcto de los planos Y, U y V
-//     #[test]
-//     fn test_rgb_to_yuv420p_plane_sizes() {
-//         let width = 4u32;
-//         let height = 4u32;
-//         let rgb_data = vec![128u8; (width * height * 3) as usize];
-
-//         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-//         let y_size = (width * height) as usize;
-//         let u_size = (width * height / 4) as usize;
-//         let v_size = (width * height / 4) as usize;
-
-//         assert_eq!(yuv.len(), y_size + u_size + v_size);
-//     }
-
-//     // ///Verifica la creacion de un frame compartido
-//     // #[test]
-//     // fn test_shared_frame_creation() {
-//     //     let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
-
-//     //     let (lock, _cvar) = &*shared_frame;
-//     //     let frame = lock.lock().unwrap();
-//     //     assert!(frame.is_none());
-//     // }
-
-//     // ///Verifica la actualizacion del frame compartido
-//     // #[test]
-//     // fn test_shared_frame_update() {
-//     //     let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
-
-//     //     let test_frame = ImageBuffer::from_fn(WIDTH, HEIGHT, |_x, _y| Rgb([255, 0, 0]));
-
-//     //     let (lock, cvar) = &*shared_frame;
-//     //     {
-//     //         let mut frame = lock.lock().unwrap();
-//     //         *frame = Some(test_frame);
-//     //     }
-//     //     cvar.notify_all();
-
-//     //     let frame = lock.lock().unwrap();
-//     //     assert!(frame.is_some());
-//     // }
-
-//     ///Verifica la creacion de un ImageBuffer con las dimensiones correctas
-//     #[test]
-//     fn test_image_buffer_creation() {
-//         let img = ImageBuffer::from_fn(WIDTH, HEIGHT, |_x, _y| Rgb([0, 0, 0]));
-
-//         assert_eq!(img.width(), WIDTH);
-//         assert_eq!(img.height(), HEIGHT);
-//         assert_eq!(img.len(), (WIDTH * HEIGHT * 3) as usize);
-//     }
-
-//     ///Verifica que la estructura Resolution funciona correctamente
-//     #[test]
-//     fn test_resolution_struct() {
-//         let resolution = Resolution::new(WIDTH, HEIGHT);
-//         assert_eq!(resolution.width(), WIDTH);
-//         assert_eq!(resolution.height(), HEIGHT);
-//     }
-
-//     ///Verifica que los formatos de frame disponibles sean los esperados
-//     #[test]
-//     fn test_camera_format_frame_formats() {
-//         let formats = [FrameFormat::MJPEG, FrameFormat::YUYV];
-//         assert_eq!(formats.len(), 2);
-//     }
-
-//     ///Verifica que dos conversiones consecutivas generen el mismo resultado
-//     #[test]
-//     fn test_yuv_conversion_consistency() {
-//         let width = 4u32;
-//         let height = 4u32;
-//         let rgb_data = vec![128u8; (width * height * 3) as usize];
-
-//         let yuv1 = rgb_to_yuv420p(&rgb_data, width, height);
-//         let yuv2 = rgb_to_yuv420p(&rgb_data, width, height);
-
-//         assert_eq!(yuv1, yuv2);
-//     }
-
-//     ///Verifica que los valores RGB sean clampeados correctamente
-//     #[test]
-//     fn test_rgb_values_clamping() {
-//         let width = 2u32;
-//         let height = 2u32;
-
-//         let mut rgb_data = Vec::new();
-//         for _ in 0..(width * height) {
-//             rgb_data.extend_from_slice(&[0, 128, 255]);
-//         }
-
-//         let yuv = rgb_to_yuv420p(&rgb_data, width, height);
-//         assert!(!yuv.is_empty());
-//     }
-
-//     ///Verifica que el tipo de indice de camara sea correcto
-//     #[test]
-//     fn test_camera_index_type() {
-//         let index = CameraIndex::Index(0);
-//         match index {
-//             CameraIndex::Index(i) => assert_eq!(i, 0),
-//             _ => panic!("Expected Index variant"),
-//         }
-//     }
-
-//     ///Verifica las banderas del encoder
-//     #[test]
-//     fn test_encoder_frame_flags() {
-//         let flags = EncoderFrameFlags::empty();
-//         assert!(flags.is_empty());
-
-//         let force_kf = EncoderFrameFlags::FORCE_KF;
-//         assert!(!force_kf.is_empty());
-//     }
-
-//     ///Verifica que el tipo de deadline del encoder sea el correcto
-//     #[test]
-//     fn test_encoding_deadline_types() {
-//         let deadline = EncodingDeadline::Realtime;
-//         assert!(matches!(deadline, EncodingDeadline::Realtime));
-//     }
-
-//     ///Verifica acceso a pixeles en ImageBuffer RGB
-//     #[test]
-//     fn test_rgb_image_buffer_pixel_access() {
-//         let img = ImageBuffer::from_fn(WIDTH, HEIGHT, |x, _| {
-//             if x < WIDTH / 2 {
-//                 Rgb([255, 0, 0])
-//             } else {
-//                 Rgb([0, 0, 255])
-//             }
-//         });
-
-//         let pixel_left = img.get_pixel(0, 0);
-//         let pixel_right = img.get_pixel(WIDTH - 1, 0);
-
-//         assert_eq!(*pixel_left, Rgb([255, 0, 0]));
-//         assert_eq!(*pixel_right, Rgb([0, 0, 255]));
-//     }
-
-//     ///Verifica que las constantes globales tengan los valores esperados
-//     #[test]
-//     fn test_constants_values() {
-//         assert_eq!(WIDTH, 640);
-//         assert_eq!(HEIGHT, 480);
-//     }
-// }
+    // Enviar frame negro al encoder
+    send(black_frame);
+}
+ */
