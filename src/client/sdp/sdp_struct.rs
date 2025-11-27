@@ -61,8 +61,7 @@ pub struct Sdp {
 }
 
 impl Sdp {
-
-     /// Genera prioridades ICE realistas según RFC 5245
+    /// Genera prioridades ICE realistas según RFC 5245
     fn compute_priority(component_id: u32, typ: &str) -> u64 {
         let type_pref = match typ {
             "host" => 126,
@@ -79,7 +78,7 @@ impl Sdp {
     /// Foundation simple
     fn foundation_for(typ: &str) -> String {
         match typ {
-            "host"  => "1".into(),
+            "host" => "1".into(),
             "srflx" => "2".into(),
             "prflx" => "3".into(),
             "relay" => "4".into(),
@@ -100,7 +99,7 @@ impl Sdp {
 
         self.candidates.push(c);
     }
-    
+
     /// ------------------------------------------------------------
     /// Agregar candidato STUN (server-reflexive)
     /// ------------------------------------------------------------
@@ -113,7 +112,7 @@ impl Sdp {
         self.candidates.push(c);
     }
 
-     pub fn generate(local_ip: IpAddr, port: u16, username: &str) -> Self {
+    pub fn generate(local_ip: IpAddr, port: u16, username: &str) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let session_id = SystemTime::now()
@@ -220,7 +219,7 @@ impl fmt::Display for Sdp {
     }
 }
 
-/* 
+/*
 #[cfg(test)]
 mod sdp_struct_tests {
     use super::*;

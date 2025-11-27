@@ -1,6 +1,16 @@
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::Receiver};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::Receiver,
+    Arc,
+};
 
-use crate::{client::{call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers}, camera::CameraController, connection::Connection, peer::{SharedPeerState, create_peer_state}, sdp::Sdp}};
+use crate::client::{
+    call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers},
+    camera::CameraController,
+    connection::Connection,
+    peer::{create_peer_state, SharedPeerState},
+    sdp::Sdp,
+};
 
 pub struct CallSession {
     pub engine: Arc<RtcEngine>,
@@ -21,11 +31,15 @@ impl CallSession {
             ps.add_peer(&remote_sdp);
         }
 
-        let (engine, receivers, ui, event_rx) =
-            RtcEngine::new(connection.clone(), camera.clone(), running.clone(), peer_state.clone());
+        let (engine, receivers, ui, event_rx) = RtcEngine::new(
+            connection.clone(),
+            camera.clone(),
+            running.clone(),
+            peer_state.clone(),
+        );
 
         println!("Spwanenado threads");
-        engine.spawn_threads(receivers);    
+        engine.spawn_threads(receivers);
         engine.start_camera();
         let session = Self {
             engine: Arc::new(engine),

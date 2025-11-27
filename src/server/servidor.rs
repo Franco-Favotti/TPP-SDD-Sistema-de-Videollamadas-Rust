@@ -7,9 +7,9 @@ use std::{
 };
 
 //use serde::{Deserialize, Serialize};
-use crate::server::protocol::{ServerMessage, UserStatus, UserInfo};
+use crate::server::protocol::{ServerMessage, UserInfo, UserStatus};
 
-/* 
+/*
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum UserStatus {
     Available,
@@ -64,7 +64,7 @@ impl Server {
     pub fn new(addr: &str) -> std::io::Result<Self> {
         let listener = TcpListener::bind(addr)?;
         println!("[Servidor] Escuchando en {}", addr);
-        
+
         Ok(Server {
             users: Arc::new(Mutex::new(HashMap::new())),
             connections: Arc::new(Mutex::new(HashMap::new())),
@@ -111,7 +111,7 @@ fn handle_client(
 
         let len = u32::from_be_bytes(len_bytes) as usize;
         let mut buffer = vec![0u8; len];
-        
+
         if stream.read_exact(&mut buffer).is_err() {
             break;
         }
@@ -133,10 +133,10 @@ fn handle_client(
         };
 
         let response = process_message(
-            message, 
-            &users, 
+            message,
+            &users,
             &connections,
-            &mut current_user, 
+            &mut current_user,
             &peer_addr,
             &mut stream,
         );
@@ -159,7 +159,7 @@ fn handle_client(
             user.status = UserStatus::Offline;
             println!("[Servidor] Usuario '{}' desconectado", username);
         }
-        
+
         // Remover conexión
         let mut conn_guard = connections.lock().unwrap();
         conn_guard.remove(&username);
@@ -179,7 +179,7 @@ fn process_message(
     match message {
         ServerMessage::Register { username, sdp } => {
             let mut users_guard = users.lock().unwrap();
-            
+
             users_guard.insert(
                 username.clone(),
                 UserInfo {
@@ -191,14 +191,14 @@ fn process_message(
             );
 
             *current_user = Some(username.clone());
-            
+
             // Guardar conexión para notificaciones
             let mut conn_guard = connections.lock().unwrap();
             conn_guard.insert(username.clone(), stream.try_clone().unwrap());
             drop(conn_guard);
-            
+
             println!("[Servidor] Usuario '{}' registrado", username);
-            
+
             Some(ServerMessage::Success {
                 message: "Registrado correctamente".to_string(),
             })
@@ -206,11 +206,14 @@ fn process_message(
 
         ServerMessage::UpdateStatus { username, status } => {
             let mut users_guard = users.lock().unwrap();
-            
+
             if let Some(user) = users_guard.get_mut(&username) {
                 user.status = status.clone();
-                println!("[Servidor] Estado de '{}' actualizado a {:?}", username, status);
-                
+                println!(
+                    "[Servidor] Estado de '{}' actualizado a {:?}",
+                    username, status
+                );
+
                 Some(ServerMessage::Success {
                     message: "Estado actualizado".to_string(),
                 })
@@ -223,7 +226,7 @@ fn process_message(
 
         ServerMessage::GetUserList => {
             let users_guard = users.lock().unwrap();
-            
+
             let user_list: Vec<(String, UserStatus)> = users_guard
                 .values()
                 .map(|u| (u.username.clone(), u.status.clone()))
@@ -234,14 +237,14 @@ fn process_message(
 
         ServerMessage::RequestCall { from, to } => {
             let mut users_guard = users.lock().unwrap();
-            
+
             // Verificar que el destinatario existe y está disponible
             if let Some(target_user) = users_guard.get(&to) {
                 if matches!(target_user.status, UserStatus::Available) {
                     // Obtener el SDP del que llama
                     if let Some(caller) = users_guard.get(&from) {
                         let caller_sdp = caller.sdp.clone().unwrap_or_default();
-                        
+
                         // Marcar ambos como ocupados
                         if let Some(u) = users_guard.get_mut(&from) {
                             u.status = UserStatus::Busy;
@@ -251,17 +254,17 @@ fn process_message(
                         }
 
                         println!("[Servidor] Llamada de '{}' a '{}'", from, to);
-                        
+
                         // Notificar al destinatario
                         drop(users_guard); // Liberar lock antes de enviar
                         let mut conn_guard = connections.lock().unwrap();
-                        
+
                         if let Some(target_stream) = conn_guard.get_mut(&to) {
                             let notification = ServerMessage::CallRequest {
                                 from: from.clone(),
                                 sdp: caller_sdp,
                             };
-                            
+
                             if send_message(target_stream, &notification).is_ok() {
                                 println!("[Servidor] Notificación enviada a '{}'", to);
                             } else {
@@ -270,7 +273,7 @@ fn process_message(
                         } else {
                             eprintln!("[Servidor] No se encontró stream para '{}'", to);
                         }
-                        
+
                         Some(ServerMessage::Success {
                             message: format!("Llamada iniciada a {}", to),
                         })
@@ -293,9 +296,9 @@ fn process_message(
 
         ServerMessage::AcceptCall { from, to, sdp } => {
             println!("[Servidor] '{}' aceptó llamada de '{}'", to, from);
-            
+
             let mut conn_guard = connections.lock().unwrap();
-            
+
             if let Some(caller_stream) = conn_guard.get_mut(&from) {
                 // Clonar stream para el hilo
                 if let Ok(caller_stream_clone) = caller_stream.try_clone() {
@@ -317,7 +320,7 @@ fn process_message(
                     eprintln!("[Servidor] Error clonando stream para '{}'", from);
                 }
             }
-            
+
             // Respuesta inmediata
             Some(ServerMessage::Success {
                 message: "Llamada aceptada".to_string(),
@@ -326,7 +329,7 @@ fn process_message(
 
         ServerMessage::RejectCall { from, to } => {
             println!("[Servidor] '{}' rechazó llamada de '{}'", to, from);
-            
+
             // Liberar estados
             let mut users_guard = users.lock().unwrap();
             if let Some(u) = users_guard.get_mut(&from) {
@@ -336,18 +339,16 @@ fn process_message(
                 u.status = UserStatus::Available;
             }
             drop(users_guard);
-            
+
             // Notificar al que llamó
             let mut conn_guard = connections.lock().unwrap();
-            
+
             if let Some(caller_stream) = conn_guard.get_mut(&from) {
-                let notification = ServerMessage::CallRejected {
-                    from: to.clone(),
-                };
-                
+                let notification = ServerMessage::CallRejected { from: to.clone() };
+
                 let _ = send_message(caller_stream, &notification);
             }
-            
+
             Some(ServerMessage::Success {
                 message: "Llamada rechazada".to_string(),
             })
@@ -355,11 +356,11 @@ fn process_message(
 
         ServerMessage::EndCall { username } => {
             let mut users_guard = users.lock().unwrap();
-            
+
             if let Some(user) = users_guard.get_mut(&username) {
                 user.status = UserStatus::Available;
                 println!("[Servidor] Usuario '{}' terminó llamada", username);
-                
+
                 Some(ServerMessage::Success {
                     message: "Llamada finalizada".to_string(),
                 })
@@ -372,14 +373,14 @@ fn process_message(
 
         ServerMessage::Disconnect { username } => {
             let mut users_guard = users.lock().unwrap();
-            
+
             if let Some(user) = users_guard.get_mut(&username) {
                 user.status = UserStatus::Offline;
                 println!("[Servidor] Usuario '{}' se desconectó", username);
             }
 
             *current_user = None;
-            
+
             Some(ServerMessage::Success {
                 message: "Desconectado".to_string(),
             })
@@ -396,14 +397,13 @@ fn send_message(stream: &mut TcpStream, message: &ServerMessage) -> std::io::Res
     let data = message.to_bytes();
     let len = u32::try_from(data.len())
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Message too large"))?;
-    
+
     stream.write_all(&len.to_be_bytes())?;
     stream.write_all(&data)?;
     stream.flush()?;
-    
+
     Ok(())
 }
-
 
 /*
 // Cliente para conectarse al servidor
@@ -416,7 +416,7 @@ impl ServerClient {
         let stream = TcpStream::connect(addr)?;
         stream.set_nonblocking(false)?; // Asegurar modo bloqueante
         println!("[Cliente] Conectado al servidor en {}", addr);
-        
+
         Ok(ServerClient { stream })
     }
 
@@ -424,23 +424,23 @@ impl ServerClient {
         let data = serde_json::to_vec(message)?;
         let len = u32::try_from(data.len())
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Message too large"))?;
-        
+
         self.stream.write_all(&len.to_be_bytes())?;
         self.stream.write_all(&data)?;
         self.stream.flush()?;
-        
+
         Ok(())
     }
 
     pub fn receive_message(&mut self) -> std::io::Result<ServerMessage> {
         let mut len_bytes = [0u8; 4];
         self.stream.read_exact(&mut len_bytes)?;
-        
+
         let len = u32::from_be_bytes(len_bytes) as usize;
         let mut buffer = vec![0u8; len];
-        
+
         self.stream.read_exact(&mut buffer)?;
-        
+
         serde_json::from_slice(&buffer)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
@@ -448,16 +448,16 @@ impl ServerClient {
     pub fn try_receive_message(&mut self) -> std::io::Result<Option<ServerMessage>> {
         // Temporalmente hacer no bloqueante
         self.stream.set_nonblocking(true)?;
-        
+
         let result = match self.receive_message() {
             Ok(msg) => Ok(Some(msg)),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
             Err(e) => Err(e),
         };
-        
+
         // Restaurar a bloqueante
         self.stream.set_nonblocking(false)?;
-        
+
         result
     }
 
@@ -466,7 +466,7 @@ impl ServerClient {
             username: username.to_string(),
             sdp: sdp.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -482,7 +482,7 @@ impl ServerClient {
 
     pub fn get_user_list(&mut self) -> std::io::Result<Vec<(String, UserStatus)>> {
         self.send_message(&ServerMessage::GetUserList)?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::UserListResponse { users } => Ok(users),
@@ -501,7 +501,7 @@ impl ServerClient {
             from: from.to_string(),
             to: to.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -521,7 +521,7 @@ impl ServerClient {
             to: to.to_string(),
             sdp: sdp.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -540,7 +540,7 @@ impl ServerClient {
             from: from.to_string(),
             to: to.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -558,7 +558,7 @@ impl ServerClient {
         self.send_message(&ServerMessage::EndCall {
             username: username.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -576,7 +576,7 @@ impl ServerClient {
         self.send_message(&ServerMessage::Disconnect {
             username: username.to_string(),
         })?;
-        
+
         Ok(())
     }
 }*/

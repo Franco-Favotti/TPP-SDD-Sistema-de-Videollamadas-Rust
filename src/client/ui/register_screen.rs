@@ -51,15 +51,15 @@ impl RegisterScreen {
 
         ui.horizontal(|ui| {
             ui.allocate_space(egui::vec2((ui.available_width() - 200.0) / 2.0, 0.0));
-            
+
             if ui.button("Registrar").clicked() {
                 if self.username.trim().is_empty() || self.password.trim().is_empty() {
                     self.error_message = "Usuario y contraseña no pueden estar vacíos".to_string();
                 } else {
                     // Envía la acción de registro a GuiApp para manejar la I/O
                     action = Some(RegisterAction::Register(
-                        self.username.clone(), 
-                        self.password.clone()
+                        self.username.clone(),
+                        self.password.clone(),
                     ));
                 }
             }

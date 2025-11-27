@@ -5,18 +5,47 @@ use nokhwa::utils::{
 };
 use vpx_rs::YUVImageData;
 use yuv::{
-    BufferStoreMut, YuvChromaSubsampling, YuvPlanarImageMut, YuvRange, YuvStandardMatrix,
-    rgb_to_yuv420,
+    rgb_to_yuv420, BufferStoreMut, YuvChromaSubsampling, YuvPlanarImageMut, YuvRange,
+    YuvStandardMatrix,
 };
 
-use nokhwa::{Camera, query};
+use nokhwa::{query, Camera};
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
-pub const WIDTH: u32 = 640;
-pub const HEIGHT: u32 = 480;
+pub struct VideoConfig {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate: u32,        // en bits/seg
+    pub payload_size: usize, // tamaño del paylodad maximo
+}
+
+impl VideoConfig {
+    pub const CLOCK_RATE: u32 = 90_000;
+
+    /// Cuántos ticks RTP avanza cada frame
+    #[inline]
+    pub fn rtp_timestamp_step(&self) -> u32 {
+        Self::CLOCK_RATE / self.fps
+    }
+
+    /// Duración del frame en ms (tomada del fps)
+    #[inline]
+    pub fn frame_duration_ms(&self) -> u64 {
+        (1000 / self.fps) as u64
+    }
+}
+
+pub const VIDEO_CONFIG: VideoConfig = VideoConfig {
+    width: 640,
+    height: 480,
+    fps: 30,
+    bitrate: 300_000,
+    payload_size: 1400,
+};
 
 pub struct CameraController {
     pub running: Arc<Mutex<bool>>,
@@ -227,7 +256,8 @@ pub fn start_camera(
     rgb_tx_ui: SyncSender<RgbFrame>,
     ssrc: u32,
 ) -> Result<(), Box<dyn Error>> {
-    let resolution = Resolution::new(WIDTH, HEIGHT);
+    let cfg = VIDEO_CONFIG;
+    let resolution = Resolution::new(cfg.width, cfg.height);
 
     let cameras = match query(ApiBackend::Video4Linux) {
         Ok(cam_list) => cam_list
@@ -257,10 +287,9 @@ pub fn start_camera(
     }
 
     if cam_ref.is_none() {
-        return Err("[Camera Error] No se pudo abrir ninguna cámara".into());
+        return Err("[CAMERA ERROR] no se pudo abrir ninguna camara".into());
     }
 
-    // Cambiar que segun cam oncapture frames, pero camm off dropee la cam y mande frames negros el thread sigue vivo
     while call_running.load(Ordering::SeqCst) {
         let cam_ref = cam_ref.as_mut().unwrap();
 
@@ -270,7 +299,7 @@ pub fn start_camera(
                 Err(_) => continue,
             }
         } else {
-            ImageBuffer::from_fn(WIDTH, HEIGHT, |_x, _y| Rgb([0, 0, 0]))
+            ImageBuffer::from_fn(cfg.width, cfg.height, |_x, _y| Rgb([0, 0, 0]))
         };
 
         let raw = frame.as_raw().to_vec(); // Vec<u8>
@@ -278,8 +307,8 @@ pub fn start_camera(
 
         let rgb_frame = RgbFrame {
             buffer: data.clone(),
-            width: WIDTH,
-            height: HEIGHT,
+            width: cfg.width,
+            height: cfg.height,
             ssrc: Some(ssrc),
         };
 
@@ -289,31 +318,19 @@ pub fn start_camera(
 
         let rgb_frame = RgbFrame {
             buffer: data,
-            width: WIDTH,
-            height: HEIGHT,
+            width: cfg.width,
+            height: cfg.height,
             ssrc: None,
         };
-
-        // DEBUG
-        // println!(
-        //     "[CHANNEL] Enviando frame a la UI, tamaño del frame: {}",
-        //     &rgb_frame.buffer.len()
-        // );
-        // println!(
-        //     "[CHANNEL] Enviando frame a la UI, primeros 6 bytes: {:?}",
-        //     &rgb_frame.buffer[0..6]
-        // );
 
         if rgb_tx_ui.try_send(rgb_frame).is_err() {
             // Se dropea
         }
-        
     }
 
     println!("[THREAD] thread camara finalizado");
     Ok(())
 }
-
 
 /*
 if controller.is_running() {

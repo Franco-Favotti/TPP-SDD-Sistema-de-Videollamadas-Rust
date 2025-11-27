@@ -1,6 +1,9 @@
 use crate::{
     client::{
-        camera::CameraController, packets::rtp::RtpSession, peer::{PeerId, PeerState, SharedPeerState}, sdp::sdp_parser::parse_sdp_from_string
+        camera::CameraController,
+        packets::rtp::RtpSession,
+        peer::{PeerId, PeerState, SharedPeerState},
+        sdp::sdp_parser::parse_sdp_from_string,
     },
     errors::Error,
 };
@@ -8,8 +11,8 @@ use std::{
     io::{self, BufRead},
     net::UdpSocket,
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
+        Arc,
     },
 };
 fn lock_peer_state(
@@ -309,8 +312,8 @@ mod tests {
     };
     use std::net::{SocketAddr, UdpSocket};
     use std::sync::{
-        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
     };
 
     ///Configura un socket UDP de prueba para enviar o recibir mensajes

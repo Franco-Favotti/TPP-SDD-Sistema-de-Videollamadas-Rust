@@ -37,23 +37,59 @@ pub struct UserInfo {
 #[derive(Debug, Clone)]
 pub enum ServerMessage {
     // Cliente -> Servidor
-    Register { username: String, sdp: String },
-    UpdateStatus { username: String, status: UserStatus },
-    RequestCall { from: String, to: String },
-    AcceptCall { from: String, to: String, sdp: String },
-    RejectCall { from: String, to: String },
-    EndCall { username: String },
+    Register {
+        username: String,
+        sdp: String,
+    },
+    UpdateStatus {
+        username: String,
+        status: UserStatus,
+    },
+    RequestCall {
+        from: String,
+        to: String,
+    },
+    AcceptCall {
+        from: String,
+        to: String,
+        sdp: String,
+    },
+    RejectCall {
+        from: String,
+        to: String,
+    },
+    EndCall {
+        username: String,
+    },
     GetUserList,
-    Disconnect { username: String },
+    Disconnect {
+        username: String,
+    },
 
     // Servidor -> Cliente
-    UserListResponse { users: Vec<(String, UserStatus)> },
-    CallRequest { from: String, sdp: String },
-    CallAccepted { from: String, sdp: String },
-    CallRejected { from: String },
-    CallEnded { from: String },
-    Error { message: String },
-    Success { message: String },
+    UserListResponse {
+        users: Vec<(String, UserStatus)>,
+    },
+    CallRequest {
+        from: String,
+        sdp: String,
+    },
+    CallAccepted {
+        from: String,
+        sdp: String,
+    },
+    CallRejected {
+        from: String,
+    },
+    CallEnded {
+        from: String,
+    },
+    Error {
+        message: String,
+    },
+    Success {
+        message: String,
+    },
 }
 
 // Códigos de mensaje (1 byte)
@@ -67,7 +103,7 @@ enum MessageType {
     EndCall = 0x06,
     GetUserList = 0x07,
     Disconnect = 0x08,
-    
+
     UserListResponse = 0x10,
     CallRequest = 0x11,
     CallAccepted = 0x12,
@@ -88,7 +124,7 @@ impl MessageType {
             0x06 => Some(MessageType::EndCall),
             0x07 => Some(MessageType::GetUserList),
             0x08 => Some(MessageType::Disconnect),
-            
+
             0x10 => Some(MessageType::UserListResponse),
             0x11 => Some(MessageType::CallRequest),
             0x12 => Some(MessageType::CallAccepted),
@@ -96,7 +132,7 @@ impl MessageType {
             0x14 => Some(MessageType::CallEnded),
             0x15 => Some(MessageType::Error),
             0x16 => Some(MessageType::Success),
-            
+
             _ => None,
         }
     }
@@ -108,7 +144,7 @@ impl MessageType {
 
 impl ServerMessage {
     /// Serializa el mensaje a bytes
-    /// 
+    ///
     /// Formato:
     /// [tipo: u8][datos...]
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -162,11 +198,11 @@ impl ServerMessage {
 
             ServerMessage::UserListResponse { users } => {
                 buffer.push(MessageType::UserListResponse.to_u8());
-                
+
                 // Escribir cantidad de usuarios (u16)
                 let count = users.len() as u16;
                 buffer.extend_from_slice(&count.to_be_bytes());
-                
+
                 // Escribir cada usuario
                 for (username, status) in users {
                     write_string(&mut buffer, username);
@@ -213,15 +249,11 @@ impl ServerMessage {
     /// Deserializa el mensaje desde bytes
     pub fn from_bytes(data: &[u8]) -> io::Result<Self> {
         if data.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Empty message",
-            ));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Empty message"));
         }
 
-        let msg_type = MessageType::from_u8(data[0]).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "Unknown message type")
-        })?;
+        let msg_type = MessageType::from_u8(data[0])
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Unknown message type"))?;
 
         let mut cursor = 1;
 
@@ -234,12 +266,11 @@ impl ServerMessage {
 
             MessageType::UpdateStatus => {
                 let username = read_string(data, &mut cursor)?;
-                let status_byte = *data.get(cursor).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "Missing status")
-                })?;
-                let status = UserStatus::from_u8(status_byte).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "Invalid status")
-                })?;
+                let status_byte = *data
+                    .get(cursor)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing status"))?;
+                let status = UserStatus::from_u8(status_byte)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid status"))?;
                 Ok(ServerMessage::UpdateStatus { username, status })
             }
 
@@ -371,9 +402,8 @@ fn read_string(data: &[u8], cursor: &mut usize) -> io::Result<String> {
     let string_data = &data[*cursor..*cursor + len];
     *cursor += len;
 
-    String::from_utf8(string_data.to_vec()).map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidData, "Invalid UTF-8")
-    })
+    String::from_utf8(string_data.to_vec())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "Invalid UTF-8"))
 }
 
 // ===== Tests =====
@@ -429,7 +459,9 @@ mod tests {
         let decoded = ServerMessage::from_bytes(&bytes).unwrap();
 
         match decoded {
-            ServerMessage::UserListResponse { users: decoded_users } => {
+            ServerMessage::UserListResponse {
+                users: decoded_users,
+            } => {
                 assert_eq!(decoded_users.len(), 3);
                 assert_eq!(decoded_users[0].0, "alice");
                 assert_eq!(decoded_users[0].1, UserStatus::Available);
@@ -444,7 +476,7 @@ mod tests {
     fn test_get_user_list_serialization() {
         let msg = ServerMessage::GetUserList;
         let bytes = msg.to_bytes();
-        
+
         assert_eq!(bytes.len(), 1);
         assert_eq!(bytes[0], MessageType::GetUserList.to_u8());
 

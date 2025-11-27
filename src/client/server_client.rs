@@ -5,7 +5,6 @@ use std::{
 
 use crate::server::protocol::{ServerMessage, UserStatus};
 
-
 /// Cliente para conectarse al servidor de señalización
 pub struct ServerClient {
     stream: TcpStream,
@@ -17,7 +16,7 @@ impl ServerClient {
         let stream = TcpStream::connect(addr)?;
         stream.set_nonblocking(false)?; // Modo bloqueante
         println!("[Cliente] Conectado al servidor en {}", addr);
-        
+
         Ok(ServerClient { stream })
     }
 
@@ -25,16 +24,14 @@ impl ServerClient {
     pub fn send_message(&mut self, message: &ServerMessage) -> std::io::Result<()> {
         //let data = serde_json::to_vec(message)?;
         let data = message.to_bytes();
-        let len = u32::try_from(data.len())
-            .map_err(|_| std::io::Error::new(
-                std::io::ErrorKind::InvalidData, 
-                "Message too large"
-            ))?;
-        
+        let len = u32::try_from(data.len()).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "Message too large")
+        })?;
+
         self.stream.write_all(&len.to_be_bytes())?;
         self.stream.write_all(&data)?;
         self.stream.flush()?;
-        
+
         Ok(())
     }
 
@@ -44,29 +41,30 @@ impl ServerClient {
         self.stream.read_exact(&mut len_bytes)?;
         let len = u32::from_be_bytes(len_bytes) as usize;
         let mut buffer = vec![0u8; len];
-        
+
         self.stream.read_exact(&mut buffer)?;
-        
+
         //serde_json::from_slice(&buffer)
         //    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-    
-        ServerMessage::from_bytes(&buffer).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+
+        ServerMessage::from_bytes(&buffer)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
     /// Intenta recibir un mensaje sin bloquear
     pub fn try_receive_message(&mut self) -> std::io::Result<Option<ServerMessage>> {
         // Temporalmente hacer no bloqueante
         self.stream.set_nonblocking(true)?;
-        
+
         let result = match self.receive_message() {
             Ok(msg) => Ok(Some(msg)),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
             Err(e) => Err(e),
         };
-        
+
         // Restaurar a bloqueante
         self.stream.set_nonblocking(false)?;
-        
+
         result
     }
 
@@ -78,7 +76,7 @@ impl ServerClient {
             username: username.to_string(),
             sdp: sdp.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -95,7 +93,7 @@ impl ServerClient {
     /// Obtiene la lista de usuarios conectados
     pub fn get_user_list(&mut self) -> std::io::Result<Vec<(String, UserStatus)>> {
         self.send_message(&ServerMessage::GetUserList)?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::UserListResponse { users } => Ok(users),
@@ -115,7 +113,7 @@ impl ServerClient {
             from: from.to_string(),
             to: to.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -136,7 +134,7 @@ impl ServerClient {
             to: to.to_string(),
             sdp: sdp.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -156,7 +154,7 @@ impl ServerClient {
             from: from.to_string(),
             to: to.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -175,7 +173,7 @@ impl ServerClient {
         self.send_message(&ServerMessage::EndCall {
             username: username.to_string(),
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),
@@ -194,7 +192,7 @@ impl ServerClient {
         self.send_message(&ServerMessage::Disconnect {
             username: username.to_string(),
         })?;
-        
+
         Ok(())
     }
 
@@ -204,7 +202,7 @@ impl ServerClient {
             username: username.to_string(),
             status,
         })?;
-        
+
         let response = self.receive_message()?;
         match response {
             ServerMessage::Success { .. } => Ok(()),

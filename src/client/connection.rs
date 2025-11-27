@@ -4,12 +4,9 @@ use std::time::Duration;
 use std::{net::UdpSocket, sync::Arc};
 
 // Eliminamos la dependencia de login_screen ya que la UI maneja el login
-// use crate::client::ui::login_screen; 
+// use crate::client::ui::login_screen;
 use crate::client::packets::rtp::RtpSession;
-use crate::{
-    client::{sdp::Sdp},
-    errors::Error,
-};
+use crate::{client::sdp::Sdp, errors::Error};
 
 #[derive(Clone)]
 pub struct Connection {
@@ -20,7 +17,7 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Crea una conexión SIN pedir el username. 
+    /// Crea una conexión SIN pedir el username.
     /// El nombre de usuario (inicialmente un placeholder) debe ser provisto.
     /// Es ideal para el flujo de la GUI donde el login se hace después.
     pub fn new_for_gui(username: String) -> Result<Self, Error> {
@@ -39,7 +36,7 @@ impl Connection {
                 std::process::exit(0);
             }
         };
-        
+
         Self::create_connection(username)
     }
     */
@@ -80,11 +77,13 @@ impl Connection {
 
         let local_port = local_addr.port();
         println!("[SDP] Socket binded en {}:{}", local_addr.ip(), local_port);
-        socket.set_read_timeout(Some(Duration::from_millis(200))).expect("No se pudo setear el timeout al socket");
+        socket
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("No se pudo setear el timeout al socket");
         let socket = Arc::new(socket);
         // Si el nombre de usuario es un placeholder, se usará "placeholder_user" en el SDP inicial
         let mut sdp_local = Sdp::generate(local_ip, local_port, &username);
-        
+
         //
         // 4. Obtener candidato srflx vía STUN antes de crear la Connection
         //
@@ -106,7 +105,7 @@ impl Connection {
             println!("[SDP] Agregando candidato srflx al SDP…");
             sdp_local.add_candidate(pub_ip, pub_port, "srflx");
         }
-        
+
         let ssrc = RtpSession::generate_ssrc();
         let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
 
@@ -128,21 +127,19 @@ impl Connection {
     /// Útil cuando se crea la conexión antes del login
     pub fn set_username(&mut self, username: String) {
         self.username = username.clone();
-        
+
         // Regenerar el SDP con el nuevo username
-        let local_addr = self.socket.local_addr()
+        let local_addr = self
+            .socket
+            .local_addr()
             .expect("Socket debe tener dirección local");
-        
-        self.sdp_local = Sdp::generate(
-            local_addr.ip(),
-            local_addr.port(),
-            &username
-        );
-        
+
+        self.sdp_local = Sdp::generate(local_addr.ip(), local_addr.port(), &username);
+
         println!("[Connection] Username actualizado a: {}", username);
     }
 
-     pub fn get_public_addr_from_socket(
+    pub fn get_public_addr_from_socket(
         socket: &UdpSocket,
     ) -> Result<(std::net::IpAddr, u16), Error> {
         use std::net::ToSocketAddrs;
@@ -173,9 +170,7 @@ impl Connection {
                     return Err(Error::ConnectionFailed("STUN response inválido".into()));
                 }
 
-                if let Some((ip, port)) =
-                    crate::client::stun::parse_xor_mapped_address(data)
-                {
+                if let Some((ip, port)) = crate::client::stun::parse_xor_mapped_address(data) {
                     return Ok((ip, port));
                 }
 

@@ -12,22 +12,17 @@ pub struct FrameBucket {
     last_seq: Option<u16>,
     first_arrival: Instant,
 }
-pub struct JitterBuffer { 
+pub struct JitterBuffer {
     frames: HashMap<(u32, u32), FrameBucket>, // (timestamp, ssrc)
     timeout: Duration,
 }
 
 impl JitterBuffer {
-
     pub fn new(timeout_ms: u64) -> Self {
         let frames = HashMap::new();
         let timeout = Duration::from_millis(timeout_ms);
-        Self { 
-            frames,
-            timeout,
-        }
+        Self { frames, timeout }
     }
-
 
     pub fn insert(&mut self, ssrc: u32, pkt: RtpPacket) {
         let ts = pkt.header.timestamp;
@@ -35,13 +30,12 @@ impl JitterBuffer {
 
         let key = (ssrc, ts);
 
-        let bucket = self.frames.entry(key)
-            .or_insert_with(|| FrameBucket {
-                packets: BTreeMap::new(),
-                has_marker: false,
-                last_seq: None,
-                first_arrival: Instant::now(),
-            });
+        let bucket = self.frames.entry(key).or_insert_with(|| FrameBucket {
+            packets: BTreeMap::new(),
+            has_marker: false,
+            last_seq: None,
+            first_arrival: Instant::now(),
+        });
 
         bucket.packets.insert(seq, pkt.clone());
 
@@ -51,7 +45,6 @@ impl JitterBuffer {
             bucket.last_seq = Some(seq);
         }
     }
-
 
     pub fn get_frame_ready(&mut self) -> Option<(u32, Vec<u8>)> {
         let now = Instant::now();
@@ -98,6 +91,4 @@ impl JitterBuffer {
 
         Some((ssrc, data))
     }
-
-
 }

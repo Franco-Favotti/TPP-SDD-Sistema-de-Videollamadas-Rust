@@ -1,5 +1,5 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufReader, BufRead, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
 const CREDENTIALS_FILE: &str = "credentials.csv";
@@ -7,7 +7,7 @@ const CREDENTIALS_FILE: &str = "credentials.csv";
 /// Guarda un nuevo usuario en el CSV
 pub fn save_credentials(username: &str, password: &str) -> Result<(), String> {
     let file_exists = Path::new(CREDENTIALS_FILE).exists();
-    
+
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -64,7 +64,7 @@ pub fn validate_credentials(username: &str, password: &str) -> bool {
 /// Devuelve una lista de TODOS los nombres de usuario registrados
 pub fn get_all_usernames() -> Vec<String> {
     let mut users = Vec::new();
-    
+
     if !Path::new(CREDENTIALS_FILE).exists() {
         return users;
     }

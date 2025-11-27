@@ -22,7 +22,7 @@ impl StartScreen {
 
     pub fn update(&mut self, ui: &mut egui::Ui) -> Option<StartAction> {
         let mut action = None;
-        
+
         ui.vertical_centered(|ui| {
             ui.heading("Bienvenido a Bogosoft");
             ui.add_space(20.0);

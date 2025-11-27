@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::{ice::IceAgent, sdp::Sdp};
+use crate::client::{ice::IceAgent, rtcp::rr::RemoteRtcpStats, sdp::Sdp};
 use crate::errors::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -21,6 +21,7 @@ pub struct PeerInfo {
     pub is_active: bool,
     pub ssrc: Option<u32>,
     pub ice_agent: Option<Arc<IceAgent>>,
+    pub remote_stats: Option<RemoteRtcpStats>,
 }
 
 #[derive(Debug)]
@@ -83,6 +84,7 @@ impl PeerState {
             is_active: false,
             ssrc: None,
             ice_agent: Some(ice_agent.clone()),
+            remote_stats: None,
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
@@ -90,8 +92,6 @@ impl PeerState {
             "[Peer] Agregado peer '{}' ({})",
             remote_sdp.ice_ufrag, remote_addr
         );
-
-
 
         let ice_agent_clone = ice_agent.clone();
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
@@ -200,7 +200,6 @@ impl PeerState {
     //             });
     //         }
     //     }
-    
 
     pub fn remove_peer(&mut self, id: &PeerId) {
         if self.peers.remove(id).is_some() {

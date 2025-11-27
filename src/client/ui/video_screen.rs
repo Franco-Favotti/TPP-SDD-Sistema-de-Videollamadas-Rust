@@ -1,15 +1,14 @@
-use crate::client::call::rtc_engine::{EngineEvent};
-use crate::{client::camera::CameraController};
+use crate::client::call::rtc_engine::EngineEvent;
+use crate::client::camera::CameraController;
 use crate::client::camera::RgbFrame;
 use crate::client::peer::SharedPeerState;
 use eframe::egui;
 use std::{
-    sync::{Arc, mpsc::Receiver},
+    sync::{mpsc::Receiver, Arc},
     time::Instant,
 };
 
 pub struct VideoScreen {
- 
     peer_state: SharedPeerState,
 
     camera_controller: Arc<CameraController>,
@@ -27,7 +26,6 @@ pub struct VideoScreen {
 }
 
 impl VideoScreen {
-  
     pub fn new(
         peer_state: SharedPeerState,
         camera_controller: Arc<CameraController>,
@@ -55,7 +53,7 @@ impl VideoScreen {
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
         // 1. Procesar eventos (aquí detectamos si el OTRO cortó)
         self.process_engine_events(ctx);
-        
+
         self.show_notifications(ctx);
         self.process_rgb_frames(ctx);
 
@@ -64,8 +62,8 @@ impl VideoScreen {
             ui.separator();
 
             // 2. Mostrar controles (aquí detectamos si TÚ cortaste)
-            self.show_controls(ui, ctx); 
-            
+            self.show_controls(ui, ctx);
+
             self.show_videos(ui);
             ui.separator();
             ui.label(&self.status);
@@ -125,7 +123,7 @@ impl VideoScreen {
     }
 
     //* Módulo 3: Controles superiores (botones)
-   fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
+    fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.horizontal(|ui| {
             if ui.button("Camara ON").clicked() {
                 self.camera_controller.start_camera();
@@ -135,14 +133,13 @@ impl VideoScreen {
                 self.camera_controller.stop_camera();
                 self.status = "Camara: OFF".to_string();
             }
-            
+
             // BOTÓN FINALIZAR
             if ui.button("Finalizar llamada").clicked() {
                 self.close_requested = true;
             }
         });
     }
-
 
     //* Módulo 4: Procesar frames RGB
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
@@ -155,11 +152,7 @@ impl VideoScreen {
             match &mut self.local_texture {
                 Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
                 None => {
-                    let tex = ctx.load_texture(
-                        "local_cam",
-                        img,
-                        egui::TextureOptions::LINEAR,
-                    );
+                    let tex = ctx.load_texture("local_cam", img, egui::TextureOptions::LINEAR);
                     self.local_texture = Some(tex);
                 }
             }
@@ -174,18 +167,12 @@ impl VideoScreen {
             match &mut self.remote_texture {
                 Some(tex) => tex.set(img, egui::TextureOptions::LINEAR),
                 None => {
-                    let tex = ctx.load_texture(
-                        "remote_cam",
-                        img,
-                        egui::TextureOptions::LINEAR,
-                    );
+                    let tex = ctx.load_texture("remote_cam", img, egui::TextureOptions::LINEAR);
                     self.remote_texture = Some(tex);
                 }
             }
         }
     }
-
-
 
     //* Módulo 5: Mostrar cámaras
     fn show_videos(&mut self, ui: &mut egui::Ui) {
@@ -193,20 +180,14 @@ impl VideoScreen {
             if let Some(tex) = &self.local_texture {
                 ui.group(|ui| {
                     ui.label("Cámara local:");
-                    ui.add(
-                        egui::Image::new(tex)
-                            .fit_to_exact_size(egui::vec2(320.0, 240.0)),
-                    );
+                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
                 });
             }
 
             if let Some(tex) = &self.remote_texture {
                 ui.group(|ui| {
                     ui.label("Remoto:");
-                    ui.add(
-                        egui::Image::new(tex)
-                            .fit_to_exact_size(egui::vec2(320.0, 240.0)),
-                    );
+                    ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(320.0, 240.0)));
                 });
             }
         });

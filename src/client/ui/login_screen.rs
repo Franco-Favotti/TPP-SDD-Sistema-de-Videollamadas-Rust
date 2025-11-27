@@ -30,19 +30,19 @@ impl LoginScreen {
             ui.add(
                 egui::TextEdit::singleline(&mut self.username)
                     .hint_text("Usuario")
-                    .desired_width(200.0)
+                    .desired_width(200.0),
             );
-            
+
             ui.add_space(10.0);
-            
+
             ui.label("Contraseña:");
             ui.add(
                 egui::TextEdit::singleline(&mut self.password)
                     .password(true)
                     .hint_text("Contraseña")
-                    .desired_width(200.0)
+                    .desired_width(200.0),
             );
-            
+
             ui.add_space(20.0);
 
             // Mensaje de error
@@ -70,7 +70,7 @@ impl LoginScreen {
                     } else {
                         action = Some(LoginAction::Login(
                             self.username.clone(),
-                            self.password.clone()
+                            self.password.clone(),
                         ));
                     }
                 }
