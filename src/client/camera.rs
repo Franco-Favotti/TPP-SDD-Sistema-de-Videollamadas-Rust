@@ -158,7 +158,7 @@ pub fn rgb_to_i420(frame: &RgbFrame) -> Vec<u8> {
     let w = frame.width;
     let h = frame.height;
     let rgb = frame.buffer.clone();
-    let stride = w * 3; // RGB interleaved stride
+    let stride = w * 3;
 
     let mut yuv = YuvPlanarImageMut::<u8>::alloc(w, h, YuvChromaSubsampling::Yuv420);
 
@@ -211,7 +211,6 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
         _ => panic!("Formato UV no soportado (entrelazado)"),
     };
 
-    // Conversión segura usize → u32
     let y_stride_u32 = y_stride as u32;
     let u_stride_u32 = u_stride as u32;
     let v_stride_u32 = v_stride as u32;

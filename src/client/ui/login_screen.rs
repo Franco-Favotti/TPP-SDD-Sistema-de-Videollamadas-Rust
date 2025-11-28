@@ -11,6 +11,7 @@ pub struct LoginScreen {
     pub username: String,
     pub password: String,
     pub error_message: String,
+    pub succes_message: String,
 }
 
 impl LoginScreen {
@@ -25,7 +26,6 @@ impl LoginScreen {
             ui.heading("Iniciar Sesión");
             ui.add_space(20.0);
 
-            // Campos de entrada
             ui.label("Nombre de usuario:");
             ui.add(
                 egui::TextEdit::singleline(&mut self.username)
@@ -45,25 +45,25 @@ impl LoginScreen {
 
             ui.add_space(20.0);
 
-            // Mensaje de error
             if !self.error_message.is_empty() {
                 ui.colored_label(egui::Color32::RED, &self.error_message);
                 ui.add_space(10.0);
             }
 
-            // BOTONES CENTRADOS
+            if !self.succes_message.is_empty() {
+                ui.colored_label(egui::Color32::GREEN, &self.succes_message);
+                ui.add_space(10.0);
+            }
+
             ui.horizontal(|ui| {
-                // Calcular espacio necesario para centrar
-                let button_width = 80.0; // Ancho estimado de cada botón
+                let button_width = 80.0;
                 let spacing = ui.spacing().item_spacing.x;
                 let total_buttons_width = (button_width * 2.0) + spacing;
                 let available_width = ui.available_width();
                 let padding = (available_width - total_buttons_width) / 2.0;
 
-                // Agregar padding izquierdo para centrar
                 ui.add_space(padding.max(0.0));
 
-                // Botones
                 if ui.button("Ingresar").clicked() {
                     if self.username.trim().is_empty() || self.password.trim().is_empty() {
                         self.error_message = "Complete todos los campos".to_string();
@@ -85,6 +85,12 @@ impl LoginScreen {
     }
 
     pub fn set_error(&mut self, msg: &str) {
+        self.succes_message.clear();
         self.error_message = msg.to_string();
+    }
+
+    pub fn set_succes(&mut self, msg: &str) {
+        self.error_message.clear();
+        self.succes_message = msg.to_string();
     }
 }

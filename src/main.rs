@@ -1,6 +1,5 @@
 use eframe::NativeOptions;
 use room_rtc::client::camera::CameraController;
-use room_rtc::client::camera::VideoConfig;
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use std::sync::{
@@ -15,12 +14,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("╔════════════════════════════════════════════════════╗");
     println!("║         Bogosoft - Cliente de Videollamadas       ║");
     println!("╚════════════════════════════════════════════════════╝\n");
-    // NOTA: El login ahora se maneja dentro de GuiApp. Se inicia sin usuario.
     let placeholder_username = "placeholder_user".to_string();
     let conexion = Connection::create_connection(placeholder_username)
         .map_err(|e| format!("Error creando conexión: {}", e))?;
 
-    // Solo crea la conexión inicial (sin el nombre de usuario final)
     let conexion = Arc::new(conexion);
     let running = Arc::new(AtomicBool::new(true));
     let camera_controller = Arc::new(CameraController::new());

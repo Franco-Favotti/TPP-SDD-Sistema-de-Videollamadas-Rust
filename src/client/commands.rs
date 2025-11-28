@@ -509,7 +509,7 @@ mod tests {
         let rtp_session = setup_test_rtp_session();
         let running = Arc::new(AtomicBool::new(true));
 
-        add_test_peer(&peer_state, "peer1", false); // inactivo
+        add_test_peer(&peer_state, "peer1", false);
 
         let result = handle_command(
             rtp_session,

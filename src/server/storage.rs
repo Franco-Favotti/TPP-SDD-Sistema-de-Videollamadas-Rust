@@ -71,7 +71,6 @@ pub fn get_all_usernames() -> Vec<String> {
 
     if let Ok(file) = File::open(CREDENTIALS_FILE) {
         let reader = BufReader::new(file);
-        // CORRECCIÓN: Simplificación del bucle
         for line_content in reader.lines().skip(1).flatten() {
             let parts: Vec<&str> = line_content.split(',').collect();
             if !parts.is_empty() {

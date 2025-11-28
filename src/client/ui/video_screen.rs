@@ -51,7 +51,6 @@ impl VideoScreen {
     }
 
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
-        // 1. Procesar eventos (aquí detectamos si el OTRO cortó)
         self.process_engine_events(ctx);
 
         self.show_notifications(ctx);
@@ -61,7 +60,6 @@ impl VideoScreen {
             ui.heading("Bogosoft - Videollamada");
             ui.separator();
 
-            // 2. Mostrar controles (aquí detectamos si TÚ cortaste)
             self.show_controls(ui, ctx);
 
             self.show_videos(ui);
@@ -69,11 +67,9 @@ impl VideoScreen {
             ui.label(&self.status);
         });
 
-        // 3. Devolver true si cualquiera de los dos pidió salir
         self.close_requested
     }
 
-    //* Módulo 1: Eventos (BYE u otros)
     fn process_engine_events(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.event_rx.try_recv() {
             match event {

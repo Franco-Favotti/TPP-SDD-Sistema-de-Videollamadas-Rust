@@ -39,7 +39,6 @@ impl JitterBuffer {
 
         bucket.packets.insert(seq, pkt.clone());
 
-        // Si tiene marker bit → registrar último seq
         if pkt.header.marker {
             bucket.has_marker = true;
             bucket.last_seq = Some(seq);
@@ -50,22 +49,17 @@ impl JitterBuffer {
         let now = Instant::now();
         let mut ready_key: Option<(u32, u32)> = None;
 
-        // 1) Buscar frame listo (solo lectura)
         for (&key, bucket) in self.frames.iter() {
-            // key = (ssrc, timestamp)
 
-            // Si el timeout ya paso se entrega como este el frame
             if now.duration_since(bucket.first_arrival) > self.timeout {
                 ready_key = Some(key);
                 break;
             }
 
-            // Si todavia no llego el marker esperamos
             if !bucket.has_marker {
                 continue;
             }
 
-            // Si llegó marker, revisar si están todos los seq
             if let Some(last_seq) = bucket.last_seq {
                 let first_seq = *bucket.packets.keys().next().unwrap();
                 let expected = (first_seq..=last_seq).count();
@@ -80,7 +74,6 @@ impl JitterBuffer {
 
         let key = ready_key?;
 
-        // Removerlo del hashmap
         let bucket = self.frames.remove(&key)?;
         let (ssrc, _timestamp) = key;
 

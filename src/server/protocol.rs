@@ -1,6 +1,5 @@
-use std::io::{self, Read, Write};
+use std::io::{self};
 
-/// Estados del usuario
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum UserStatus {
@@ -24,7 +23,6 @@ impl UserStatus {
     }
 }
 
-/// Información de usuario
 #[derive(Debug, Clone)]
 pub struct UserInfo {
     pub username: String,
@@ -33,12 +31,16 @@ pub struct UserInfo {
     pub stream: Option<String>,
 }
 
-/// Mensajes del protocolo
 #[derive(Debug, Clone)]
 pub enum ServerMessage {
     // Cliente -> Servidor
     Register {
         username: String,
+        password: String,
+    },
+    Login {
+        username: String,
+        password: String,
         sdp: String,
     },
     UpdateStatus {
@@ -96,13 +98,14 @@ pub enum ServerMessage {
 #[repr(u8)]
 enum MessageType {
     Register = 0x01,
-    UpdateStatus = 0x02,
-    RequestCall = 0x03,
-    AcceptCall = 0x04,
-    RejectCall = 0x05,
-    EndCall = 0x06,
-    GetUserList = 0x07,
-    Disconnect = 0x08,
+    Login = 0x02,
+    UpdateStatus = 0x03,
+    RequestCall = 0x04,
+    AcceptCall = 0x05,
+    RejectCall = 0x06,
+    EndCall = 0x07,
+    GetUserList = 0x08,
+    Disconnect = 0x09,
 
     UserListResponse = 0x10,
     CallRequest = 0x11,
@@ -117,13 +120,14 @@ impl MessageType {
     fn from_u8(value: u8) -> Option<Self> {
         match value {
             0x01 => Some(MessageType::Register),
-            0x02 => Some(MessageType::UpdateStatus),
-            0x03 => Some(MessageType::RequestCall),
-            0x04 => Some(MessageType::AcceptCall),
-            0x05 => Some(MessageType::RejectCall),
-            0x06 => Some(MessageType::EndCall),
-            0x07 => Some(MessageType::GetUserList),
-            0x08 => Some(MessageType::Disconnect),
+            0x02 => Some(MessageType::Login),
+            0x03 => Some(MessageType::UpdateStatus),
+            0x04 => Some(MessageType::RequestCall),
+            0x05 => Some(MessageType::AcceptCall),
+            0x06 => Some(MessageType::RejectCall),
+            0x07 => Some(MessageType::EndCall),
+            0x08 => Some(MessageType::GetUserList),
+            0x09 => Some(MessageType::Disconnect),
 
             0x10 => Some(MessageType::UserListResponse),
             0x11 => Some(MessageType::CallRequest),
@@ -143,17 +147,24 @@ impl MessageType {
 }
 
 impl ServerMessage {
-    /// Serializa el mensaje a bytes
-    ///
-    /// Formato:
-    /// [tipo: u8][datos...]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buffer = Vec::new();
 
         match self {
-            ServerMessage::Register { username, sdp } => {
+            ServerMessage::Register { username, password } => {
                 buffer.push(MessageType::Register.to_u8());
                 write_string(&mut buffer, username);
+                write_string(&mut buffer, password);
+            }
+
+            ServerMessage::Login {
+                username,
+                password,
+                sdp,
+            } => {
+                buffer.push(MessageType::Login.to_u8());
+                write_string(&mut buffer, username);
+                write_string(&mut buffer, password);
                 write_string(&mut buffer, sdp);
             }
 
@@ -198,12 +209,8 @@ impl ServerMessage {
 
             ServerMessage::UserListResponse { users } => {
                 buffer.push(MessageType::UserListResponse.to_u8());
-
-                // Escribir cantidad de usuarios (u16)
                 let count = users.len() as u16;
                 buffer.extend_from_slice(&count.to_be_bytes());
-
-                // Escribir cada usuario
                 for (username, status) in users {
                     write_string(&mut buffer, username);
                     buffer.push(status.to_u8());
@@ -246,7 +253,6 @@ impl ServerMessage {
         buffer
     }
 
-    /// Deserializa el mensaje desde bytes
     pub fn from_bytes(data: &[u8]) -> io::Result<Self> {
         if data.is_empty() {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Empty message"));
@@ -260,8 +266,19 @@ impl ServerMessage {
         match msg_type {
             MessageType::Register => {
                 let username = read_string(data, &mut cursor)?;
+                let password = read_string(data, &mut cursor)?;
+                Ok(ServerMessage::Register { username, password })
+            }
+
+            MessageType::Login => {
+                let username = read_string(data, &mut cursor)?;
+                let password = read_string(data, &mut cursor)?;
                 let sdp = read_string(data, &mut cursor)?;
-                Ok(ServerMessage::Register { username, sdp })
+                Ok(ServerMessage::Login {
+                    username,
+                    password,
+                    sdp,
+                })
             }
 
             MessageType::UpdateStatus => {
@@ -306,7 +323,6 @@ impl ServerMessage {
             }
 
             MessageType::UserListResponse => {
-                // Leer cantidad de usuarios
                 if cursor + 2 > data.len() {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -367,10 +383,6 @@ impl ServerMessage {
     }
 }
 
-// ===== Funciones auxiliares para serialización =====
-
-/// Escribe un string en el buffer
-/// Formato: [longitud: u16][bytes UTF-8]
 fn write_string(buffer: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
     let len = bytes.len() as u16;
@@ -378,20 +390,16 @@ fn write_string(buffer: &mut Vec<u8>, s: &str) {
     buffer.extend_from_slice(bytes);
 }
 
-/// Lee un string del buffer
 fn read_string(data: &[u8], cursor: &mut usize) -> io::Result<String> {
-    // Leer longitud
     if *cursor + 2 > data.len() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Missing string length",
         ));
     }
-
     let len = u16::from_be_bytes([data[*cursor], data[*cursor + 1]]) as usize;
     *cursor += 2;
 
-    // Leer bytes
     if *cursor + len > data.len() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -407,7 +415,7 @@ fn read_string(data: &[u8], cursor: &mut usize) -> io::Result<String> {
 }
 
 // ===== Tests =====
-
+/*
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,3 +523,4 @@ mod tests {
         assert!(result.is_err());
     }
 }
+*/

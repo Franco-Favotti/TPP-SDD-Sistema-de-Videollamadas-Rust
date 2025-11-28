@@ -10,7 +10,6 @@ pub mod rand;
 pub mod rtcp;
 pub mod sdp;
 pub mod server_client;
-pub mod storage;
 pub mod stun;
 pub mod threads;
 pub mod ui;
