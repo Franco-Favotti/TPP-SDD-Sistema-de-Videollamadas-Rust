@@ -189,7 +189,6 @@ pub fn rtp_sender_thread(
         let bytes = packet.to_bytes();
         let _ = socket.send_to(&bytes, addr);
     }
-    println!("[THREAD] Thread de envio a socket finalizado correctamente");
 }
 
 pub fn socket_reader_thread(
@@ -211,6 +210,7 @@ pub fn packet_router_thread(
     rtp_tx: Sender<(SocketAddr, Vec<u8>)>,
     rtcp_tx: Sender<(SocketAddr, Vec<u8>)>,
     stun_tx: Sender<(SocketAddr, Vec<u8>)>,
+    peer_state: SharedPeerState,
 ) {
     for (addr, data) in route_rx {
         // --- 1) STUN SIEMPRE PRIMERO ---
@@ -231,21 +231,33 @@ pub fn packet_router_thread(
             }
         }
 
-        // --- 2) RTCP ---
+        // --- 2) DTLS ---
+        if data.len() > 0 && data[0] >= 20 && data[0] <= 63 {
+            if let Ok(state) = peer_state.lock() {
+                if let Some(peer) = state.get_peer_by_addr(&addr) {
+                    if let Some(tx) = &peer.dtls_tx {
+                        let _ = tx.blocking_send(data);
+                    }
+                }
+            }
+            continue;
+        }
+
+        // --- 3) RTCP ---
         if RtcpPacket::is_rtcp(&data) {
             // println!("[RTCP] Router: recibido desde {:?}", addr);
             let _ = rtcp_tx.send((addr, data));
             continue;
         }
 
-        // --- 3) RTP ---
+        // --- 4) RTP ---
         if RtpPacket::is_rtp(&data) {
             // println!("[SEND_RTP] Enviando RTP a {}", addr);
             let _ = rtp_tx.send((addr, data));
             continue;
         }
 
-        // --- 4) DESCONOCIDO ---
+        // --- 5) DESCONOCIDO ---
         println!(
             "[Router] Paquete desconocido ({} bytes) de {}",
             data.len(),
@@ -319,8 +331,6 @@ pub fn rtcp_sender_thread(
             }
         }
     }
-
-    println!("[THREAD] rtcp_sender_thread finalizado");
 }
 
 pub fn rtcp_handler_thread(
@@ -473,7 +483,7 @@ pub fn rtp_handler_thread(
     remote_ssrc: Arc<Mutex<Option<u32>>>,
 ) {
     for (addr, data) in rtp_rx {
-        let pkt = match RtpPacket::from_bytes(&data) {
+        let mut pkt = match RtpPacket::from_bytes(&data) {
             Ok(p) => p,
             Err(_) => continue,
         };
@@ -526,6 +536,30 @@ pub fn rtp_handler_thread(
                 if let Some(stats) = peer.remote_stats.as_mut() {
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
                 }
+
+                // SRTP Unprotection
+                // println!("[RTP_THREAD] Checking SRTP context for {}", addr);
+                if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                    if let Some(ctx) = ctx_opt.as_mut() {
+                        // println!("[RTP_THREAD] Context found. Unprotecting...");
+                        // Serialize header for authentication (needed for verification)
+                        let header_bytes = pkt.header.to_bytes();
+
+                        match ctx.unprotect(&mut pkt.payload, &header_bytes) {
+                            Ok(_) => {
+                                // Successfully decrypted - continue processing
+                            }
+                            Err(e) => {
+                                eprintln!("[SRTP] ERROR: {}", e);
+                                continue;
+                            }
+                        }
+                    } else {
+                        // println!("[SRTP] Warning: No SRTP context for peer {}", addr);
+                    }
+                } else {
+                    eprintln!("[SRTP] Failed to lock SRTP context for {}", addr);
+                }
             }
         } // acá se libera el lock
 
@@ -540,7 +574,7 @@ pub fn jitter_buffer_thread(
     frame_tx: SyncSender<(u32, Vec<u8>)>,
     running: Arc<AtomicBool>,
 ) {
-    let mut buffer = JitterBuffer::new(25);
+    let mut buffer = JitterBuffer::new(50);
 
     while running.load(Ordering::SeqCst) {
         match rtp_in.recv_timeout(Duration::from_millis(5)) {
@@ -597,7 +631,8 @@ pub fn vp8_decoder_thread(
                 }
             }
             Err(e) => {
-                eprintln!("[DECODE] Error SSRC {}: {:?}", ssrc, e);
+                eprintln!("[DECODE] VP8 ERROR for SSRC {}", ssrc);
+                eprintln!("[DECODE]   Error: {:?}", e);
             }
         }
     }

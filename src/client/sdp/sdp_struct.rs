@@ -58,6 +58,7 @@ pub struct Sdp {
     pub ice_pwd: String,
     pub ice_options: Vec<String>,
     pub candidates: Vec<IceCandidate>,
+    pub fingerprint: String,
 }
 
 impl Sdp {
@@ -112,7 +113,7 @@ impl Sdp {
         self.candidates.push(c);
     }
 
-    pub fn generate(local_ip: IpAddr, port: u16, username: &str) -> Self {
+    pub fn generate(local_ip: IpAddr, port: u16, username: &str, fingerprint: String) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         let session_id = SystemTime::now()
@@ -144,6 +145,7 @@ impl Sdp {
             ice_options: vec!["trickle".into()],
 
             candidates: vec![],
+            fingerprint,
         };
 
         // Agregar candidato host
@@ -171,6 +173,7 @@ impl Sdp {
             ice_pwd: String::new(),
             ice_options: Vec::new(),
             candidates: Vec::new(),
+            fingerprint: String::new(),
         }
     }
 
@@ -196,6 +199,8 @@ impl fmt::Display for Sdp {
             "m={} {} {} {}",
             self.media_type, self.media_port, self.media_proto, self.media_fmt
         )?;
+
+        writeln!(f, "a=fingerprint:SHA-256 {}\n", self.fingerprint)?;
         writeln!(f, "c=IN IP4 {}", self.connection_address)?;
         writeln!(f, "a=ice-ufrag:{}", self.ice_ufrag)?;
         writeln!(f, "a=ice-pwd:{}", self.ice_pwd)?;

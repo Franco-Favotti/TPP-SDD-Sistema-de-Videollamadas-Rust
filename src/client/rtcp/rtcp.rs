@@ -145,14 +145,35 @@ pub fn update_remote_rtcp_stats(
     timestamp: u32,
     arrival: Instant,
 ) {
-    let seq_u32 = seq as u32;
-
     // 1) Paquetes recibidos
     stats.packets_received = stats.packets_received.wrapping_add(1);
 
-    // 2) Highest sequence (sin manejo fino de wrap aún)
-    if seq_u32 > stats.highest_seq {
-        stats.highest_seq = seq_u32;
+    // 2) Highest sequence con manejo de rollover
+    // Usamos "extended sequence number" = (cycles << 16) | seq
+    // donde cycles es el número de veces que seq dio la vuelta (0 → 65535 → 0)
+
+    let seq_u32 = seq as u32;
+    let prev_highest = stats.highest_seq & 0xFFFF; // últimos 16 bits
+    let prev_cycles = stats.highest_seq >> 16; // ciclos anteriores
+
+    // Detectar rollover: si el nuevo seq es mucho menor que el anterior,
+    // probablemente hubo un wrap (ej: 65535 → 0)
+    let cycles = if prev_highest > 32768 && seq_u32 < prev_highest - 32768 {
+        // Rollover detectado
+        prev_cycles + 1
+    } else if seq_u32 < prev_highest && prev_highest - seq_u32 < 32768 {
+        // Paquete fuera de orden (no es rollover)
+        prev_cycles
+    } else {
+        // Caso normal: seq >= prev_highest o diferencia pequeña
+        prev_cycles
+    };
+
+    let extended_seq = (cycles << 16) | seq_u32;
+
+    // Solo actualizamos si el extended_seq es mayor
+    if extended_seq > stats.highest_seq {
+        stats.highest_seq = extended_seq;
     }
 
     // 3) JITTER (RFC 3550)
@@ -175,7 +196,7 @@ pub fn update_remote_rtcp_stats(
     let new_jitter = jitter_i64 + ((d - jitter_i64) / 16);
     stats.jitter = new_jitter.clamp(0, u32::MAX as i64) as u32;
 
-    // 4) CUMULATIVE LOST (simplificado, sin ext. seq. wrap)
+    // 4) CUMULATIVE LOST
     let expected = stats
         .highest_seq
         .wrapping_sub(stats.base_seq)

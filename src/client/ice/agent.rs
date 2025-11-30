@@ -194,7 +194,7 @@ mod ice_agent_tests {
 
     fn create_test_sdp(username: &str, port: u16) -> Sdp {
         let ip: IpAddr = "127.0.0.1".parse().unwrap();
-        Sdp::generate(ip, port, username)
+        Sdp::generate(ip, port, username, "test".into())
     }
 
     fn create_test_socket() -> Arc<UdpSocket> {

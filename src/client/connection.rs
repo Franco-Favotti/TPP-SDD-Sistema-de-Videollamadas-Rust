@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use std::{net::UdpSocket, sync::Arc};
 
+use crate::client::crypto::dtls::DtlsCertificateWrapper;
 use crate::client::packets::rtp::RtpSession;
 use crate::{client::sdp::Sdp, errors::Error};
 
@@ -12,6 +13,7 @@ pub struct Connection {
     pub rtp_session: Arc<RtpSession>,
     pub socket: Arc<UdpSocket>,
     pub username: String,
+    pub dtls_cert: DtlsCertificateWrapper
 }
 
 impl Connection {
@@ -58,7 +60,11 @@ impl Connection {
             .set_read_timeout(Some(Duration::from_millis(200)))
             .expect("No se pudo setear el timeout al socket");
         let socket = Arc::new(socket);
-        let mut sdp_local = Sdp::generate(local_ip, local_port, &username);
+        let dtls_cert = DtlsCertificateWrapper::generate();
+
+
+
+        let mut sdp_local = Sdp::generate(local_ip, local_port, &username, dtls_cert.fingerprint.clone());
 
         let srflx_candidate = match Self::get_public_addr_from_socket(&socket) {
             Ok((pub_ip, pub_port)) => {
@@ -90,6 +96,7 @@ impl Connection {
             rtp_session,
             socket,
             username,
+            dtls_cert,
         })
     }
 
@@ -103,7 +110,7 @@ impl Connection {
             .local_addr()
             .expect("Socket debe tener dirección local");
 
-        self.sdp_local = Sdp::generate(local_addr.ip(), local_addr.port(), &username);
+        self.sdp_local = Sdp::generate(local_addr.ip(), local_addr.port(), &username, self.dtls_cert.fingerprint.clone());
 
         self.sdp_local.candidates = old_candidates;
 

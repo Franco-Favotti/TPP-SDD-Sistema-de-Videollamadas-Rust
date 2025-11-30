@@ -134,6 +134,19 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
 
 fn parse_ice_sdp(value: &str, sdp: &mut Sdp) -> Result<(), String> {
     match value {
+        v if v.starts_with("fingerprint:") => {
+            // Ejemplo: "fingerprint:SHA-256 AA:BB:CC:..."
+            let raw = v.trim_start_matches("fingerprint:").trim();
+
+            // separar el hash del algoritmo
+            let mut parts = raw.split_whitespace();
+            let _algo = parts.next(); // "SHA-256" (no lo usamos pero lo podríamos validar)
+            
+            if let Some(fp) = parts.next() {
+                sdp.fingerprint = fp.to_string();
+            }
+        }
+
         v if v.starts_with("ice-ufrag:") => {
             sdp.ice_ufrag = v.trim_start_matches("ice-ufrag:").to_string();
         }

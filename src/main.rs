@@ -9,7 +9,12 @@ use std::sync::{
 use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let server_addr = "127.0.0.1:8080".to_string();
+    let args: Vec<String> = std::env::args().collect();
+    let server_addr = if args.len() > 1 {
+        args[1].clone()
+    } else {
+        "127.0.0.1:8080".to_string()
+    };
 
     println!("╔════════════════════════════════════════════════════╗");
     println!("║         Bogosoft - Cliente de Videollamadas       ║");

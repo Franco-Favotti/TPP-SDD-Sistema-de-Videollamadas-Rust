@@ -62,6 +62,7 @@ pub enum ServerMessage {
     },
     EndCall {
         username: String,
+        other_user: String,
     },
     GetUserList,
     Disconnect {
@@ -193,9 +194,13 @@ impl ServerMessage {
                 write_string(&mut buffer, to);
             }
 
-            ServerMessage::EndCall { username } => {
+            ServerMessage::EndCall {
+                username,
+                other_user,
+            } => {
                 buffer.push(MessageType::EndCall.to_u8());
                 write_string(&mut buffer, username);
+                write_string(&mut buffer, other_user);
             }
 
             ServerMessage::GetUserList => {
@@ -310,12 +315,16 @@ impl ServerMessage {
                 Ok(ServerMessage::RejectCall { from, to })
             }
 
+            MessageType::GetUserList => Ok(ServerMessage::GetUserList),
+
             MessageType::EndCall => {
                 let username = read_string(data, &mut cursor)?;
-                Ok(ServerMessage::EndCall { username })
+                let other_user = read_string(data, &mut cursor)?;
+                Ok(ServerMessage::EndCall {
+                    username,
+                    other_user,
+                })
             }
-
-            MessageType::GetUserList => Ok(ServerMessage::GetUserList),
 
             MessageType::Disconnect => {
                 let username = read_string(data, &mut cursor)?;

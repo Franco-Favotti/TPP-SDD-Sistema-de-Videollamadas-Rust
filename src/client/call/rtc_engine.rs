@@ -189,8 +189,26 @@ impl RtcEngine {
 
                     for peer in peers {
                         for pkt in &batch {
-                            let _ =
-                                sender_tx.send((peer.remote_addr, NetworkPacket::Rtp(pkt.clone())));
+                            let mut packet_to_send = pkt.clone();
+
+                            // SRTP Protection
+                            if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                                if let Some(ctx) = ctx_opt.as_mut() {
+                                    // Serialize header for authentication
+                                    let header_bytes = packet_to_send.header.to_bytes();
+
+                                    // Protect payload (encrypt + auth tag)
+                                    if let Err(e) =
+                                        ctx.protect(&mut packet_to_send.payload, &header_bytes)
+                                    {
+                                        eprintln!("[SRTP] Error protecting packet: {}", e);
+                                        continue;
+                                    }
+                                }
+                            }
+
+                            let _ = sender_tx
+                                .send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
                         }
                     }
                 }
@@ -233,9 +251,12 @@ impl RtcEngine {
             std::thread::spawn(move || socket_reader_thread(running, socket, route_tx));
         }
 
-        // Router -> RTP / RTCP / STUN
+        // Router -> RTP / RTCP / STUN / DTLS
         {
-            std::thread::spawn(move || packet_router_thread(route_rx, rtp_tx, rtcp_tx, stun_tx));
+            let peer_state = peer_state.clone();
+            std::thread::spawn(move || {
+                packet_router_thread(route_rx, rtp_tx, rtcp_tx, stun_tx, peer_state)
+            });
         }
 
         // STUN handler

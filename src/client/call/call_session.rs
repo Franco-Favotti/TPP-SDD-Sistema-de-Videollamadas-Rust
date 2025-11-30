@@ -24,7 +24,7 @@ impl CallSession {
         local_sdp: Sdp,
         remote_sdp: Sdp,
     ) -> (Self, UiReceivers, Receiver<EngineEvent>) {
-        let peer_state = create_peer_state(local_sdp.clone(), connection.socket.clone());
+        let peer_state = create_peer_state(local_sdp.clone(), connection.socket.clone(), connection.dtls_cert.clone());
         let running = Arc::new(AtomicBool::new(true));
         {
             let mut ps = peer_state.lock().unwrap();

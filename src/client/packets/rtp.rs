@@ -38,6 +38,33 @@ impl RtpHeader {
             ssrc,
         }
     }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut header = Vec::new();
+
+        // Byte 0: V(2) | P(1) | X(1) | CC(4)
+        let b0 = (self.version << 6)
+            | ((self.padding as u8) << 5)
+            | ((self.extension as u8) << 4)
+            | (self.csrc_count & 0b0000_1111);
+
+        // Byte 1: M(1) | PT(7)
+        let b1 = ((self.marker as u8) << 7) | (self.payload_type & 0b0111_1111);
+
+        header.push(b0);
+        header.push(b1);
+
+        // Sequence number (2 bytes)
+        header.extend_from_slice(&self.sequence_number.to_be_bytes());
+
+        // Timestamp (4 bytes)
+        header.extend_from_slice(&self.timestamp.to_be_bytes());
+
+        // SSRC (4 bytes)
+        header.extend_from_slice(&self.ssrc.to_be_bytes());
+
+        header
+    }
 }
 
 #[derive(Debug, Clone)]

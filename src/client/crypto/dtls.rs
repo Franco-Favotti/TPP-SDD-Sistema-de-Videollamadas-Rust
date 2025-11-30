@@ -1,0 +1,25 @@
+use webrtc_dtls::crypto::Certificate;
+use sha2::{Sha256, Digest};
+
+#[derive(Clone, Debug)]
+pub struct DtlsCertificateWrapper {
+    pub cert: Certificate,
+    pub fingerprint: String,
+}
+
+impl DtlsCertificateWrapper {
+    pub fn generate() -> Self {
+        // Genera par de claves + certificado X.509 auto-firmado
+        let cert = Certificate::generate_self_signed(vec!["bogosoft".into()]).expect("No se pudo generar un certificado DTLS");
+
+        // Obtener certificado en DER
+        let der = &cert.certificate[0].as_ref(); // Esto es &[u8]
+        let mut hasher = Sha256::new();
+        hasher.update(der);
+        let hash = hasher.finalize();
+        let fingerprint = hash.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(":");
+
+
+        Self { cert, fingerprint }
+    }
+}

@@ -40,8 +40,8 @@ impl VideoConfig {
 }
 
 pub const VIDEO_CONFIG: VideoConfig = VideoConfig {
-    width: 640,
-    height: 480,
+    width: 1280,
+    height: 720,
     fps: 30,
     bitrate: 300_000,
     payload_size: 1400,

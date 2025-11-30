@@ -6,11 +6,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::{ice::IceAgent, rtcp::rr::RemoteRtcpStats, sdp::Sdp};
+use crate::client::{
+    crypto::dtls::DtlsCertificateWrapper, ice::IceAgent, rtcp::rr::RemoteRtcpStats, sdp::Sdp,
+};
 use crate::errors::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PeerId(pub String);
+
+use crate::client::crypto::srtp::SrtpContext;
 
 #[derive(Debug, Clone)]
 pub struct PeerInfo {
@@ -22,14 +26,8 @@ pub struct PeerInfo {
     pub ssrc: Option<u32>,
     pub ice_agent: Option<Arc<IceAgent>>,
     pub remote_stats: Option<RemoteRtcpStats>,
-}
-
-#[derive(Debug)]
-pub struct VP8FrameBuffer {
-    pub data: Vec<u8>,
-    pub timestamp: u32,
-    pub started: bool,
-    pub received_time: Instant,
+    pub srtp_context: Arc<Mutex<Option<SrtpContext>>>,
+    pub dtls_tx: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 }
 
 #[derive(Debug)]
@@ -39,16 +37,18 @@ pub struct PeerState {
     pub peers: HashMap<PeerId, PeerInfo>,
     pub stun_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
     pub last_event: Option<(String, Instant)>,
+    pub dtls_cert: DtlsCertificateWrapper,
 }
 
 impl PeerState {
-    pub fn new(local_sdp: Sdp, socket: Arc<UdpSocket>) -> Self {
+    pub fn new(local_sdp: Sdp, socket: Arc<UdpSocket>, dtls_cert: DtlsCertificateWrapper) -> Self {
         PeerState {
             local_sdp,
             socket,
             peers: HashMap::new(),
             stun_tx: None,
             last_event: None,
+            dtls_cert,
         }
     }
 
@@ -76,6 +76,13 @@ impl PeerState {
                 "No hay candidatos remotos".to_string(),
             ))?;
 
+        // Create shared SRTP context container
+        let srtp_context = Arc::new(Mutex::new(None));
+        let srtp_context_clone = srtp_context.clone();
+
+        // Create DTLS demux channel
+        let (dtls_tx, dtls_rx) = tokio::sync::mpsc::channel(100);
+
         let peer_info = PeerInfo {
             id: peer_id.clone(),
             remote_addr,
@@ -85,6 +92,8 @@ impl PeerState {
             ssrc: None,
             ice_agent: Some(ice_agent.clone()),
             remote_stats: None,
+            srtp_context,
+            dtls_tx: Some(dtls_tx),
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
@@ -95,6 +104,8 @@ impl PeerState {
 
         let ice_agent_clone = ice_agent.clone();
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
+        // Fix: Clone certificate wrapper to avoid capturing `self`
+        let cert_wrapper = self.dtls_cert.clone();
 
         thread::spawn(move || {
             println!(
@@ -105,7 +116,117 @@ impl PeerState {
             match ice_agent_clone.start_connectivity_checks() {
                 Ok(_) => {
                     println!("[ICE Background] Conectado con '{}'", remote_ufrag);
+
+                    let std_socket = socket.try_clone().expect("No se pudo clonar el socket");
+                    std_socket
+                        .set_nonblocking(true)
+                        .expect("No se pudo poner no bloqueante");
+
+                    let rt =
+                        tokio::runtime::Runtime::new().expect("No se pudo crear runtime Tokio");
+
+                    rt.block_on(async move {
+                        use std::sync::Arc;
+                        use tokio::net::UdpSocket as TokioUdpSocket;
+                        use webrtc_dtls::{
+                            config::{Config as DtlsConfig, ExtendedMasterSecretType},
+                            conn::DTLSConn,
+                        };
+                        // Import trait to enable export_keying_material
+                        use webrtc_util::KeyingMaterialExporter;
+                        use crate::client::crypto::srtp::SrtpContext;
+                        use crate::client::network::packet_conn::PacketConn;
+
+                        let tokio_socket =
+                            TokioUdpSocket::from_std(std_socket).expect("Tokio socket");
+                        let tokio_socket_arc = Arc::new(tokio_socket);
+
+                        // Use PacketConn instead of raw socket
+                        let packet_conn = PacketConn::new(
+                            tokio_socket_arc.clone(),
+                            remote_addr,
+                            dtls_rx,
+                        );
+                        
+                        let conn = Arc::new(packet_conn);
+
+                        let config = DtlsConfig {
+                            certificates: vec![cert_wrapper.cert.clone()],
+                            extended_master_secret: ExtendedMasterSecretType::Require,
+                            flight_interval: Duration::from_millis(100),
+                            insecure_skip_verify: true,
+                            ..Default::default()
+                        };
+
+                        // Determine DTLS role based on ufrag comparison (simple tie-breaker)
+                        // If local_ufrag > remote_ufrag, we are Client (active)
+                        // Else, we are Server (passive)
+                        let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
+                        println!("[DTLS] Role: {}", if is_client { "Client" } else { "Server" });
+
+                        match DTLSConn::new(conn.clone(), config, is_client, None).await {
+                            Ok(dtls_conn) => {
+                                println!("[DTLS] Handshake completado 🎉");
+
+                                // Export SRTP keys using RFC 5705
+                                // Label: "EXTRACTOR-dtls_srtp"
+                                // Length: 60 bytes (2 * (16 byte key + 14 byte salt)) for AES_CM_128_HMAC_SHA1_80
+                                // Get state which implements KeyingMaterialExporter
+                                let state = dtls_conn.connection_state().await;
+                                
+                                // Export SRTP keys using RFC 5705
+                                // Label: "EXTRACTOR-dtls_srtp"
+                                // Length: 60 bytes (2 * (16 byte key + 14 byte salt)) for AES_CM_128_HMAC_SHA1_80
+                                let keying_material = state.export_keying_material("EXTRACTOR-dtls_srtp", &[], 60).await;
+                                
+                                match keying_material {
+                                    Ok(keys) => {
+                                        println!("[DTLS] SRTP keys extraídas correctamente ({} bytes) ✅", keys.len());
+                                        
+                                        // Split keys (Client Write Key, Server Write Key, Client Write Salt, Server Write Salt)
+                                        // Assuming AES_CM_128_HMAC_SHA1_80: Key=16, Salt=14
+                                        // Total 60 bytes: [ClientKey(16)][ServerKey(16)][ClientSalt(14)][ServerSalt(14)]
+                                        
+                                        if keys.len() == 60 {
+                                            let client_key = keys[0..16].to_vec();
+                                            let server_key = keys[16..32].to_vec();
+                                            let client_salt = keys[32..46].to_vec();
+                                            let server_salt = keys[46..60].to_vec();
+
+                                            // Determine which is local and which is remote based on DTLS role
+                                            let (local_key, local_salt, remote_key, remote_salt) = if is_client {
+                                                (client_key, client_salt, server_key, server_salt)
+                                            } else {
+                                                (server_key, server_salt, client_key, client_salt)
+                                            };
+                                            
+                                            let context = SrtpContext::new(
+                                                local_key,
+                                                local_salt,
+                                                remote_key,
+                                                remote_salt,
+                                            );
+
+                                            // Store in shared memory
+                                            let mut ctx_lock = srtp_context_clone.lock().unwrap();
+                                            *ctx_lock = Some(context);
+                                            println!("[DTLS] Contexto SRTP guardado en PeerInfo");
+                                        } else {
+                                            eprintln!("[DTLS] Longitud de llaves inesperada: {}", keys.len());
+                                        }
+                                    }
+                                    Err(e) => {
+                                        eprintln!("[DTLS] Error extrayendo SRTP keys: {:?}", e);
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("[DTLS] Falló el handshake: {:?}", e);
+                            }
+                        }
+                    });
                 }
+
                 Err(e) => {
                     eprintln!(
                         "[ICE Background] Falló conexión con '{}': {}",
@@ -217,8 +338,12 @@ impl PeerState {
 
 pub type SharedPeerState = Arc<Mutex<PeerState>>;
 
-pub fn create_peer_state(local_sdp: Sdp, socket: Arc<UdpSocket>) -> SharedPeerState {
-    Arc::new(Mutex::new(PeerState::new(local_sdp, socket)))
+pub fn create_peer_state(
+    local_sdp: Sdp,
+    socket: Arc<UdpSocket>,
+    dlts_cert: DtlsCertificateWrapper,
+) -> SharedPeerState {
+    Arc::new(Mutex::new(PeerState::new(local_sdp, socket, dlts_cert)))
 }
 
 // #[cfg(test)]

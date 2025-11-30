@@ -2,17 +2,25 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        mpsc::{channel, Sender},
+        Arc, Mutex,
+    },
     thread,
+    time::Duration,
 };
+
+use native_tls::{TlsAcceptor, TlsStream};
 
 use crate::server::protocol::{ServerMessage, UserInfo, UserStatus};
 use crate::server::storage;
+use crate::server::tls_config;
 
 pub struct Server {
     users: Arc<Mutex<HashMap<String, UserInfo>>>,
-    connections: Arc<Mutex<HashMap<String, TcpStream>>>,
+    connections: Arc<Mutex<HashMap<String, Sender<ServerMessage>>>>,
     listener: TcpListener,
+    tls_acceptor: Arc<TlsAcceptor>,
 }
 
 impl Server {
@@ -20,22 +28,39 @@ impl Server {
         let listener = TcpListener::bind(addr)?;
         println!("[Servidor] Escuchando en {}", addr);
 
+        // Cargar configuración TLS
+        let tls_acceptor = tls_config::create_tls_acceptor("certs/cert.pem", "certs/key.pem")
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+
+        println!("[Servidor] TLS habilitado");
+
         Ok(Server {
             users: Arc::new(Mutex::new(HashMap::new())),
             connections: Arc::new(Mutex::new(HashMap::new())),
             listener,
+            tls_acceptor: Arc::new(tls_acceptor),
         })
     }
 
     pub fn start(&self) -> std::io::Result<()> {
         for stream in self.listener.incoming() {
             match stream {
-                Ok(stream) => {
+                Ok(tcp_stream) => {
                     let users = self.users.clone();
                     let connections = self.connections.clone();
+                    let acceptor = self.tls_acceptor.clone();
+
                     thread::spawn(move || {
-                        if let Err(e) = handle_client(stream, users, connections) {
-                            eprintln!("[Servidor] Error manejando cliente: {}", e);
+                        // Realizar handshake TLS
+                        match acceptor.accept(tcp_stream) {
+                            Ok(tls_stream) => {
+                                if let Err(e) = handle_client(tls_stream, users, connections) {
+                                    eprintln!("[Servidor] Error manejando cliente: {}", e);
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!("[Servidor] Error en handshake TLS: {}", e);
+                            }
                         }
                     });
                 }
@@ -49,50 +74,98 @@ impl Server {
 }
 
 fn handle_client(
-    mut stream: TcpStream,
+    mut stream: TlsStream<TcpStream>,
     users: Arc<Mutex<HashMap<String, UserInfo>>>,
-    connections: Arc<Mutex<HashMap<String, TcpStream>>>,
+    connections: Arc<Mutex<HashMap<String, Sender<ServerMessage>>>>,
 ) -> std::io::Result<()> {
-    let peer_addr = stream.peer_addr()?;
+    let peer_addr = stream.get_ref().peer_addr()?;
     println!("[Servidor] Nueva conexión desde: {}", peer_addr);
 
+    // Crear channel para este cliente
+    let (tx, rx) = channel::<ServerMessage>();
+
+    // Configurar stream como no bloqueante
+    if let Err(e) = stream.get_ref().set_nonblocking(true) {
+        eprintln!("[Servidor] Error setting non-blocking: {}", e);
+        return Ok(());
+    }
+
+    // Buffer interno para lecturas parciales
+    let mut buffer = Vec::new();
+    let mut temp_buf = [0u8; 2048];
     let mut current_user: Option<String> = None;
 
+    // Loop principal (Single Thread)
     loop {
-        let mut len_bytes = [0u8; 4];
-        if stream.read_exact(&mut len_bytes).is_err() {
-            break;
-        }
-
-        let len = u32::from_be_bytes(len_bytes) as usize;
-        let mut buffer = vec![0u8; len];
-
-        if stream.read_exact(&mut buffer).is_err() {
-            break;
-        }
-
-        let message: ServerMessage = match ServerMessage::from_bytes(&buffer) {
-            Ok(msg) => msg,
-            Err(e) => {
-                eprintln!("[Servidor] Error deserializando: {}", e);
-                continue;
+        // 1. Intentar LEER del socket (Non-blocking)
+        match stream.read(&mut temp_buf) {
+            Ok(0) => {
+                // Conexión cerrada
+                break;
             }
-        };
+            Ok(n) => {
+                buffer.extend_from_slice(&temp_buf[..n]);
 
-        let response = process_message(
-            message,
-            &users,
-            &connections,
-            &mut current_user,
-            &peer_addr,
-            &mut stream,
-        );
+                // Intentar procesar mensajes completos del buffer
+                loop {
+                    if buffer.len() < 4 {
+                        break;
+                    }
 
-        if let Some(resp) = response {
-            if send_message(&mut stream, &resp).is_err() {
+                    let len_bytes = [buffer[0], buffer[1], buffer[2], buffer[3]];
+                    let len = u32::from_be_bytes(len_bytes) as usize;
+
+                    if buffer.len() < 4 + len {
+                        break; // Mensaje incompleto
+                    }
+
+                    // Extraer mensaje
+                    let msg_data = buffer[4..4 + len].to_vec();
+                    buffer.drain(0..4 + len);
+
+                    match ServerMessage::from_bytes(&msg_data) {
+                        Ok(message) => {
+                            let response = process_message(
+                                message,
+                                &users,
+                                &connections,
+                                &mut current_user,
+                                &peer_addr,
+                                &tx,
+                            );
+
+                            if let Some(resp) = response {
+                                if send_message(&mut stream, &resp).is_err() {
+                                    return Ok(()); // Error enviando, cerrar
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("[Servidor] Error deserializando: {}", e);
+                            // Si falla deserialización, probablemente deberíamos cerrar o limpiar buffer
+                            // Por ahora seguimos
+                        }
+                    }
+                }
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                // No hay datos, continuar
+            }
+            Err(e) => {
+                eprintln!("[Servidor] Error leyendo: {}", e);
                 break;
             }
         }
+
+        // 2. Intentar ENVIAR notificaciones pendientes (Non-blocking)
+        while let Ok(msg) = rx.try_recv() {
+            if send_message(&mut stream, &msg).is_err() {
+                return Ok(()); // Error enviando, cerrar
+            }
+        }
+
+        // 3. Pequeña pausa para no quemar CPU
+        thread::sleep(Duration::from_millis(5));
     }
 
     if let Some(username) = current_user {
@@ -117,10 +190,10 @@ fn handle_client(
 fn process_message(
     message: ServerMessage,
     users: &Arc<Mutex<HashMap<String, UserInfo>>>,
-    connections: &Arc<Mutex<HashMap<String, TcpStream>>>,
+    connections: &Arc<Mutex<HashMap<String, Sender<ServerMessage>>>>,
     current_user: &mut Option<String>,
     peer_addr: &std::net::SocketAddr,
-    stream: &mut TcpStream,
+    stream: &Sender<ServerMessage>,
 ) -> Option<ServerMessage> {
     match message {
         ServerMessage::Register { username, password } => {
@@ -170,24 +243,18 @@ fn process_message(
 
                 *current_user = Some(username.clone());
 
+                // Registrar el sender del channel en connections
                 let mut conn_guard = connections.lock().unwrap();
-                if let Ok(stream_clone) = stream.try_clone() {
-                    conn_guard.insert(username.clone(), stream_clone);
-                }
+                conn_guard.insert(username.clone(), stream.clone());
                 drop(conn_guard);
 
                 println!("[Servidor] Login exitoso: {}", username);
 
-                let _ = send_message(
-                    stream,
-                    &ServerMessage::Success {
-                        message: "Login exitoso".to_string(),
-                    },
-                );
-
                 broadcast_user_list(users, connections);
 
-                None
+                Some(ServerMessage::Success {
+                    message: "Login exitoso".to_string(),
+                })
             } else {
                 Some(ServerMessage::Error {
                     message: "Credenciales inválidas".to_string(),
@@ -201,16 +268,11 @@ fn process_message(
                 user.status = status;
                 drop(users_guard);
 
-                let _ = send_message(
-                    stream,
-                    &ServerMessage::Success {
-                        message: "Estado actualizado".to_string(),
-                    },
-                );
-
                 broadcast_user_list(users, connections);
 
-                None
+                Some(ServerMessage::Success {
+                    message: "Estado actualizado".to_string(),
+                })
             } else {
                 Some(ServerMessage::Error {
                     message: "Usuario no logueado".to_string(),
@@ -240,26 +302,22 @@ fn process_message(
 
                         drop(users_guard);
 
-                        let mut conn_guard = connections.lock().unwrap();
-                        if let Some(target_stream) = conn_guard.get_mut(&to) {
+                        let conn_guard = connections.lock().unwrap();
+                        if let Some(target_sender) = conn_guard.get(&to) {
                             let notification = ServerMessage::CallRequest {
                                 from: from.clone(),
                                 sdp: caller_sdp,
                             };
-                            let _ = send_message(target_stream, &notification);
+                            // Enviar al channel del target
+                            let _ = target_sender.send(notification);
                         }
                         drop(conn_guard);
 
-                        let _ = send_message(
-                            stream,
-                            &ServerMessage::Success {
-                                message: format!("Llamando a {}", to),
-                            },
-                        );
-
                         broadcast_user_list(users, connections);
 
-                        None
+                        Some(ServerMessage::Success {
+                            message: format!("Llamando a {}", to),
+                        })
                     } else {
                         Some(ServerMessage::Error {
                             message: "Error interno".to_string(),
@@ -278,17 +336,14 @@ fn process_message(
         }
 
         ServerMessage::AcceptCall { from, to, sdp } => {
-            let mut conn_guard = connections.lock().unwrap();
-            if let Some(caller_stream) = conn_guard.get_mut(&from) {
-                if let Ok(mut stream_clone) = caller_stream.try_clone() {
-                    let notification = ServerMessage::CallAccepted {
-                        from: to.clone(),
-                        sdp,
-                    };
-                    thread::spawn(move || {
-                        let _ = send_message(&mut stream_clone, &notification);
-                    });
-                }
+            let conn_guard = connections.lock().unwrap();
+            if let Some(caller_sender) = conn_guard.get(&from) {
+                let notification = ServerMessage::CallAccepted {
+                    from: to.clone(),
+                    sdp,
+                };
+                // Enviar al channel del caller
+                let _ = caller_sender.send(notification);
             }
             Some(ServerMessage::Success {
                 message: "Llamada aceptada".to_string(),
@@ -305,48 +360,51 @@ fn process_message(
             }
             drop(users_guard);
 
-            let mut conn_guard = connections.lock().unwrap();
-            if let Some(caller_stream) = conn_guard.get_mut(&from) {
-                let _ = send_message(
-                    caller_stream,
-                    &ServerMessage::CallRejected { from: to.clone() },
-                );
+            let conn_guard = connections.lock().unwrap();
+            if let Some(caller_sender) = conn_guard.get(&from) {
+                let _ = caller_sender.send(ServerMessage::CallRejected { from: to.clone() });
             }
             drop(conn_guard);
 
-            let _ = send_message(
-                stream,
-                &ServerMessage::Success {
-                    message: "Llamada rechazada".to_string(),
-                },
-            );
+            broadcast_user_list(users, connections);
+
+            Some(ServerMessage::Success {
+                message: "Llamada rechazada".to_string(),
+            })
+        }
+
+        ServerMessage::EndCall {
+            username,
+            other_user,
+        } => {
+            let mut users_guard = users.lock().unwrap();
+
+            // Liberar al que cortó
+            if let Some(user) = users_guard.get_mut(&username) {
+                user.status = UserStatus::Available;
+            }
+
+            // Liberar al otro
+            if let Some(user) = users_guard.get_mut(&other_user) {
+                user.status = UserStatus::Available;
+            }
+
+            drop(users_guard);
+
+            // Notificar al otro que la llamada terminó
+            let conn_guard = connections.lock().unwrap();
+            if let Some(other_sender) = conn_guard.get(&other_user) {
+                let _ = other_sender.send(ServerMessage::CallEnded {
+                    from: username.clone(),
+                });
+            }
+            drop(conn_guard);
 
             broadcast_user_list(users, connections);
 
-            None
-        }
-
-        ServerMessage::EndCall { username } => {
-            let mut users_guard = users.lock().unwrap();
-            if let Some(user) = users_guard.get_mut(&username) {
-                user.status = UserStatus::Available;
-                drop(users_guard);
-
-                let _ = send_message(
-                    stream,
-                    &ServerMessage::Success {
-                        message: "Llamada finalizada".to_string(),
-                    },
-                );
-
-                broadcast_user_list(users, connections);
-
-                None
-            } else {
-                Some(ServerMessage::Error {
-                    message: "Usuario no encontrado".to_string(),
-                })
-            }
+            Some(ServerMessage::Success {
+                message: "Llamada finalizada".to_string(),
+            })
         }
 
         ServerMessage::Disconnect { username } => {
@@ -383,7 +441,7 @@ fn build_full_user_list(
 
 fn broadcast_user_list(
     users: &Arc<Mutex<HashMap<String, UserInfo>>>,
-    connections: &Arc<Mutex<HashMap<String, TcpStream>>>,
+    connections: &Arc<Mutex<HashMap<String, Sender<ServerMessage>>>>,
 ) {
     {
         let conn_guard = connections.lock().unwrap();
@@ -395,22 +453,13 @@ fn broadcast_user_list(
     let list = build_full_user_list(users);
     let message = ServerMessage::UserListResponse { users: list };
 
-    let data = message.to_bytes();
-    let len_bytes = (data.len() as u32).to_be_bytes();
-
-    let mut conn_guard = connections.lock().unwrap();
+    let conn_guard = connections.lock().unwrap();
 
     if !conn_guard.is_empty() {
-        for (username, stream) in conn_guard.iter_mut() {
-            if let Err(e) = stream
-                .write_all(&len_bytes)
-                .and_then(|_| stream.write_all(&data))
-                .and_then(|_| stream.flush())
-            {
-                eprintln!(
-                    "[Broadcast] Error enviando actualización a {}: {}",
-                    username, e
-                );
+        for (username, sender) in conn_guard.iter() {
+            // Enviar mensaje a través del channel
+            if sender.send(message.clone()).is_err() {
+                eprintln!("[Broadcast] Error enviando actualización a {}", username);
             }
         }
         println!(
@@ -420,7 +469,7 @@ fn broadcast_user_list(
     }
 }
 
-fn send_message(stream: &mut TcpStream, message: &ServerMessage) -> std::io::Result<()> {
+fn send_message(stream: &mut TlsStream<TcpStream>, message: &ServerMessage) -> std::io::Result<()> {
     let data = message.to_bytes();
     let len = u32::try_from(data.len())
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Mensaje muy grande"))?;

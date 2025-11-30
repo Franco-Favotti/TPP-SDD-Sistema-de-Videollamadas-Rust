@@ -41,6 +41,7 @@ pub struct GuiApp {
     server_addr: String,
 
     current_call: Option<CallSession>,
+    remote_username: Option<String>,
 }
 
 impl GuiApp {
@@ -60,33 +61,32 @@ impl GuiApp {
 
             server_addr,
 
+            current_call: None,
+            remote_username: None,
+            server_client: None,
+
             start_screen: Some(StartScreen::new()),
             register_screen: Some(RegisterScreen::new()),
             login_screen: Some(LoginScreen::new()),
             user_list_screen: None,
             video_screen: None,
 
-            current_call: None,
-            server_client: None,
         }
     }
 
     /// Función auxiliar para iniciar la pantalla de video cuando se acepta una llamada
-    fn transition_to_video(&mut self, remote_sdp: String) -> Result<(), String> {
-        let remote_sdp_parsed = match parse_sdp_from_string(&remote_sdp) {
-            Ok(sdp) => sdp,
-            Err(e) => {
-                eprintln!("[GUI] Error parseando SDP remoto: {}", e);
-                return Err(format!("Error parseando SDP: {}", e));
-            }
-        };
+    fn transition_to_video(&mut self, remote_sdp_str: String, remote_user: String) -> Result<(), String> {
+        let remote_sdp = parse_sdp_from_string(&remote_sdp_str)
+            .map_err(|e| format!("Error parseando SDP remoto: {}", e))?;
+        
+        self.remote_username = Some(remote_user);
 
         // Iniciar sesión de llamada (WebRTC, Audio/Video, Networking UDP)
         let (call, ui_receivers, event_rx) = CallSession::new(
             self.connection.clone(),
             self.camera_controller.clone(),
             self.sdp_local.clone(),
-            remote_sdp_parsed,
+            remote_sdp,
         );
 
         // Crear pantalla de video
@@ -238,8 +238,8 @@ impl eframe::App for GuiApp {
                                             eprintln!("[GUI] Error iniciando llamada: {}", e);
                                         }
                                     }
-                                    CallAction::CallAccepted(_, sdp) => {
-                                        if let Err(e) = self.transition_to_video(sdp) {
+                                    CallAction::CallAccepted(remote_user, sdp) => {
+                                        if let Err(e) = self.transition_to_video(sdp, remote_user) {
                                             eprintln!("[GUI] Error iniciando video saliente: {}", e);
                                         }
                                     }
@@ -247,7 +247,7 @@ impl eframe::App for GuiApp {
                                         let local_sdp = self.sdp_local.to_string();
                                         match screen.accept_call(&from, &sdp, &local_sdp) {
                                             Ok(_) => {
-                                                if let Err(e) = self.transition_to_video(sdp) {
+                                                if let Err(e) = self.transition_to_video(sdp, from) {
                                                     eprintln!("[GUI] Error iniciando video entrante: {}", e);
                                                 }
                                             }
@@ -273,19 +273,16 @@ impl eframe::App for GuiApp {
                                     if let Ok(mut client_guard) = server_client.lock() {
                                         if let Some(ref mut client) = *client_guard {
                                             if let Some(username) = &self.username {
-                                                let _ = client.end_call(username);
+                                                if let Some(remote) = &self.remote_username {
+                                                    let _ = client.end_call(username, remote);
+                                                }
                                             }
                                         }
                                     }
                                 }
 
-                                if let Some(u) = &self.username {
-                                    let server_client = self.server_client.clone().unwrap();
-                                    self.user_list_screen = Some(UserListScreen::new(
-                                        u.clone(),
-                                        &self.server_addr,
-                                        server_client,
-                                    ));
+                                if let Some(user_list_screen) = &mut self.user_list_screen {
+                                    user_list_screen.refresh();
                                 }
 
                                 self.video_screen = None;
