@@ -12,9 +12,12 @@ use std::{
 
 use native_tls::{TlsAcceptor, TlsStream};
 
-use crate::{logger::Logger, server::protocol::{ServerMessage, UserInfo, UserStatus}};
 use crate::server::storage;
 use crate::server::tls_config;
+use crate::{
+    logger::Logger,
+    server::protocol::{ServerMessage, UserInfo, UserStatus},
+};
 
 pub struct Server {
     users: Arc<Mutex<HashMap<String, UserInfo>>>,
@@ -29,8 +32,9 @@ impl Server {
         let listener = TcpListener::bind(addr)?;
         logger.info(format!("[Servidor] Escuchando en {}", addr));
 
-        let tls_acceptor = tls_config::create_tls_acceptor("certs/cert.pem", "certs/key.pem", &logger)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        let tls_acceptor =
+            tls_config::create_tls_acceptor("certs/cert.pem", "certs/key.pem", &logger)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
 
         logger.info("[Servidor] TLS habilitado".to_string());
 
@@ -52,21 +56,23 @@ impl Server {
                     let acceptor = self.tls_acceptor.clone();
                     let logger_clone = self.logger.clone();
 
-                    thread::spawn(move || {
-                        match acceptor.accept(tcp_stream) {
-                            Ok(tls_stream) => {
-                                if let Err(e) = handle_client(tls_stream, users, connections, logger_clone.clone()) {
-                                    logger_clone.error(format!("[Servidor] Error manejando cliente: {}", e));
-                                }
+                    thread::spawn(move || match acceptor.accept(tcp_stream) {
+                        Ok(tls_stream) => {
+                            if let Err(e) =
+                                handle_client(tls_stream, users, connections, logger_clone.clone())
+                            {
+                                logger_clone
+                                    .error(format!("[Servidor] Error manejando cliente: {}", e));
                             }
-                            Err(e) => {
-                                logger_clone.error(format!("[Servidor] Error en handshake TLS: {}", e));
-                            }
+                        }
+                        Err(e) => {
+                            logger_clone.error(format!("[Servidor] Error en handshake TLS: {}", e));
                         }
                     });
                 }
                 Err(e) => {
-                    self.logger.error(format!("[Servidor] Error aceptando conexión: {}", e));
+                    self.logger
+                        .error(format!("[Servidor] Error aceptando conexión: {}", e));
                 }
             }
         }
@@ -74,12 +80,10 @@ impl Server {
     }
 }
 
-fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<T> {
+fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
         Ok(guard) => guard,
-        Err(poisoned) => {
-            poisoned.into_inner()
-        }
+        Err(poisoned) => poisoned.into_inner(),
     }
 }
 
@@ -108,16 +112,23 @@ fn handle_client(
         match stream.read(&mut temp_buf) {
             Ok(0) => break, // Fin de conexión
             Ok(n) => {
-                logger.info(format!("[TLS-DECRYPT][Servidor] Recibidos {} bytes (TLS desencriptó)", n));
+                logger.info(format!(
+                    "[TLS-DECRYPT][Servidor] Recibidos {} bytes (TLS desencriptó)",
+                    n
+                ));
                 buffer.extend_from_slice(&temp_buf[..n]);
 
                 loop {
-                    if buffer.len() < 4 { break; }
+                    if buffer.len() < 4 {
+                        break;
+                    }
 
                     let len_bytes = [buffer[0], buffer[1], buffer[2], buffer[3]];
                     let len = u32::from_be_bytes(len_bytes) as usize;
 
-                    if buffer.len() < 4 + len { break; } // Mensaje incompleto
+                    if buffer.len() < 4 + len {
+                        break;
+                    } // Mensaje incompleto
 
                     let msg_data = buffer[4..4 + len].to_vec();
                     buffer.drain(0..4 + len);
@@ -215,10 +226,14 @@ fn process_message(
             }
         }
 
-        ServerMessage::Login { username, password, sdp } => {
+        ServerMessage::Login {
+            username,
+            password,
+            sdp,
+        } => {
             if storage::validate_credentials(&username, &password) {
                 let mut users_guard = secure_lock(users);
-                
+
                 if users_guard.contains_key(&username) {
                     return Some(ServerMessage::Error {
                         message: "Sesión ya activa".to_string(),
@@ -294,9 +309,13 @@ fn process_message(
                     let caller_sdp = caller.sdp.clone().unwrap_or_else(|| "".to_string());
 
                     // Marcar ambos como ocupados
-                    if let Some(u) = users_guard.get_mut(&from) { u.status = UserStatus::Busy; }
-                    if let Some(u) = users_guard.get_mut(&to) { u.status = UserStatus::Busy; }
-                    
+                    if let Some(u) = users_guard.get_mut(&from) {
+                        u.status = UserStatus::Busy;
+                    }
+                    if let Some(u) = users_guard.get_mut(&to) {
+                        u.status = UserStatus::Busy;
+                    }
+
                     drop(users_guard);
 
                     let conn_guard = secure_lock(connections);
@@ -315,14 +334,20 @@ fn process_message(
                         message: format!("Llamando a {}", to),
                     })
                 } else {
-                    Some(ServerMessage::Error { message: "Error interno".to_string() })
+                    Some(ServerMessage::Error {
+                        message: "Error interno".to_string(),
+                    })
                 }
             } else {
                 // Manejo detallado del error
                 if users_guard.contains_key(&to) {
-                     Some(ServerMessage::Error { message: "Usuario ocupado".to_string() })
+                    Some(ServerMessage::Error {
+                        message: "Usuario ocupado".to_string(),
+                    })
                 } else {
-                     Some(ServerMessage::Error { message: "Usuario no disponible".to_string() })
+                    Some(ServerMessage::Error {
+                        message: "Usuario no disponible".to_string(),
+                    })
                 }
             }
         }
@@ -343,8 +368,12 @@ fn process_message(
 
         ServerMessage::RejectCall { from, to } => {
             let mut users_guard = secure_lock(users);
-            if let Some(u) = users_guard.get_mut(&from) { u.status = UserStatus::Available; }
-            if let Some(u) = users_guard.get_mut(&to) { u.status = UserStatus::Available; }
+            if let Some(u) = users_guard.get_mut(&from) {
+                u.status = UserStatus::Available;
+            }
+            if let Some(u) = users_guard.get_mut(&to) {
+                u.status = UserStatus::Available;
+            }
             drop(users_guard);
 
             let conn_guard = secure_lock(connections);
@@ -360,10 +389,17 @@ fn process_message(
             })
         }
 
-        ServerMessage::EndCall { username, other_user } => {
+        ServerMessage::EndCall {
+            username,
+            other_user,
+        } => {
             let mut users_guard = secure_lock(users);
-            if let Some(user) = users_guard.get_mut(&username) { user.status = UserStatus::Available; }
-            if let Some(user) = users_guard.get_mut(&other_user) { user.status = UserStatus::Available; }
+            if let Some(user) = users_guard.get_mut(&username) {
+                user.status = UserStatus::Available;
+            }
+            if let Some(user) = users_guard.get_mut(&other_user) {
+                user.status = UserStatus::Available;
+            }
             drop(users_guard);
 
             let conn_guard = secure_lock(connections);
@@ -420,7 +456,9 @@ fn broadcast_user_list(
 ) {
     {
         let conn_guard = secure_lock(connections);
-        if conn_guard.is_empty() { return; }
+        if conn_guard.is_empty() {
+            return;
+        }
     }
 
     let list = build_full_user_list(users);
@@ -431,7 +469,10 @@ fn broadcast_user_list(
     if !conn_guard.is_empty() {
         for (username, sender) in conn_guard.iter() {
             if sender.send(message.clone()).is_err() {
-                logger.error(format!("[Broadcast] Error enviando actualización a {}", username));
+                logger.error(format!(
+                    "[Broadcast] Error enviando actualización a {}",
+                    username
+                ));
             }
         }
         logger.info(format!(
@@ -441,12 +482,19 @@ fn broadcast_user_list(
     }
 }
 
-fn send_message(stream: &mut TlsStream<TcpStream>, message: &ServerMessage, logger: &Logger) -> std::io::Result<()> {
+fn send_message(
+    stream: &mut TlsStream<TcpStream>,
+    message: &ServerMessage,
+    logger: &Logger,
+) -> std::io::Result<()> {
     let data = message.to_bytes();
     let len = u32::try_from(data.len())
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Mensaje muy grande"))?;
 
-    logger.info(format!("[TLS-ENCRYPT][Servidor] Enviando mensaje ENCRIPTADO de {} bytes", data.len()));
+    logger.info(format!(
+        "[TLS-ENCRYPT][Servidor] Enviando mensaje ENCRIPTADO de {} bytes",
+        data.len()
+    ));
 
     stream.write_all(&len.to_be_bytes())?;
     stream.write_all(&data)?;

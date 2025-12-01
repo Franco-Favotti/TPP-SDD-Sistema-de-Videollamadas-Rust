@@ -78,7 +78,8 @@ impl VideoScreen {
         while let Ok(event) = self.event_rx.try_recv() {
             match event {
                 EngineEvent::Bye(ssrc) => {
-                    self.logger.info(format!("[VideoScreen] Recibido BYE de {}", ssrc));
+                    self.logger
+                        .info(format!("[VideoScreen] Recibido BYE de {}", ssrc));
                     self.status = format!("Peer {} finalizó la llamada", ssrc);
                     self.close_requested = true;
                     self.camera_controller.stop_camera();
@@ -107,7 +108,7 @@ impl VideoScreen {
                 self.last_notification = None;
             }
         }
-        
+
         if let Ok(state) = self.peer_state.lock() {
             if let Some((msg, ts)) = &state.last_event {
                 if ts.elapsed().as_secs() < 4 {

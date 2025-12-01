@@ -29,7 +29,10 @@ impl Connection {
             Err(_) => match "127.0.0.1".parse() {
                 Ok(fallback_ip) => fallback_ip,
                 Err(_) => {
-                    logger.error("[SDP] Advertencia: no se pudo obtener IP local. Usando 0.0.0.0".to_string());
+                    logger.error(
+                        "[SDP] Advertencia: no se pudo obtener IP local. Usando 0.0.0.0"
+                            .to_string(),
+                    );
                     "0.0.0.0".parse().expect("0.0.0.0 siempre válida")
                 }
             },
@@ -57,19 +60,31 @@ impl Connection {
         };
 
         let local_port = local_addr.port();
-        logger.info(format!("[SDP] Socket binded en {}:{}", local_addr.ip(), local_port));
-        
+        logger.info(format!(
+            "[SDP] Socket binded en {}:{}",
+            local_addr.ip(),
+            local_port
+        ));
+
         socket
             .set_read_timeout(Some(Duration::from_millis(200)))
             .expect("No se pudo setear el timeout al socket");
         let socket = Arc::new(socket);
         let dtls_cert = DtlsCertificateWrapper::generate();
 
-        let mut sdp_local = Sdp::generate(local_ip, local_port, &username, dtls_cert.fingerprint.clone());
+        let mut sdp_local = Sdp::generate(
+            local_ip,
+            local_port,
+            &username,
+            dtls_cert.fingerprint.clone(),
+        );
 
         let srflx_candidate = match Self::get_public_addr_from_socket(&socket, &logger) {
             Ok((pub_ip, pub_port)) => {
-                logger.info(format!("[STUN] Candidato srflx obtenido: {}:{}", pub_ip, pub_port));
+                logger.info(format!(
+                    "[STUN] Candidato srflx obtenido: {}:{}",
+                    pub_ip, pub_port
+                ));
                 Some((pub_ip, pub_port))
             }
             Err(e) => {
@@ -105,13 +120,18 @@ impl Connection {
     pub fn set_username(&mut self, username: String) {
         self.username = username.clone();
         let old_candidates = self.sdp_local.candidates.clone();
-        
+
         let local_addr = self
             .socket
             .local_addr()
             .expect("Socket debe tener dirección local");
 
-        self.sdp_local = Sdp::generate(local_addr.ip(), local_addr.port(), &username, self.dtls_cert.fingerprint.clone());
+        self.sdp_local = Sdp::generate(
+            local_addr.ip(),
+            local_addr.port(),
+            &username,
+            self.dtls_cert.fingerprint.clone(),
+        );
         self.sdp_local.candidates = old_candidates;
 
         self.logger.info(format!(
@@ -148,11 +168,13 @@ impl Connection {
             Ok((n, _)) => {
                 let data = &buf[..n];
 
-                if !crate::client::stun::is_valid_binding_response(data, &tx_id, &logger) {
+                if !crate::client::stun::is_valid_binding_response(data, &tx_id, logger) {
                     return Err(Error::ConnectionFailed("STUN response inválido".into()));
                 }
 
-                if let Some((ip, port)) = crate::client::stun::parse_xor_mapped_address(data, &logger) {
+                if let Some((ip, port)) =
+                    crate::client::stun::parse_xor_mapped_address(data, logger)
+                {
                     return Ok((ip, port));
                 }
 

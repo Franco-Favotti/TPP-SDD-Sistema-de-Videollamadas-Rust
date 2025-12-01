@@ -37,12 +37,9 @@ impl ReceptionReportBlock {
         bytes.push(self.fraction_lost);
 
         // cumulative_lost es un entero de 24 bits con signo (−2^23 .. 2^23−1)
-        let clamped = self
-            .cumulative_lost
-            .max(-8_388_608) // -2^23
-            .min(8_388_607); //  2^23 - 1
+        let clamped = self.cumulative_lost.clamp(-8_388_608, 8_388_607); //  2^23 - 1
 
-        let lost_24 = (clamped as i32) & 0x00FF_FFFF;
+        let lost_24 = clamped & 0x00FF_FFFF;
         bytes.push((lost_24 >> 16) as u8);
         bytes.push((lost_24 >> 8) as u8);
         bytes.push(lost_24 as u8);
@@ -96,9 +93,7 @@ impl RtcpPacket {
         }
 
         let pt = bytes[1];
-        let is_rtcp = (200..=204).contains(&pt);
-
-        is_rtcp
+        (200..=204).contains(&pt)
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {

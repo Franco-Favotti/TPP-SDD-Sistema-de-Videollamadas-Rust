@@ -1,5 +1,5 @@
-use crate::{client::rand::generate_random_bytes, logger::Logger};
 use crate::errors::Error;
+use crate::{client::rand::generate_random_bytes, logger::Logger};
 
 /// Crea un STUN Binding Request según RFC 5389
 /// Retorna el mensaje completo y el transaction ID
@@ -40,7 +40,7 @@ pub fn is_valid_binding_response(buf: &[u8], tx_id: &[u8; 12], logger: &Logger) 
     }
 
     // Magic Cookie: 0x2112A442
-    if &buf[4..8] != [0x21, 0x12, 0xA4, 0x42] {
+    if buf[4..8] != [0x21, 0x12, 0xA4, 0x42] {
         logger.error("[STUN] Magic cookie inválido".to_string());
         return false;
     }

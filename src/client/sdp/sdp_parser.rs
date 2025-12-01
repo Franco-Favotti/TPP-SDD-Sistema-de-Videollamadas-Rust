@@ -6,7 +6,8 @@ use std::{
 
 use crate::{
     client::sdp::sdp_struct::{IceCandidate, Sdp},
-    errors::Error, logger::Logger,
+    errors::Error,
+    logger::Logger,
 };
 
 pub fn parse_sdp_from_path(path: &str, logger: &Logger) -> Result<Sdp, Error> {
@@ -137,7 +138,7 @@ fn parse_ice_sdp(value: &str, sdp: &mut Sdp) -> Result<(), String> {
         v if v.starts_with("fingerprint:") => {
             let raw = v.trim_start_matches("fingerprint:").trim();
             let mut parts = raw.split_whitespace();
-            let _algo = parts.next(); 
+            let _algo = parts.next();
             if let Some(fp) = parts.next() {
                 sdp.fingerprint = fp.to_string();
             }
@@ -240,7 +241,6 @@ mod sdp_parser_tests {
 
     use super::*;
 
-    
     fn create_valid_sdp_string() -> String {
         "v=0\n\
          o=alice 123456 1 IN IP4 192.168.1.1\n\
@@ -259,7 +259,7 @@ mod sdp_parser_tests {
     fn test_parse_sdp_from_string_valid() {
         let sdp_str = create_valid_sdp_string();
         let logger = Logger::new("test_parser", true).expect("Fallo crear logger test");
-        
+
         let result = parse_sdp_from_string(&sdp_str, &logger);
 
         assert!(result.is_ok());

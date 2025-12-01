@@ -1,5 +1,5 @@
+use sha2::{Digest, Sha256};
 use webrtc_dtls::crypto::Certificate;
-use sha2::{Sha256, Digest};
 
 #[derive(Clone, Debug)]
 pub struct DtlsCertificateWrapper {
@@ -18,7 +18,11 @@ impl DtlsCertificateWrapper {
         let mut hasher = Sha256::new();
         hasher.update(der);
         let hash = hasher.finalize();
-        let fingerprint = hash.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(":");
+        let fingerprint = hash
+            .iter()
+            .map(|b| format!("{:02X}", b))
+            .collect::<Vec<_>>()
+            .join(":");
 
         Self { cert, fingerprint }
     }

@@ -41,7 +41,7 @@ pub const VIDEO_CONFIG: VideoConfig = VideoConfig {
     width: 1280,
     height: 720,
     fps: 30,
-    bitrate: 300_000,
+    bitrate: 800_000,
     payload_size: 1400,
 };
 
@@ -90,7 +90,8 @@ impl CameraController {
         match self.running.lock() {
             Ok(r) => *r,
             Err(e) => {
-                self.logger.error("[CameraController] Error: mutex poisoned (recuperado)".to_string());
+                self.logger
+                    .error("[CameraController] Error: mutex poisoned (recuperado)".to_string());
                 *e.into_inner()
             }
         }
@@ -109,7 +110,10 @@ fn try_camera(index: CameraIndex, resolution: Resolution, logger: &Logger) -> Op
         match Camera::new(index.clone(), requested) {
             Ok(mut cam) => match cam.open_stream() {
                 Ok(_) => {
-                    logger.info(format!("[OK] Cámara {:?} abierta con formato {:?}", index, fmt));
+                    logger.info(format!(
+                        "[OK] Cámara {:?} abierta con formato {:?}",
+                        index, fmt
+                    ));
                     return Some(cam);
                 }
                 Err(e) => {
@@ -134,16 +138,25 @@ fn try_camera(index: CameraIndex, resolution: Resolution, logger: &Logger) -> Op
     ) {
         Ok(mut cam) => match cam.open_stream() {
             Ok(_) => {
-                logger.info(format!("[OK] Cámara {:?} abierta con formato fallback", index));
+                logger.info(format!(
+                    "[OK] Cámara {:?} abierta con formato fallback",
+                    index
+                ));
                 Some(cam)
             }
             Err(e) => {
-                logger.error(format!("[ERROR] No se pudo abrir cámara {:?} en fallback: {:?}", index, e));
+                logger.error(format!(
+                    "[ERROR] No se pudo abrir cámara {:?} en fallback: {:?}",
+                    index, e
+                ));
                 None
             }
         },
         Err(e) => {
-            logger.error(format!("[ERROR] No se pudo crear cámara {:?} en fallback: {:?}", index, e));
+            logger.error(format!(
+                "[ERROR] No se pudo crear cámara {:?} en fallback: {:?}",
+                index, e
+            ));
             None
         }
     }

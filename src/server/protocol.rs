@@ -96,6 +96,7 @@ pub enum ServerMessage {
 }
 
 // Códigos de mensaje (1 byte)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 enum MessageType {
     Register = 0x01,

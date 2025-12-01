@@ -17,7 +17,7 @@ pub struct Logger {
 
 impl Logger {
     /// Inicializa el logger de forma parametrizable.
-    /// 
+    ///
     /// # Argumentos
     /// * `suffix` - El sufijo para el nombre del archivo (ej: "client" -> "logs/1_client.txt")
     /// * `console_output` - Si es true (1), imprime en consola. Si es false (0), solo guarda en archivo.
@@ -100,10 +100,10 @@ fn get_time_string() -> String {
         Ok(d) => d,
         Err(_) => Duration::from_secs(0),
     };
-    
+
     let total_seconds = duration.as_secs();
     let seconds = total_chunks(total_seconds);
-    
+
     format!("{:02}:{:02}:{:02}", seconds.0, seconds.1, seconds.2)
 }
 

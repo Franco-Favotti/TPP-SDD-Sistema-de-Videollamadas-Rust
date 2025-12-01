@@ -50,7 +50,7 @@ impl UserListScreen {
     ) -> Self {
         let listener_rx = spawn_server_listener(server_client.clone(), logger.clone());
 
-        let screen = Self {
+        Self {
             users: Vec::new(),
             current_username,
             selected_user: None,
@@ -61,9 +61,7 @@ impl UserListScreen {
             show_call_dialog: false,
             listener_rx,
             logger,
-        };
-
-        screen
+        }
     }
 
     pub fn revert_state_on_transition_failure(&mut self) {
@@ -137,7 +135,10 @@ impl UserListScreen {
                     }
 
                     if should_cancel {
-                        self.logger.info(format!("[UserList] El usuario '{}' canceló la llamada", caller_name));
+                        self.logger.info(format!(
+                            "[UserList] El usuario '{}' canceló la llamada",
+                            caller_name
+                        ));
 
                         if let Some(call) = self.incoming_call.take() {
                             self.show_call_dialog = false;
@@ -160,11 +161,9 @@ impl UserListScreen {
                             received_at: Instant::now(),
                         });
                         self.show_call_dialog = true;
-                    } else {
-                        if let Ok(mut client_guard) = self.server_client.lock() {
-                            if let Some(ref mut client) = *client_guard {
-                                let _ = client.reject_call(&from, &self.current_username);
-                            }
+                    } else if let Ok(mut client_guard) = self.server_client.lock() {
+                        if let Some(ref mut client) = *client_guard {
+                            let _ = client.reject_call(&from, &self.current_username);
                         }
                     }
                 }
@@ -224,7 +223,7 @@ impl UserListScreen {
 
                 egui::Frame::popup(ui.style())
                     .inner_margin(20.0)
-                    .rounding(egui::Rounding::same(12))
+                    .corner_radius(egui::CornerRadius::same(12))
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.heading(egui::RichText::new("📞 Llamando...").strong().size(22.0));

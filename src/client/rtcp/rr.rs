@@ -59,9 +59,13 @@ impl RrPacket {
 
     pub fn from_bytes(bytes: &[u8]) -> Self {
         if bytes.len() < 8 {
-             return RrPacket {
+            return RrPacket {
                 header: RtcpHeader {
-                    version: 2, padding: false, report_count: 0, packet_type: RtcpPacketType::Rr, length: 0
+                    version: 2,
+                    padding: false,
+                    report_count: 0,
+                    packet_type: RtcpPacketType::Rr,
+                    length: 0,
                 },
                 ssrc: 0,
                 reports: vec![],
@@ -90,7 +94,9 @@ impl RrPacket {
                 cumulative_lost: (((bytes[idx + 5] as i32) << 16)
                     | ((bytes[idx + 6] as i32) << 8)
                     | (bytes[idx + 7] as i32)),
-                highest_seq: u32::from_be_bytes(bytes[idx + 8..idx + 12].try_into().unwrap_or([0; 4])),
+                highest_seq: u32::from_be_bytes(
+                    bytes[idx + 8..idx + 12].try_into().unwrap_or([0; 4]),
+                ),
                 jitter: u32::from_be_bytes(bytes[idx + 12..idx + 16].try_into().unwrap_or([0; 4])),
                 lsr: u32::from_be_bytes(bytes[idx + 16..idx + 20].try_into().unwrap_or([0; 4])),
                 dlsr: u32::from_be_bytes(bytes[idx + 20..idx + 24].try_into().unwrap_or([0; 4])),

@@ -77,10 +77,14 @@ impl GuiApp {
         }
     }
 
-    fn transition_to_video(&mut self, remote_sdp_str: String, remote_user: String) -> Result<(), String> {
+    fn transition_to_video(
+        &mut self,
+        remote_sdp_str: String,
+        remote_user: String,
+    ) -> Result<(), String> {
         let remote_sdp = parse_sdp_from_string(&remote_sdp_str, &self.logger)
             .map_err(|e| format!("Error parseando SDP remoto: {}", e))?;
-        
+
         self.remote_username = Some(remote_user);
 
         let (call, ui_receivers, event_rx) = CallSession::new(
@@ -88,7 +92,7 @@ impl GuiApp {
             self.camera_controller.clone(),
             self.sdp_local.clone(),
             remote_sdp,
-            self.logger.clone()
+            self.logger.clone(),
         );
 
         self.video_screen = Some(VideoScreen::new(
@@ -183,18 +187,18 @@ impl eframe::App for GuiApp {
                                         match ServerClient::connect(&self.server_addr, self.logger.clone()) {
                                             Ok(mut client) => {
                                                 let mut new_sdp = self.sdp_local.clone();
-                                                new_sdp.ice_ufrag = username.clone(); 
-                                                
-                                                self.sdp_local = new_sdp; 
-                                                
+                                                new_sdp.ice_ufrag = username.clone();
+
+                                                self.sdp_local = new_sdp;
+
                                                 let sdp_str = self.sdp_local.to_string();
-                                                
+
                                                 match client.login(&username, &password, &sdp_str) {
                                                     Ok(_) => {
                                                         self.username = Some(username.clone());
-                                                        
+
                                                         self.server_client = Some(Arc::new(Mutex::new(Some(client))));
-                                                        
+
                                                         self.screen = ScreenState::UserList;
                                                     }
                                                     Err(e) => {
@@ -224,7 +228,7 @@ impl eframe::App for GuiApp {
 
                         if self.user_list_screen.is_none() {
                             let u = self.username.as_ref().unwrap().clone();
-                            let sc = self.server_client.clone().unwrap(); 
+                            let sc = self.server_client.clone().unwrap();
                             self.user_list_screen = Some(UserListScreen::new(u, &self.server_addr, sc, self.logger.clone()));
                         }
 

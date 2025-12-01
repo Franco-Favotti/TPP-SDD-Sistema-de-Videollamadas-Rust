@@ -3,27 +3,30 @@ use vpx_rs::{
     EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
 
-use crate::{client::{
-    call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
-    camera::{
-        CameraController, RgbFrame, VIDEO_CONFIG, i420_to_rgb_vpx, rgb_to_i420, start_camera
-    },
-    packets::{
-        network::NetworkPacket,
-        rtp::{RtpPacket, RtpSession},
-    },
-    peer::{PeerInfo, PeerState, SharedPeerState},
-    rtcp::{
-        rr::{RemoteRtcpStats, RrPacket},
-        rtcp::{
-            RtcpHeader, RtcpPacket, RtcpPacketType, build_reception_reports, now_ntp, update_remote_rtcp_stats
+use crate::{
+    client::{
+        call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
+        camera::{
+            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VIDEO_CONFIG,
         },
-        sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
-    }
-}, logger::Logger};
+        packets::{
+            network::NetworkPacket,
+            rtp::{RtpPacket, RtpSession},
+        },
+        peer::{PeerInfo, PeerState, SharedPeerState},
+        rtcp::{
+            rr::{RemoteRtcpStats, RrPacket},
+            rtcp::{
+                build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
+                RtcpPacketType,
+            },
+            sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
+        },
+    },
+    logger::Logger,
+};
 use std::{
     collections::HashMap,
-    io::{self, Write},
     net::{SocketAddr, UdpSocket},
     num::NonZero,
     sync::{
@@ -44,7 +47,10 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
         state.mark_active(&peer_id);
 
         if !was_active {
-            state.logger.info(format!("[ICE] Conexión establecida con '{}' ({})", ice_ufrag, addr));
+            state.logger.info(format!(
+                "[ICE] Conexión establecida con '{}' ({})",
+                ice_ufrag, addr
+            ));
         }
     }
 }
@@ -57,8 +63,16 @@ pub fn camera_thread(
     ssrc: u32,
 ) {
     thread::spawn(move || {
-        if let Err(e) = start_camera(call_running, camera_controller.clone(), rgb_tx_vp8, rgb_tx_ui, ssrc) {
-            camera_controller.logger.error(format!("[Camera Error] {}", e));
+        if let Err(e) = start_camera(
+            call_running,
+            camera_controller.clone(),
+            rgb_tx_vp8,
+            rgb_tx_ui,
+            ssrc,
+        ) {
+            camera_controller
+                .logger
+                .error(format!("[Camera Error] {}", e));
         }
     });
 }
@@ -87,9 +101,7 @@ pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>, logger: L
         Encoder::<u8>::new(config).expect("encoder")
     };
 
-    let mut frame_index: i64 = 0;
-
-    for rgb_frame in rgb_rx {
+    for (frame_index, rgb_frame) in (0_i64..).zip(rgb_rx.into_iter()) {
         // Convert RGB → YUV(I420)
         let yuv = rgb_to_i420(&rgb_frame);
 
@@ -117,16 +129,11 @@ pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>, logger: L
             .unwrap();
 
         for packet in packets {
-            match packet {
-                Packet::CompressedFrame(f) => {
-                    // Enviar bytes VP8 al packetizer thread
-                    let _ = vp8_tx.send(f.data.to_vec());
-                }
-                _ => {} // ignoramos metadata packets
+            if let Packet::CompressedFrame(f) = packet {
+                // Enviar bytes VP8 al packetizer thread
+                let _ = vp8_tx.send(f.data.to_vec());
             }
         }
-
-        frame_index += 1;
     }
     logger.info("[THREAD] Thread de encoder vp8 finalizado correctamente".to_string());
 }
@@ -230,7 +237,7 @@ pub fn packet_router_thread(
         }
 
         // --- 2) DTLS ---
-        if data.len() > 0 && data[0] >= 20 && data[0] <= 63 {
+        if !data.is_empty() && data[0] >= 20 && data[0] <= 63 {
             if let Ok(state) = peer_state.lock() {
                 if let Some(peer) = state.get_peer_by_addr(&addr) {
                     if let Some(tx) = &peer.dtls_tx {
@@ -342,7 +349,10 @@ pub fn rtcp_handler_thread(
         match packet {
             RtcpPacket::Bye(bye) => {
                 let ssrc = bye.ssrc;
-                logger.info(format!("[RTCP] BYE recibido desde {:?} (ssrc {})", addr, ssrc));
+                logger.info(format!(
+                    "[RTCP] BYE recibido desde {:?} (ssrc {})",
+                    addr, ssrc
+                ));
 
                 if let Ok(mut state) = peer_state.lock() {
                     let mut found = false;
@@ -368,7 +378,10 @@ pub fn rtcp_handler_thread(
                 }
             }
             RtcpPacket::Sr(sr) => {
-                logger.info(format!("[RTCP] SR recibido desde {:?} (ssrc {})", addr, sr.ssrc));
+                logger.info(format!(
+                    "[RTCP] SR recibido desde {:?} (ssrc {})",
+                    addr, sr.ssrc
+                ));
 
                 if let Ok(mut state) = peer_state.lock() {
                     if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
@@ -392,7 +405,10 @@ pub fn rtcp_handler_thread(
             }
 
             RtcpPacket::Rr(rr) => {
-                logger.info(format!("[RTCP] RR recibido desde {:?} (ssrc {})", addr, rr.ssrc));
+                logger.info(format!(
+                    "[RTCP] RR recibido desde {:?} (ssrc {})",
+                    addr, rr.ssrc
+                ));
 
                 if let Ok(mut state) = peer_state.lock() {
                     if let Some(_peer) = state.get_peer_by_addr_mut(&addr) {
@@ -429,14 +445,20 @@ pub fn stun_handler_thread(
 
             match socket.send_to(&response, addr) {
                 Ok(bytes) => {
-                    logger.info(format!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr));
+                    logger.info(format!(
+                        "[STUN] Enviada respuesta ({} bytes) a {}",
+                        bytes, addr
+                    ));
 
                     if let Ok(mut state) = peer_state.lock() {
                         activate_peer(&mut state, &addr);
                     }
                 }
                 Err(e) => {
-                    logger.error(format!("[STUN] Error enviando respuesta a {}: {:?}", addr, e));
+                    logger.error(format!(
+                        "[STUN] Error enviando respuesta a {}: {:?}",
+                        addr, e
+                    ));
                 }
             }
 
@@ -544,7 +566,7 @@ pub fn rtp_handler_thread(
                     logger.error(format!("[SRTP] Failed to lock SRTP context for {}", addr));
                 }
             }
-        } 
+        }
 
         let _ = jitter_tx.send((ssrc, pkt));
     }

@@ -4,13 +4,16 @@ use std::sync::{
     Arc,
 };
 
-use crate::{client::{
-    call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers},
-    camera::CameraController,
-    connection::Connection,
-    peer::{SharedPeerState, create_peer_state},
-    sdp::Sdp
-}, logger::Logger};
+use crate::{
+    client::{
+        call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers},
+        camera::CameraController,
+        connection::Connection,
+        peer::{create_peer_state, SharedPeerState},
+        sdp::Sdp,
+    },
+    logger::Logger,
+};
 
 pub struct CallSession {
     pub engine: Arc<RtcEngine>,
@@ -26,14 +29,14 @@ impl CallSession {
         logger: Logger,
     ) -> (Self, UiReceivers, Receiver<EngineEvent>) {
         let peer_state = create_peer_state(
-            local_sdp.clone(), 
-            connection.socket.clone(), 
+            local_sdp.clone(),
+            connection.socket.clone(),
             connection.dtls_cert.clone(),
-            logger.clone()
+            logger.clone(),
         );
-        
+
         let running = Arc::new(AtomicBool::new(true));
-        
+
         {
             let mut ps = peer_state.lock().unwrap();
             ps.add_peer(&remote_sdp).unwrap_or_else(|e| {
@@ -53,7 +56,7 @@ impl CallSession {
         logger.info("Spawneando threads del motor RTC...".to_string());
         engine.spawn_threads(receivers);
         engine.start_camera();
-        
+
         let session = Self {
             engine: Arc::new(engine),
             peer_state,

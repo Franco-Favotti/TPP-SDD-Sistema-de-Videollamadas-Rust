@@ -1,10 +1,13 @@
-use crate::{client::ice::{
-    candidate::{CandidatePair, CheckState},
-    state::IceState,
-    stun,
-}, logger::Logger};
 use crate::client::sdp::Sdp;
 use crate::errors::Error;
+use crate::{
+    client::ice::{
+        candidate::{CandidatePair, CheckState},
+        state::IceState,
+        stun,
+    },
+    logger::Logger,
+};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -52,12 +55,10 @@ impl IceAgent {
         })
     }
 
-    fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<T> {
+    fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         match mutex.lock() {
             Ok(guard) => guard,
-            Err(poisoned) => {
-                poisoned.into_inner()
-            }
+            Err(poisoned) => poisoned.into_inner(),
         }
     }
 
@@ -86,7 +87,10 @@ impl IceAgent {
 
         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
 
-        self.logger.info(format!("[ICE] Generados {} pares de candidatos", pairs.len()));
+        self.logger.info(format!(
+            "[ICE] Generados {} pares de candidatos",
+            pairs.len()
+        ));
         Ok(())
     }
 
@@ -108,10 +112,11 @@ impl IceAgent {
             *state = IceState::Checking;
         }
 
-        self.logger.info("[ICE] Iniciando connectivity checks...".to_string());
+        self.logger
+            .info("[ICE] Iniciando connectivity checks...".to_string());
 
         let pairs = Self::secure_lock(&self.candidate_pairs).clone();
-        
+
         for (i, pair) in pairs.iter().enumerate() {
             self.logger.info(format!(
                 "[ICE] Testeando par {}: {}:{} -> {}:{}",
@@ -121,7 +126,7 @@ impl IceAgent {
             match self.perform_connectivity_check(pair) {
                 Ok(true) => {
                     self.logger.info(format!("[ICE] Par {} funciona", i));
-                    
+
                     {
                         let mut state = Self::secure_lock(&self.state);
                         *state = IceState::Connected;
@@ -133,7 +138,9 @@ impl IceAgent {
                     return Ok(());
                 }
                 Ok(false) => self.logger.info(format!("[ICE] Par {} falló", i)),
-                Err(e) => self.logger.error(format!("[ICE] Error en par {}: {}", i, e)),
+                Err(e) => self
+                    .logger
+                    .error(format!("[ICE] Error en par {}: {}", i, e)),
             }
         }
 
@@ -141,7 +148,7 @@ impl IceAgent {
             let mut state = Self::secure_lock(&self.state);
             *state = IceState::Failed;
         }
-        
+
         Err(Error::ConnectionFailed(
             "Todos los pares fallaron".to_string(),
         ))
@@ -151,14 +158,18 @@ impl IceAgent {
         let remote_addr = SocketAddr::new(pair.remote.address, pair.remote.port);
         let binding_request = stun::create_binding_request()?;
 
-        self.logger.info(format!("[ICE] Enviando STUN binding request a {}", remote_addr));
-        
+        self.logger.info(format!(
+            "[ICE] Enviando STUN binding request a {}",
+            remote_addr
+        ));
+
         let n = self
             .socket
             .send_to(&binding_request, remote_addr)
             .map_err(|e| Error::CriticalIO(format!("Error enviando STUN request: {}", e)))?;
-            
-        self.logger.info(format!("[ICE] Enviado {} bytes a {}", n, remote_addr));
+
+        self.logger
+            .info(format!("[ICE] Enviado {} bytes a {}", n, remote_addr));
 
         let rx_guard = Self::secure_lock(&self.stun_response_rx);
         let rx = rx_guard
@@ -170,14 +181,16 @@ impl IceAgent {
 
         loop {
             if start.elapsed() >= max_wait {
-                self.logger.info("[ICE] Timeout esperando respuesta STUN".to_string());
+                self.logger
+                    .info("[ICE] Timeout esperando respuesta STUN".to_string());
                 return Ok(false);
             }
 
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(data) => {
                     if stun::is_valid_binding_response(&data) {
-                        self.logger.info("[ICE] Respuesta STUN válida recibida".to_string());
+                        self.logger
+                            .info("[ICE] Respuesta STUN válida recibida".to_string());
                         return Ok(true);
                     }
                 }

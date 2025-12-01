@@ -3,9 +3,10 @@ use crate::{
         camera::CameraController,
         packets::rtp::RtpSession,
         peer::{PeerId, PeerState, SharedPeerState},
-        sdp::sdp_parser::parse_sdp_from_string
+        sdp::sdp_parser::parse_sdp_from_string,
     },
-    errors::Error, logger::Logger,
+    errors::Error,
+    logger::Logger,
 };
 use std::{
     io::{self, BufRead},
@@ -58,7 +59,10 @@ pub fn handle_command(
                 } else {
                     "Inactivo (intentando reconectar...)"
                 };
-                logger.info(format!("  {} - {} ({})", status, peer.ice_ufrag, peer.remote_addr));
+                logger.info(format!(
+                    "  {} - {} ({})",
+                    status, peer.ice_ufrag, peer.remote_addr
+                ));
             }
         }
         logger.info("=============\n".to_string());
@@ -75,7 +79,10 @@ pub fn handle_command(
 
         for peer in &active {
             if let Err(e) = socket.send_to(message.as_bytes(), peer.remote_addr) {
-                logger.error(format!("[Advertencia] Error enviando a '{}': {}", peer.ice_ufrag, e));
+                logger.error(format!(
+                    "[Advertencia] Error enviando a '{}': {}",
+                    peer.ice_ufrag, e
+                ));
             }
         }
 
@@ -144,7 +151,10 @@ pub fn handle_command(
             if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
                 sent_count += 1;
             } else {
-                logger.error(format!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag));
+                logger.error(format!(
+                    "[Advertencia] Error enviando a '{}'",
+                    peer.ice_ufrag
+                ));
             }
         }
 
@@ -176,7 +186,10 @@ pub fn handle_command(
         if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
             sent_count += 1;
         } else {
-            logger.error(format!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag));
+            logger.error(format!(
+                "[Advertencia] Error enviando a '{}'",
+                peer.ice_ufrag
+            ));
         }
     }
 
@@ -192,7 +205,11 @@ pub fn handle_command(
     Ok(())
 }
 
-fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraController>>, logger: &Logger) {
+fn handle_camera_command(
+    input: &str,
+    camera_controller: Option<&Arc<CameraController>>,
+    logger: &Logger,
+) {
     if let Some(ctrl) = camera_controller {
         match input.trim() {
             "/cam on" => {
@@ -201,9 +218,7 @@ fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraContr
             "/cam off" => {
                 ctrl.stop_camera();
             }
-            _ => {
-                logger.info("Uso: /cam on || /cam off".to_string())
-            }
+            _ => logger.info("Uso: /cam on || /cam off".to_string()),
         }
     } else {
         logger.error("Cámara no inicializada".to_string());
@@ -223,7 +238,7 @@ pub fn add_peer_interactive(peer_state: &SharedPeerState, logger: &Logger) -> Re
         return Err(Error::InvalidSdp("No se ingresó SDP".to_string()));
     }
 
-    let remote_sdp = parse_sdp_from_string(&sdp_str, &logger)?;
+    let remote_sdp = parse_sdp_from_string(&sdp_str, logger)?;
 
     logger.info("\n[OK] SDP parseado correctamente".to_string());
     logger.info(format!("     Peer: {}", remote_sdp.ice_ufrag));

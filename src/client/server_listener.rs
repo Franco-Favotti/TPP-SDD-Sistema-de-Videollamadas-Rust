@@ -1,7 +1,7 @@
-use crate::{client::server_client::ServerClient, logger::Logger};
 use crate::server::protocol::ServerMessage;
+use crate::{client::server_client::ServerClient, logger::Logger};
 use std::sync::{
-    mpsc::{channel, Receiver, Sender},
+    mpsc::{channel, Receiver},
     Arc, Mutex,
 };
 use std::thread;

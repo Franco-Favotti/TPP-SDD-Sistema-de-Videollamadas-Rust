@@ -1,15 +1,18 @@
-use crate::{client::{
-    camera::{CameraController, RgbFrame},
-    connection::Connection,
-    packets::{network::NetworkPacket, rtp::RtpPacket},
-    peer::PeerState,
-    rtcp::{rtcp::RtcpPacket, sr::LocalRtcpStats},
-    threads::{
-        camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread,
-        rtcp_sender_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread,
-        socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
-    }
-}, logger::Logger};
+use crate::{
+    client::{
+        camera::{CameraController, RgbFrame},
+        connection::Connection,
+        packets::{network::NetworkPacket, rtp::RtpPacket},
+        peer::PeerState,
+        rtcp::{rtcp::RtcpPacket, sr::LocalRtcpStats},
+        threads::{
+            camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread,
+            rtcp_sender_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread,
+            socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
+        },
+    },
+    logger::Logger,
+};
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -143,11 +146,13 @@ impl RtcEngine {
             let _ = self
                 .sender_tx
                 .send((peer.remote_addr, NetworkPacket::Rtcp(bye_packet.clone())));
-            
-            self.logger.info(format!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr));
+
+            self.logger
+                .info(format!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr));
 
             if let Some(ssrc) = peer.ssrc {
-                self.logger.info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
+                self.logger
+                    .info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
                 let _ = self.event_tx.send(EngineEvent::Bye(ssrc));
             }
         }
@@ -200,12 +205,16 @@ impl RtcEngine {
                             if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
                                 if let Some(ctx) = ctx_opt.as_mut() {
                                     let header_bytes = packet_to_send.header.to_bytes();
-                                    if let Err(_) = ctx.protect(&mut packet_to_send.payload, &header_bytes) {
-                                        continue; 
+                                    if ctx
+                                        .protect(&mut packet_to_send.payload, &header_bytes)
+                                        .is_err()
+                                    {
+                                        continue;
                                     }
                                 }
                             }
-                            let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
+                            let _ = sender_tx
+                                .send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
                         }
                     }
                 }

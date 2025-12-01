@@ -1,7 +1,7 @@
+use crate::logger::Logger;
 use native_tls::{Identity, TlsAcceptor};
 use std::fs::File;
 use std::io::Read;
-use crate::logger::Logger;
 
 /// Crea un TlsAcceptor a partir de los archivos de certificado y clave privada
 ///
@@ -14,11 +14,10 @@ use crate::logger::Logger;
 /// - Los archivos no existen o no se pueden leer
 /// - El formato de certificado/clave es inválido
 /// - No se puede crear el TlsAcceptor
-
 pub fn create_tls_acceptor(
     cert_path: &str,
     key_path: &str,
-    logger: &Logger, 
+    logger: &Logger,
 ) -> Result<TlsAcceptor, Box<dyn std::error::Error>> {
     logger.info(format!("[TLS] Cargando certificado desde: {}", cert_path));
     logger.info(format!("[TLS] Cargando clave privada desde: {}", key_path));

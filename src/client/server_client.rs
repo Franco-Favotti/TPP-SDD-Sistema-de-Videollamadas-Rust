@@ -5,12 +5,15 @@ use std::{
 
 use native_tls::{TlsConnector, TlsStream};
 
-use crate::{logger::Logger, server::protocol::{ServerMessage, UserStatus}};
+use crate::{
+    logger::Logger,
+    server::protocol::{ServerMessage, UserStatus},
+};
 
 pub struct ServerClient {
     stream: TlsStream<TcpStream>,
     buffer: Vec<u8>,
-    logger: Logger,
+    _logger: Logger,
 }
 
 impl ServerClient {
@@ -22,12 +25,12 @@ impl ServerClient {
         let connector = TlsConnector::builder()
             .danger_accept_invalid_certs(true)
             .build()
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
 
         // Realizar handshake TLS
         let tls_stream = connector
             .connect("localhost", tcp_stream)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
 
         logger.info(format!(
             "[Cliente] Conectado al servidor en {} (TLS habilitado)",
@@ -37,7 +40,7 @@ impl ServerClient {
         Ok(ServerClient {
             stream: tls_stream,
             buffer: Vec::new(),
-            logger,
+            _logger: logger,
         })
     }
 
@@ -156,9 +159,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -174,9 +175,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -188,9 +187,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::UserListResponse { users } => return Ok(users),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -205,9 +202,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -223,9 +218,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -240,9 +233,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -257,9 +248,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
@@ -282,9 +271,7 @@ impl ServerClient {
         loop {
             match self.receive_message()? {
                 ServerMessage::Success { .. } => return Ok(()),
-                ServerMessage::Error { message } => {
-                    return Err(std::io::Error::new(std::io::ErrorKind::Other, message))
-                }
+                ServerMessage::Error { message } => return Err(std::io::Error::other(message)),
                 _ => continue,
             }
         }
