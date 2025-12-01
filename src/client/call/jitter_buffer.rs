@@ -22,14 +22,12 @@ fn seq_distance(from: u16, to: u16) -> u16 {
     to.wrapping_sub(from)
 }
 
-#[derive(Debug)]
 pub struct FrameBucket {
     packets: BTreeMap<u16, RtpPacket>,
     has_marker: bool,
     last_seq: Option<u16>,
     first_seq: Option<u16>,
     first_arrival: Instant,
-    timestamp: u32,
 }
 
 pub struct JitterBuffer {
@@ -107,7 +105,6 @@ impl JitterBuffer {
                 last_seq: None,
                 first_seq: None,
                 first_arrival: Instant::now(),
-                timestamp: ts,
             }
         });
 
