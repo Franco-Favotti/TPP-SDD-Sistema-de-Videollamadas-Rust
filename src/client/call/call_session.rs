@@ -4,13 +4,13 @@ use std::sync::{
     Arc,
 };
 
-use crate::client::{
+use crate::{client::{
     call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers},
     camera::CameraController,
     connection::Connection,
-    peer::{create_peer_state, SharedPeerState},
-    sdp::Sdp,
-};
+    peer::{SharedPeerState, create_peer_state},
+    sdp::Sdp
+}, logger::Logger};
 
 pub struct CallSession {
     pub engine: Arc<RtcEngine>,
@@ -23,12 +23,23 @@ impl CallSession {
         camera: Arc<CameraController>,
         local_sdp: Sdp,
         remote_sdp: Sdp,
+        logger: Logger,
     ) -> (Self, UiReceivers, Receiver<EngineEvent>) {
-        let peer_state = create_peer_state(local_sdp.clone(), connection.socket.clone(), connection.dtls_cert.clone());
+        let peer_state = create_peer_state(
+            local_sdp.clone(), 
+            connection.socket.clone(), 
+            connection.dtls_cert.clone(),
+            logger.clone()
+        );
+        
         let running = Arc::new(AtomicBool::new(true));
+        
         {
             let mut ps = peer_state.lock().unwrap();
-            ps.add_peer(&remote_sdp);
+            ps.add_peer(&remote_sdp).unwrap_or_else(|e| {
+                logger.error(format!("[CallSession] Error agregando peer inicial: {}", e));
+                crate::client::peer::PeerId("error".to_string())
+            });
         }
 
         let (engine, receivers, ui, event_rx) = RtcEngine::new(
@@ -36,11 +47,13 @@ impl CallSession {
             camera.clone(),
             running.clone(),
             peer_state.clone(),
+            logger.clone(),
         );
 
-        println!("Spwanenado threads");
+        logger.info("Spawneando threads del motor RTC...".to_string());
         engine.spawn_threads(receivers);
         engine.start_camera();
+        
         let session = Self {
             engine: Arc::new(engine),
             peer_state,
@@ -56,7 +69,7 @@ impl CallSession {
 
         {
             let mut ps = self.peer_state.lock().unwrap();
-            ps.peers.clear();
+            ps.disconnect_from_all_peers();
             ps.last_event = None;
         }
 

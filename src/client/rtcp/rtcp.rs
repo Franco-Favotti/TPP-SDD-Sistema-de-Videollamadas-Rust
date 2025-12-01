@@ -4,6 +4,7 @@ use crate::client::peer::PeerInfo;
 use crate::client::rtcp::bye::ByePacket;
 use crate::client::rtcp::rr::{RemoteRtcpStats, RrPacket};
 use crate::client::rtcp::sr::SrPacket;
+use crate::logger::Logger;
 
 ///Tipos de paquetes RTCP según RFC 3550
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,13 +86,12 @@ impl RtcpPacket {
 
     pub fn is_rtcp(bytes: &[u8]) -> bool {
         if bytes.len() < 4 {
-            println!("[RTCP] Paquete muy corto: {} bytes", bytes.len());
+            // No logueamos error aquí porque el router prueba varios protocolos
             return false;
         }
 
         let version = bytes[0] >> 6;
         if version != 2 {
-            println!("[RTCP] Versión incorrecta: {}", version);
             return false;
         }
 
@@ -109,9 +109,9 @@ impl RtcpPacket {
         }
     }
 
-    pub fn from_bytes(bytes: &[u8]) -> Self {
+    pub fn from_bytes(bytes: &[u8], logger: &Logger) -> Self {
         if bytes.len() < 4 {
-            println!("[RTCP] Paquete muy corto");
+            logger.error("[RTCP] Paquete muy corto".to_string());
             return RtcpPacket::Rr(RrPacket {
                 header: RtcpHeader {
                     version: 2,
@@ -132,8 +132,8 @@ impl RtcpPacket {
             201 => RtcpPacket::Rr(RrPacket::from_bytes(bytes)),
             203 => RtcpPacket::Bye(ByePacket::from_bytes(bytes)),
             _ => {
-                println!("[RTCP] Packet RTCP desconocido tipo {}", pt);
-                RtcpPacket::Rr(RrPacket::from_bytes(bytes)) // fallback
+                logger.error(format!("[RTCP] Packet RTCP desconocido tipo {}", pt));
+                RtcpPacket::Rr(RrPacket::from_bytes(bytes))
             }
         }
     }
@@ -149,37 +149,27 @@ pub fn update_remote_rtcp_stats(
     stats.packets_received = stats.packets_received.wrapping_add(1);
 
     // 2) Highest sequence con manejo de rollover
-    // Usamos "extended sequence number" = (cycles << 16) | seq
-    // donde cycles es el número de veces que seq dio la vuelta (0 → 65535 → 0)
-
     let seq_u32 = seq as u32;
     let prev_highest = stats.highest_seq & 0xFFFF; // últimos 16 bits
     let prev_cycles = stats.highest_seq >> 16; // ciclos anteriores
 
-    // Detectar rollover: si el nuevo seq es mucho menor que el anterior,
-    // probablemente hubo un wrap (ej: 65535 → 0)
     let cycles = if prev_highest > 32768 && seq_u32 < prev_highest - 32768 {
         // Rollover detectado
         prev_cycles + 1
     } else if seq_u32 < prev_highest && prev_highest - seq_u32 < 32768 {
-        // Paquete fuera de orden (no es rollover)
+        // Paquete fuera de orden
         prev_cycles
     } else {
-        // Caso normal: seq >= prev_highest o diferencia pequeña
         prev_cycles
     };
 
     let extended_seq = (cycles << 16) | seq_u32;
 
-    // Solo actualizamos si el extended_seq es mayor
     if extended_seq > stats.highest_seq {
         stats.highest_seq = extended_seq;
     }
 
     // 3) JITTER (RFC 3550)
-    //
-    // Transit = (arrival_rtp_units - timestamp)
-    // arrival_rtp_units = tiempo desde first_arrival (en segundos) * clock_rate
     let arrival_secs =
         (arrival.duration_since(stats.first_arrival).as_nanos() as f64) / 1_000_000_000.0;
 
@@ -191,7 +181,6 @@ pub fn update_remote_rtcp_stats(
 
     stats.transit = transit;
 
-    // jitter = jitter + (d - jitter)/16
     let jitter_i64 = stats.jitter as i64;
     let new_jitter = jitter_i64 + ((d - jitter_i64) / 16);
     stats.jitter = new_jitter.clamp(0, u32::MAX as i64) as u32;
@@ -210,7 +199,7 @@ pub fn update_remote_rtcp_stats(
 pub fn now_ntp() -> u64 {
     let unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
+        .unwrap_or(std::time::Duration::from_secs(0));
 
     let seconds = unix.as_secs() + 2_208_988_800; // offset NTP
     let fraction = ((unix.subsec_nanos() as u64) << 32) / 1_000_000_000;
@@ -231,7 +220,6 @@ pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
     }
 
     let lost = expected.saturating_sub(stats.packets_received);
-    // fraction = (lost / expected) * 256 (pero max 255)
     ((lost * 256) / expected).min(255) as u8
 }
 
@@ -239,15 +227,17 @@ pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
     let mut blocks = Vec::new();
 
     if let Some(stats) = &peer.remote_stats {
-        blocks.push(ReceptionReportBlock {
-            ssrc: peer.ssrc.unwrap(),
-            fraction_lost: calc_fraction_lost(stats),
-            cumulative_lost: stats.cumulative_lost,
-            highest_seq: stats.highest_seq,
-            jitter: stats.jitter,
-            lsr: stats.last_sr_ntp, // si tenés 0, igual vale
-            dlsr: compute_dlsr(stats),
-        });
+        if let Some(ssrc) = peer.ssrc {
+            blocks.push(ReceptionReportBlock {
+                ssrc,
+                fraction_lost: calc_fraction_lost(stats),
+                cumulative_lost: stats.cumulative_lost,
+                highest_seq: stats.highest_seq,
+                jitter: stats.jitter,
+                lsr: stats.last_sr_ntp,
+                dlsr: compute_dlsr(stats),
+            });
+        }
     }
 
     blocks

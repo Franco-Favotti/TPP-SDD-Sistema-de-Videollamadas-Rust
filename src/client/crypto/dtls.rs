@@ -10,15 +10,15 @@ pub struct DtlsCertificateWrapper {
 impl DtlsCertificateWrapper {
     pub fn generate() -> Self {
         // Genera par de claves + certificado X.509 auto-firmado
-        let cert = Certificate::generate_self_signed(vec!["bogosoft".into()]).expect("No se pudo generar un certificado DTLS");
+        let cert = Certificate::generate_self_signed(vec!["bogosoft".into()])
+            .expect("FALLO CRÍTICO: No se pudo generar certificado DTLS");
 
         // Obtener certificado en DER
-        let der = &cert.certificate[0].as_ref(); // Esto es &[u8]
+        let der = &cert.certificate[0].as_ref();
         let mut hasher = Sha256::new();
         hasher.update(der);
         let hash = hasher.finalize();
         let fingerprint = hash.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(":");
-
 
         Self { cert, fingerprint }
     }

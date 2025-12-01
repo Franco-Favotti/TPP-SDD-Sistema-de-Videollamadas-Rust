@@ -3,9 +3,12 @@ use hmac::{Hmac, Mac};
 use sha1::Sha1;
 use std::collections::HashMap;
 
+use crate::logger::Logger;
+
 type Aes128Ctr128BE = ctr::Ctr128BE<aes::Aes128>;
 type HmacSha1 = Hmac<Sha1>;
 
+#[derive(Clone)]
 #[derive(Debug)]
 pub struct SrtpContext {
     pub local_master_key: Vec<u8>,
@@ -28,6 +31,8 @@ pub struct SrtpContext {
 
     // Protección contra replay (max seq visto)
     pub remote_max_seq: HashMap<u32, u16>,
+    
+    pub logger: Logger,
 }
 
 impl SrtpContext {
@@ -36,6 +41,7 @@ impl SrtpContext {
         local_master_salt: Vec<u8>,
         remote_master_key: Vec<u8>,
         remote_master_salt: Vec<u8>,
+        logger: Logger,
     ) -> Self {
         // Derivar claves de sesión (RFC 3711 Sec 4.3)
         // AES_CM_128_HMAC_SHA1_80: Cipher(16), Auth(20), Salt(14)
@@ -51,11 +57,7 @@ impl SrtpContext {
         let remote_salt_key =
             Self::derive_key(&remote_master_key, &remote_master_salt, 0x02, 0, 14);
 
-        println!("[SRTP] Claves derivadas:");
-        println!("  Local cipher: {:02X?}", &local_cipher_key[..8]);
-        println!("  Local auth: {:02X?}", &local_auth_key[..8]);
-        println!("  Remote cipher: {:02X?}", &remote_cipher_key[..8]);
-        println!("  Remote auth: {:02X?}", &remote_auth_key[..8]);
+        logger.info("[SRTP] Contexto inicializado. Claves derivadas correctamente.".to_string());
 
         Self {
             local_master_key,
@@ -72,6 +74,7 @@ impl SrtpContext {
             local_last_seq: None,
             remote_rocs: HashMap::new(),
             remote_max_seq: HashMap::new(),
+            logger,
         }
     }
 
@@ -113,7 +116,7 @@ impl SrtpContext {
         if header_bytes.len() < 12 {
             return Err("Header muy corto".to_string());
         }
-
+        
         let seq = u16::from_be_bytes([header_bytes[2], header_bytes[3]]);
         let ssrc = u32::from_be_bytes([
             header_bytes[8],
@@ -126,7 +129,7 @@ impl SrtpContext {
         if let Some(last_seq) = self.local_last_seq {
             if last_seq > 60000 && seq < 5000 {
                 self.local_roc = self.local_roc.wrapping_add(1);
-                println!("[SRTP] Rollover local a {}", self.local_roc);
+                self.logger.info(format!("[SRTP] Rollover local a {}", self.local_roc));
             }
         }
         self.local_last_seq = Some(seq);
@@ -140,7 +143,7 @@ impl SrtpContext {
 
         let mut cipher = Aes128Ctr128BE::new(key, iv_array);
         cipher.apply_keystream(payload);
-
+        
         // 2. Calcular Auth Tag (HMAC-SHA1)
         let mut mac = HmacSha1::new_from_slice(&self.local_auth_key)
             .map_err(|e| format!("Fallo HMAC init: {}", e))?;
@@ -190,14 +193,14 @@ impl SrtpContext {
         let computed_tag = result.into_bytes();
 
         if received_tag != computed_tag[0..10] {
-            eprintln!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-            eprintln!("[SRTP] ❌ ERROR DE AUTENTICACIÓN");
-            eprintln!(
+            self.logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
+            self.logger.error("[SRTP] ERROR DE AUTENTICACIÓN".to_string());
+            self.logger.error(format!(
                 "[SRTP]   Seq={} SSRC={} ROC={} Index={}",
                 seq, ssrc, roc, index
-            );
-            eprintln!("[SRTP]   max_seq={}", max_seq);
-            eprintln!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            ));
+            self.logger.error(format!("[SRTP]   max_seq={}", max_seq));
+            self.logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
             return Err("Auth tag mismatch".to_string());
         }
 
@@ -208,7 +211,7 @@ impl SrtpContext {
 
         let mut cipher = Aes128Ctr128BE::new(key, iv_array);
         cipher.apply_keystream(payload);
-
+        
         self.update_roc(ssrc, seq);
 
         Ok(())

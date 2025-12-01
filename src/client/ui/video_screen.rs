@@ -2,6 +2,7 @@ use crate::client::call::rtc_engine::EngineEvent;
 use crate::client::camera::CameraController;
 use crate::client::camera::RgbFrame;
 use crate::client::peer::SharedPeerState;
+use crate::logger::Logger;
 use eframe::egui;
 use std::{
     sync::{mpsc::Receiver, Arc},
@@ -23,6 +24,7 @@ pub struct VideoScreen {
     last_notification: Option<(String, Instant)>,
 
     close_requested: bool,
+    logger: Logger,
 }
 
 impl VideoScreen {
@@ -32,6 +34,7 @@ impl VideoScreen {
         local_rx: Receiver<RgbFrame>,
         remote_rx: Receiver<RgbFrame>,
         event_rx: Receiver<EngineEvent>,
+        logger: Logger,
     ) -> Self {
         Self {
             peer_state,
@@ -47,6 +50,7 @@ impl VideoScreen {
             last_notification: None,
 
             close_requested: false,
+            logger,
         }
     }
 
@@ -74,7 +78,7 @@ impl VideoScreen {
         while let Ok(event) = self.event_rx.try_recv() {
             match event {
                 EngineEvent::Bye(ssrc) => {
-                    println!("[VideoScreen] Recibido BYE de {}", ssrc);
+                    self.logger.info(format!("[VideoScreen] Recibido BYE de {}", ssrc));
                     self.status = format!("Peer {} finalizó la llamada", ssrc);
                     self.close_requested = true;
                     self.camera_controller.stop_camera();
@@ -84,7 +88,6 @@ impl VideoScreen {
         }
     }
 
-    //* Módulo 2: Mostrar notificaciones visuales
     fn show_notifications(&mut self, ctx: &egui::Context) {
         if let Some((msg, time)) = &self.last_notification {
             if time.elapsed().as_secs() < 5 {
@@ -104,7 +107,7 @@ impl VideoScreen {
                 self.last_notification = None;
             }
         }
-        // Eventos que vienen del PeerState (como desconexiones)4
+        
         if let Ok(state) = self.peer_state.lock() {
             if let Some((msg, ts)) = &state.last_event {
                 if ts.elapsed().as_secs() < 4 {
@@ -118,7 +121,6 @@ impl VideoScreen {
         }
     }
 
-    //* Módulo 3: Controles superiores (botones)
     fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.horizontal(|ui| {
             if ui.button("Camara ON").clicked() {
@@ -130,14 +132,12 @@ impl VideoScreen {
                 self.status = "Camara: OFF".to_string();
             }
 
-            // BOTÓN FINALIZAR
             if ui.button("Finalizar llamada").clicked() {
                 self.close_requested = true;
             }
         });
     }
 
-    //* Módulo 4: Procesar frames RGB
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
         // LOCAL
         if let Ok(frame) = self.local_rx.try_recv() {
@@ -170,7 +170,6 @@ impl VideoScreen {
         }
     }
 
-    //* Módulo 5: Mostrar cámaras
     fn show_videos(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             if let Some(tex) = &self.local_texture {

@@ -3,9 +3,9 @@ use crate::{
         camera::CameraController,
         packets::rtp::RtpSession,
         peer::{PeerId, PeerState, SharedPeerState},
-        sdp::sdp_parser::parse_sdp_from_string,
+        sdp::sdp_parser::parse_sdp_from_string
     },
-    errors::Error,
+    errors::Error, logger::Logger,
 };
 use std::{
     io::{self, BufRead},
@@ -15,12 +15,14 @@ use std::{
         Arc,
     },
 };
+
 fn lock_peer_state(
     peer_state: &SharedPeerState,
 ) -> Result<std::sync::MutexGuard<'_, PeerState>, Error> {
-    peer_state
-        .lock()
-        .map_err(|e| Error::CriticalIO(format!("Lock poisoned: {}", e)))
+    match peer_state.lock() {
+        Ok(guard) => Ok(guard),
+        Err(e) => Err(Error::CriticalIO(format!("Lock poisoned: {}", e))),
+    }
 }
 
 pub fn handle_command(
@@ -30,14 +32,15 @@ pub fn handle_command(
     peer_state: &SharedPeerState,
     running: &Arc<AtomicBool>,
     camera_controller: Option<&Arc<CameraController>>,
+    logger: &Logger,
 ) -> Result<(), Error> {
     if input.starts_with("/cam") {
-        handle_camera_command(input, camera_controller);
+        handle_camera_command(input, camera_controller, logger);
         return Ok(());
     }
 
     if input == "/quit" || input == "/exit" {
-        println!("Cerrando conexión...");
+        logger.info("Cerrando conexión...".to_string());
         running.store(false, Ordering::SeqCst);
         return Ok(());
     }
@@ -45,9 +48,9 @@ pub fn handle_command(
     if input == "/list" {
         let state = lock_peer_state(peer_state)?;
 
-        println!("\n=== Peers ===");
+        logger.info("\n=== Peers ===".to_string());
         if state.peers.is_empty() {
-            println!("No hay peers agregados. Usa /add para agregar uno.");
+            logger.info("No hay peers agregados. Usa /add para agregar uno.".to_string());
         } else {
             for peer in state.peers.values() {
                 let status = if peer.is_active {
@@ -55,14 +58,13 @@ pub fn handle_command(
                 } else {
                     "Inactivo (intentando reconectar...)"
                 };
-                println!("  {} - {} ({})", status, peer.ice_ufrag, peer.remote_addr);
+                logger.info(format!("  {} - {} ({})", status, peer.ice_ufrag, peer.remote_addr));
             }
         }
-        println!("=============\n");
+        logger.info("=============\n".to_string());
         return Ok(());
     }
 
-    // Comando /raw para enviar sin RTP (debugging)
     if let Some(message) = input.strip_prefix("/raw ") {
         let state = lock_peer_state(peer_state)?;
 
@@ -73,15 +75,14 @@ pub fn handle_command(
 
         for peer in &active {
             if let Err(e) = socket.send_to(message.as_bytes(), peer.remote_addr) {
-                eprintln!("[Advertencia] Error enviando a '{}': {}", peer.ice_ufrag, e);
+                logger.error(format!("[Advertencia] Error enviando a '{}': {}", peer.ice_ufrag, e));
             }
         }
 
-        println!("[RAW enviado a {} peers]", active.len());
+        logger.info(format!("[RAW enviado a {} peers]", active.len()));
         return Ok(());
     }
 
-    // Comando /to para enviar a un peer específico
     if let Some(rest) = input.strip_prefix("/to ") {
         let parts: Vec<&str> = rest.splitn(2, ' ').collect();
         if parts.len() != 2 {
@@ -108,7 +109,6 @@ pub fn handle_command(
             )));
         }
 
-        // Crear paquete RTP
         let rtp_packet = rtp_session.create_packet(message.as_bytes().to_vec());
         let rtp_bytes = rtp_packet.to_bytes();
 
@@ -116,18 +116,16 @@ pub fn handle_command(
             .send_to(&rtp_bytes, peer.remote_addr)
             .map_err(|e| Error::CriticalIO(format!("Error enviando: {}", e)))?;
 
-        println!(
+        logger.info(format!(
             "[RTP enviado a {}] seq={}, ts={}",
             target_ufrag, rtp_packet.header.sequence_number, rtp_packet.header.timestamp
-        );
+        ));
 
-        // Avanzar timestamp (asumiendo ~20ms por mensaje de texto)
         rtp_session.advance_timestamp(20);
 
         return Ok(());
     }
 
-    // Comando /broadcast
     if let Some(message) = input.strip_prefix("/broadcast ") {
         let state = lock_peer_state(peer_state)?;
 
@@ -138,7 +136,6 @@ pub fn handle_command(
             ));
         }
 
-        // Crear un solo paquete RTP para todos
         let rtp_packet = rtp_session.create_packet(message.as_bytes().to_vec());
         let rtp_bytes = rtp_packet.to_bytes();
 
@@ -147,21 +144,20 @@ pub fn handle_command(
             if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
                 sent_count += 1;
             } else {
-                eprintln!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag);
+                logger.error(format!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag));
             }
         }
 
-        println!(
+        logger.info(format!(
             "[RTP broadcast a {} peers] seq={}, ts={}",
             sent_count, rtp_packet.header.sequence_number, rtp_packet.header.timestamp
-        );
+        ));
 
         rtp_session.advance_timestamp(20);
 
         return Ok(());
     }
 
-    // Por defecto, broadcast con RTP
     let state = lock_peer_state(peer_state)?;
 
     let active = state.get_active_peers();
@@ -172,7 +168,6 @@ pub fn handle_command(
         ));
     }
 
-    // Crear paquete RTP con el mensaje
     let rtp_packet = rtp_session.create_packet(input.as_bytes().to_vec());
     let rtp_bytes = rtp_packet.to_bytes();
 
@@ -181,15 +176,15 @@ pub fn handle_command(
         if socket.send_to(&rtp_bytes, peer.remote_addr).is_ok() {
             sent_count += 1;
         } else {
-            eprintln!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag);
+            logger.error(format!("[Advertencia] Error enviando a '{}'", peer.ice_ufrag));
         }
     }
 
     if sent_count > 0 {
-        println!(
+        logger.info(format!(
             "[RTP enviado a {} peers] seq={}, ts={}",
             sent_count, rtp_packet.header.sequence_number, rtp_packet.header.timestamp
-        );
+        ));
 
         rtp_session.advance_timestamp(20);
     }
@@ -197,7 +192,7 @@ pub fn handle_command(
     Ok(())
 }
 
-fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraController>>) {
+fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraController>>, logger: &Logger) {
     if let Some(ctrl) = camera_controller {
         match input.trim() {
             "/cam on" => {
@@ -207,15 +202,15 @@ fn handle_camera_command(input: &str, camera_controller: Option<&Arc<CameraContr
                 ctrl.stop_camera();
             }
             _ => {
-                println!("Uso: /cam on || /cam off")
+                logger.info("Uso: /cam on || /cam off".to_string())
             }
         }
     } else {
-        println!("Cámara no inicializada");
+        logger.error("Cámara no inicializada".to_string());
     }
 }
 
-pub fn add_peer_interactive(peer_state: &SharedPeerState) -> Result<(), Error> {
+pub fn add_peer_interactive(peer_state: &SharedPeerState, logger: &Logger) -> Result<(), Error> {
     println!("\n╔═══════════════════════════════════════════════════════════╗");
     println!("║         AGREGAR NUEVO PEER - Pega el SDP remoto          ║");
     println!("║     (Pega todas las líneas, termina con línea vacía)     ║");
@@ -228,23 +223,22 @@ pub fn add_peer_interactive(peer_state: &SharedPeerState) -> Result<(), Error> {
         return Err(Error::InvalidSdp("No se ingresó SDP".to_string()));
     }
 
-    let remote_sdp = parse_sdp_from_string(&sdp_str)?;
+    let remote_sdp = parse_sdp_from_string(&sdp_str, &logger)?;
 
-    println!("\n[OK] SDP parseado correctamente");
-    println!("     Peer: {}", remote_sdp.ice_ufrag);
-    println!(
+    logger.info("\n[OK] SDP parseado correctamente".to_string());
+    logger.info(format!("     Peer: {}", remote_sdp.ice_ufrag));
+    logger.info(format!(
         "     Dirección: {}:{}",
         remote_sdp.connection_address, remote_sdp.media_port
-    );
+    ));
 
     {
         let mut state = lock_peer_state(peer_state)?;
-
         state.add_peer(&remote_sdp)?;
     }
 
-    println!("\nPeer agregado exitosamente");
-    println!("Se intentará conectarse cuando esté disponible\n");
+    logger.info("\nPeer agregado exitosamente".to_string());
+    logger.info("Se intentará conectarse cuando esté disponible\n".to_string());
 
     Ok(())
 }
@@ -302,4 +296,3 @@ pub fn broadcast_frame(
 
     Ok(())
 }
-

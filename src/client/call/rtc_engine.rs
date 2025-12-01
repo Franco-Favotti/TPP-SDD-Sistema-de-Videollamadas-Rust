@@ -1,4 +1,4 @@
-use crate::client::{
+use crate::{client::{
     camera::{CameraController, RgbFrame},
     connection::Connection,
     packets::{network::NetworkPacket, rtp::RtpPacket},
@@ -8,8 +8,8 @@ use crate::client::{
         camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread,
         rtcp_sender_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread,
         socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
-    },
-};
+    }
+}, logger::Logger};
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -41,6 +41,7 @@ pub struct RtcEngine {
     pub camera_control: Arc<CameraController>,
     pub running: Arc<AtomicBool>,
     pub peer_state: Arc<Mutex<PeerState>>,
+    pub logger: Logger,
 
     // --- Channels principales (media out) ---
     rgb_tx_to_vp8: SyncSender<RgbFrame>,
@@ -67,6 +68,7 @@ impl RtcEngine {
         camera_control: Arc<CameraController>,
         running: Arc<AtomicBool>,
         peer_state: Arc<Mutex<PeerState>>,
+        logger: Logger,
     ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>) {
         let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
         let (vp8_tx, vp8_rx) = mpsc::channel();
@@ -89,6 +91,7 @@ impl RtcEngine {
             camera_control,
             running,
             peer_state,
+            logger,
             rgb_tx_to_vp8,
             vp8_tx,
             rtp_batch_tx,
@@ -117,6 +120,7 @@ impl RtcEngine {
         let camera = self.camera_control.clone();
         let ssrc = self.connection.rtp_session.ssrc();
 
+        // camera_thread ya usa el logger interno del camera_controller
         camera_thread(self.running.clone(), camera, tx_to_vp8, tx_ui, ssrc);
     }
 
@@ -139,10 +143,11 @@ impl RtcEngine {
             let _ = self
                 .sender_tx
                 .send((peer.remote_addr, NetworkPacket::Rtcp(bye_packet.clone())));
-            println!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr);
+            
+            self.logger.info(format!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr));
 
             if let Some(ssrc) = peer.ssrc {
-                println!("[EVENT] Enviando evento BYE para SSRC {}", ssrc);
+                self.logger.info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
                 let _ = self.event_tx.send(EngineEvent::Bye(ssrc));
             }
         }
@@ -156,21 +161,24 @@ impl RtcEngine {
         let remote_ssrc = self.remote_ssrc.clone();
         let ui_tx_remote = self.ui_tx_remote.clone();
         let event_tx = self.event_tx.clone();
+        let logger = self.logger.clone();
 
         // --------- envío ----------
 
         // Encode VP8
         {
             let tx = self.vp8_tx.clone();
-            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx));
+            let l = logger.clone();
+            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l));
         }
 
         // Packetizer RTP
         {
             let tx = self.rtp_batch_tx.clone();
             let rtp_session_clone = self.connection.rtp_session.clone();
+            let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone)
+                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone, l)
             });
         }
 
@@ -179,7 +187,6 @@ impl RtcEngine {
             let rtp_rx = receivers.rtp_batch_rx;
             let sender_tx = self.sender_tx.clone();
             let peer_state = peer_state.clone();
-
             std::thread::spawn(move || {
                 for batch in rtp_rx {
                     let peers: Vec<_> = {
@@ -190,25 +197,15 @@ impl RtcEngine {
                     for peer in peers {
                         for pkt in &batch {
                             let mut packet_to_send = pkt.clone();
-
-                            // SRTP Protection
                             if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
                                 if let Some(ctx) = ctx_opt.as_mut() {
-                                    // Serialize header for authentication
                                     let header_bytes = packet_to_send.header.to_bytes();
-
-                                    // Protect payload (encrypt + auth tag)
-                                    if let Err(e) =
-                                        ctx.protect(&mut packet_to_send.payload, &header_bytes)
-                                    {
-                                        eprintln!("[SRTP] Error protecting packet: {}", e);
-                                        continue;
+                                    if let Err(_) = ctx.protect(&mut packet_to_send.payload, &header_bytes) {
+                                        continue; 
                                     }
                                 }
                             }
-
-                            let _ = sender_tx
-                                .send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
+                            let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
                         }
                     }
                 }
@@ -222,9 +219,10 @@ impl RtcEngine {
             let local_stats = self.local_stats.clone();
             let sender_tx = self.sender_tx.clone();
             let rtp_session = self.connection.rtp_session.clone();
+            let l = logger.clone();
 
             std::thread::spawn(move || {
-                rtcp_sender_thread(running, peer_state, local_stats, sender_tx, rtp_session);
+                rtcp_sender_thread(running, peer_state, local_stats, sender_tx, rtp_session, l);
             });
         }
 
@@ -232,6 +230,7 @@ impl RtcEngine {
         {
             let socket = socket.clone();
             let local_stats = self.local_stats.clone();
+            // rtp_sender_thread no tiene prints, no requiere logger
             std::thread::spawn(move || rtp_sender_thread(receivers.sender_rx, socket, local_stats));
         }
 
@@ -248,14 +247,16 @@ impl RtcEngine {
         {
             let running = running.clone();
             let socket = socket.clone();
-            std::thread::spawn(move || socket_reader_thread(running, socket, route_tx));
+            let l = logger.clone();
+            std::thread::spawn(move || socket_reader_thread(running, socket, route_tx, l));
         }
 
         // Router -> RTP / RTCP / STUN / DTLS
         {
             let peer_state = peer_state.clone();
+            let l = logger.clone();
             std::thread::spawn(move || {
-                packet_router_thread(route_rx, rtp_tx, rtcp_tx, stun_tx, peer_state)
+                packet_router_thread(route_rx, rtp_tx, rtcp_tx, stun_tx, peer_state, l)
             });
         }
 
@@ -263,15 +264,17 @@ impl RtcEngine {
         {
             let socket = socket.clone();
             let peer_state = peer_state.clone();
-            std::thread::spawn(move || stun_handler_thread(stun_rx, socket, peer_state));
+            let l = logger.clone();
+            std::thread::spawn(move || stun_handler_thread(stun_rx, socket, peer_state, l));
         }
 
         // RTP handler -> arma frames VP8 por SSRC
         {
             let peer_state = self.peer_state.clone();
             let remote_ssrc = remote_ssrc.clone();
+            let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_handler_thread(rtp_rx, jitter_tx, peer_state, remote_ssrc)
+                rtp_handler_thread(rtp_rx, jitter_tx, peer_state, remote_ssrc, l)
             });
         }
 
@@ -279,58 +282,28 @@ impl RtcEngine {
         {
             let peer_state = self.peer_state.clone();
             let event_tx = event_tx.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx));
+            let l = logger.clone();
+            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l));
         }
 
         // Thread del jitter buffer
         {
             let running = running.clone();
+            let l = logger.clone();
             std::thread::spawn(move || {
-                jitter_buffer_thread(jitter_rx, frame_tx, running);
+                jitter_buffer_thread(jitter_rx, frame_tx, running, l);
             });
         }
 
-        // VP8 decoder -> solo manda al canal remoto fijo
+        // VP8 decoder
         {
             let decoders = decoders.clone();
             let ui_tx_remote = ui_tx_remote.clone();
             let remote_ssrc = remote_ssrc.clone();
+            let l = logger.clone();
             std::thread::spawn(move || {
-                vp8_decoder_thread(frame_rx, decoders, ui_tx_remote, remote_ssrc)
+                vp8_decoder_thread(frame_rx, decoders, ui_tx_remote, remote_ssrc, l)
             });
         }
-
-        // CLI /list
-        // {
-        //     let peer_state = self.peer_state.clone();
-        //     std::thread::spawn(move || loop {
-        //         let mut line = String::new();
-        //         if io::stdin().read_line(&mut line).unwrap() == 0 {
-        //             break;
-        //         }
-        //         let trimmed = line.trim();
-        //         if trimmed.is_empty() {
-        //             continue;
-        //         }
-        //         if trimmed == "/list" {
-        //             let state = peer_state.lock().unwrap();
-        //             if state.peers.is_empty() {
-        //                 println!("No hay peers activos");
-        //             } else {
-        //                 for peer in state.peers.values() {
-        //                     let status = if peer.is_active {
-        //                         "ACTIVO"
-        //                     } else {
-        //                         "Inactivo (intentando reconectar...)"
-        //                     };
-        //                     println!(
-        //                         "  {} - {} ({})",
-        //                         status, peer.ice_ufrag, peer.remote_addr
-        //                     );
-        //                 }
-        //             }
-        //         }
-        //     });
-        // }
     }
 }

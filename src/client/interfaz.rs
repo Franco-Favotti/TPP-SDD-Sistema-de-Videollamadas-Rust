@@ -14,6 +14,7 @@ use crate::client::ui::{
     user_list_screen::{CallAction, UserListScreen},
     video_screen::VideoScreen,
 };
+use crate::logger::Logger;
 
 #[derive(PartialEq)]
 enum ScreenState {
@@ -30,6 +31,7 @@ pub struct GuiApp {
     sdp_local: Sdp,
     camera_controller: Arc<CameraController>,
     connection: Arc<Connection>,
+    logger: Logger,
 
     start_screen: Option<StartScreen>,
     register_screen: Option<RegisterScreen>,
@@ -51,6 +53,7 @@ impl GuiApp {
         camera_controller: Arc<CameraController>,
         connection: Arc<Connection>,
         server_addr: String,
+        logger: Logger,
     ) -> Self {
         Self {
             screen: ScreenState::Start,
@@ -58,6 +61,7 @@ impl GuiApp {
             sdp_local,
             camera_controller,
             connection,
+            logger,
 
             server_addr,
 
@@ -70,32 +74,30 @@ impl GuiApp {
             login_screen: Some(LoginScreen::new()),
             user_list_screen: None,
             video_screen: None,
-
         }
     }
 
-    /// Función auxiliar para iniciar la pantalla de video cuando se acepta una llamada
     fn transition_to_video(&mut self, remote_sdp_str: String, remote_user: String) -> Result<(), String> {
-        let remote_sdp = parse_sdp_from_string(&remote_sdp_str)
+        let remote_sdp = parse_sdp_from_string(&remote_sdp_str, &self.logger)
             .map_err(|e| format!("Error parseando SDP remoto: {}", e))?;
         
         self.remote_username = Some(remote_user);
 
-        // Iniciar sesión de llamada (WebRTC, Audio/Video, Networking UDP)
         let (call, ui_receivers, event_rx) = CallSession::new(
             self.connection.clone(),
             self.camera_controller.clone(),
             self.sdp_local.clone(),
             remote_sdp,
+            self.logger.clone()
         );
 
-        // Crear pantalla de video
         self.video_screen = Some(VideoScreen::new(
             call.peer_state.clone(),
             self.camera_controller.clone(),
             ui_receivers.local_rx,
             ui_receivers.remote_rx,
             event_rx,
+            self.logger.clone(),
         ));
 
         self.current_call = Some(call);
@@ -109,7 +111,6 @@ impl eframe::App for GuiApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 match self.screen {
-                    // --- PANTALLA DE INICIO ---
                     ScreenState::Start => {
                         if let Some(screen) = &mut self.start_screen {
                             if let Some(action) = screen.update(ui) {
@@ -138,13 +139,12 @@ impl eframe::App for GuiApp {
                         }
                     }
 
-                    // --- PANTALLA DE REGISTRO ---
                     ScreenState::Register => {
                         if let Some(screen) = &mut self.register_screen {
                             if let Some(action) = screen.update(ui) {
                                 match action {
                                     RegisterAction::Register(username, password) => {
-                                        match ServerClient::connect(&self.server_addr) {
+                                        match ServerClient::connect(&self.server_addr, self.logger.clone()) {
                                             Ok(mut client) => {
                                                 match client.register(&username, &password) {
                                                     Ok(_) => {
@@ -175,13 +175,12 @@ impl eframe::App for GuiApp {
                         }
                     }
 
-                    // --- PANTALLA DE LOGIN ---
                     ScreenState::Login => {
                         if let Some(screen) = &mut self.login_screen {
                             if let Some(action) = screen.update(ui) {
                                 match action {
                                     LoginAction::Login(username, password) => {
-                                        match ServerClient::connect(&self.server_addr) {
+                                        match ServerClient::connect(&self.server_addr, self.logger.clone()) {
                                             Ok(mut client) => {
                                                 let mut new_sdp = self.sdp_local.clone();
                                                 new_sdp.ice_ufrag = username.clone(); 
@@ -217,7 +216,6 @@ impl eframe::App for GuiApp {
                         }
                     }
 
-                    // --- LISTA DE USUARIOS ---
                     ScreenState::UserList => {
                         if self.username.is_none() || self.server_client.is_none() {
                             self.screen = ScreenState::Login;
@@ -227,7 +225,7 @@ impl eframe::App for GuiApp {
                         if self.user_list_screen.is_none() {
                             let u = self.username.as_ref().unwrap().clone();
                             let sc = self.server_client.clone().unwrap(); 
-                            self.user_list_screen = Some(UserListScreen::new(u, &self.server_addr, sc));
+                            self.user_list_screen = Some(UserListScreen::new(u, &self.server_addr, sc, self.logger.clone()));
                         }
 
                         if let Some(screen) = &mut self.user_list_screen {
@@ -235,12 +233,12 @@ impl eframe::App for GuiApp {
                                 match action {
                                     CallAction::InitiateOutgoing(target) => {
                                         if let Err(e) = screen.on_initiate_call(&target) {
-                                            eprintln!("[GUI] Error iniciando llamada: {}", e);
+                                            self.logger.error(format!("[GUI] Error iniciando llamada: {}", e));
                                         }
                                     }
                                     CallAction::CallAccepted(remote_user, sdp) => {
                                         if let Err(e) = self.transition_to_video(sdp, remote_user) {
-                                            eprintln!("[GUI] Error iniciando video saliente: {}", e);
+                                            self.logger.error(format!("[GUI] Error iniciando video saliente: {}", e));
                                         }
                                     }
                                     CallAction::AcceptIncoming(from, sdp) => {
@@ -248,10 +246,10 @@ impl eframe::App for GuiApp {
                                         match screen.accept_call(&from, &sdp, &local_sdp) {
                                             Ok(_) => {
                                                 if let Err(e) = self.transition_to_video(sdp, from) {
-                                                    eprintln!("[GUI] Error iniciando video entrante: {}", e);
+                                                    self.logger.error(format!("[GUI] Error iniciando video entrante: {}", e));
                                                 }
                                             }
-                                            Err(e) => eprintln!("[GUI] Error enviando aceptación: {}", e),
+                                            Err(e) => self.logger.error(format!("[GUI] Error enviando aceptación: {}", e)),
                                         }
                                     }
                                     _ => {}
@@ -260,7 +258,6 @@ impl eframe::App for GuiApp {
                         }
                     }
 
-                    // --- PANTALLA DE VIDEO ---
                     ScreenState::Video => {
                         if let Some(video_screen) = &mut self.video_screen {
                             if video_screen.update(ctx) {

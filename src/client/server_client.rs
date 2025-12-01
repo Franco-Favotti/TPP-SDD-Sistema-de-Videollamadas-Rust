@@ -5,15 +5,16 @@ use std::{
 
 use native_tls::{TlsConnector, TlsStream};
 
-use crate::server::protocol::{ServerMessage, UserStatus};
+use crate::{logger::Logger, server::protocol::{ServerMessage, UserStatus}};
 
 pub struct ServerClient {
     stream: TlsStream<TcpStream>,
     buffer: Vec<u8>,
+    logger: Logger,
 }
 
 impl ServerClient {
-    pub fn connect(addr: &str) -> std::io::Result<Self> {
+    pub fn connect(addr: &str, logger: Logger) -> std::io::Result<Self> {
         // Conectar via TCP primero
         let tcp_stream = TcpStream::connect(addr)?;
 
@@ -28,14 +29,15 @@ impl ServerClient {
             .connect("localhost", tcp_stream)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
-        println!(
+        logger.info(format!(
             "[Cliente] Conectado al servidor en {} (TLS habilitado)",
             addr
-        );
+        ));
 
         Ok(ServerClient {
             stream: tls_stream,
             buffer: Vec::new(),
+            logger,
         })
     }
 

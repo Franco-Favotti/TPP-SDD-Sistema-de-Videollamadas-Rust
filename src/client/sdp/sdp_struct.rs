@@ -3,6 +3,8 @@ use std::{
     net::{IpAddr, SocketAddr},
 };
 
+use crate::logger::Logger;
+
 #[derive(Debug, Clone)]
 pub struct IceCandidate {
     pub foundation: String,
@@ -90,13 +92,13 @@ impl Sdp {
     /// ------------------------------------------------------------
     /// Agregar candidato manualmente
     /// ------------------------------------------------------------
-    pub fn add_candidate(&mut self, ip: IpAddr, port: u16, typ: &str) {
+    pub fn add_candidate(&mut self, ip: IpAddr, port: u16, typ: &str, logger: &Logger) {
         let c = IceCandidate::new(ip, port, typ);
 
-        println!(
+        logger.info(format!(
             "[SDP] add_candidate: {} {}:{} ({})",
             c.foundation, c.address, c.port, c.typ
-        );
+        ));
 
         self.candidates.push(c);
     }
@@ -104,18 +106,19 @@ impl Sdp {
     /// ------------------------------------------------------------
     /// Agregar candidato STUN (server-reflexive)
     /// ------------------------------------------------------------
-    pub fn add_srflx_candidate(&mut self, public_ip: IpAddr, public_port: u16) {
+    pub fn add_srflx_candidate(&mut self, public_ip: IpAddr, public_port: u16, logger: &Logger) {
         let c = IceCandidate::new_srflx(public_ip, public_port);
-        println!(
+        logger.info(format!(
             "[SDP] add_srflx_candidate: {} {}:{}",
             c.foundation, c.address, c.port
-        );
+        ));
         self.candidates.push(c);
     }
 
     pub fn generate(local_ip: IpAddr, port: u16, username: &str, fingerprint: String) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
+        // Manejo seguro de tiempo (sin unwrap)
         let session_id = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs().to_string())
@@ -148,8 +151,8 @@ impl Sdp {
             fingerprint,
         };
 
-        // Agregar candidato host
-        sdp.add_candidate(local_ip, port, "host");
+        let c = IceCandidate::new(local_ip, port, "host");
+        sdp.candidates.push(c);
 
         sdp
     }
@@ -221,6 +224,51 @@ impl fmt::Display for Sdp {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod sdp_struct_tests {
+    use super::*;
+    use std::net::IpAddr;
+
+    #[test]
+    fn test_ice_candidate_creation() {
+        let candidate = IceCandidate {
+            foundation: "1".to_string(),
+            component_id: 1,
+            transport: "UDP".to_string(),
+            priority: 2130706431,
+            address: "192.168.1.1".parse().expect("IP válida en test"),
+            port: 5000,
+            typ: "host".to_string(),
+            related_address: None,
+            related_port: None,
+        };
+
+        assert_eq!(candidate.foundation, "1");
+        assert_eq!(candidate.port, 5000);
+    }
+
+    #[test]
+    fn test_sdp_default() {
+        let sdp = Sdp::default();
+        assert_eq!(sdp.version, 0);
+        assert!(sdp.candidates.is_empty());
+    }
+
+    #[test]
+    fn test_sdp_generate() {
+        let local_ip: IpAddr = "192.168.1.100".parse().expect("IP válida en test");
+        let port = 5000;
+        let username = "a";
+        let fp = "fingerprint_dummy".to_string();
+
+        let sdp = Sdp::generate(local_ip, port, username, fp);
+
+        assert_eq!(sdp.origin_username, "a");
+        assert_eq!(sdp.media_port, port);
+        assert_eq!(sdp.candidates.len(), 1);
     }
 }
 

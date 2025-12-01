@@ -88,7 +88,6 @@ impl JitterBuffer {
         // Si encontramos un frame completo, enviarlo
         if let Some(key) = ready_key {
             let bucket = self.frames.remove(&key).unwrap();
-            // println!("[JB] Sending COMPLETE frame SSRC {} TS {}", key.0, key.1);
             return Some(assemble_frame(bucket));
         }
 
@@ -111,8 +110,6 @@ impl JitterBuffer {
 }
 
 fn assemble_frame(bucket: FrameBucket) -> (u32, Vec<u8>) {
-    // El SSRC está en la clave del hashmap, pero lo pasamos por aquí
-    // para mantener la firma original.
     let ssrc = bucket
         .packets
         .values()

@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::client::server_client::ServerClient;
 use crate::client::server_listener::spawn_server_listener;
+use crate::logger::Logger;
 use crate::server::protocol::{ServerMessage, UserStatus};
 
 const CALL_TIMEOUT_SECS: u64 = 20;
@@ -37,6 +38,7 @@ pub struct UserListScreen {
     incoming_call: Option<IncomingCall>,
     show_call_dialog: bool,
     listener_rx: Receiver<ServerMessage>,
+    logger: Logger,
 }
 
 impl UserListScreen {
@@ -44,9 +46,9 @@ impl UserListScreen {
         current_username: String,
         _server_addr: &str,
         server_client: Arc<Mutex<Option<ServerClient>>>,
+        logger: Logger,
     ) -> Self {
-        // Spawn listener thread
-        let listener_rx = spawn_server_listener(server_client.clone());
+        let listener_rx = spawn_server_listener(server_client.clone(), logger.clone());
 
         let screen = Self {
             users: Vec::new(),
@@ -58,10 +60,8 @@ impl UserListScreen {
             incoming_call: None,
             show_call_dialog: false,
             listener_rx,
+            logger,
         };
-
-        // NO llamamos request_initial_list() para evitar race condition
-        // El servidor enviará broadcast automáticamente
 
         screen
     }
@@ -81,7 +81,6 @@ impl UserListScreen {
         self.status_message = "Actualizando...".to_string();
         self.selected_user = None;
 
-        // Forzamos una petición de lista
         self.request_initial_list();
     }
 
@@ -118,7 +117,6 @@ impl UserListScreen {
     }
 
     fn check_incoming_messages(&mut self) -> Option<CallAction> {
-        // Check listener channel (non-blocking)
         while let Ok(message) = self.listener_rx.try_recv() {
             match message {
                 ServerMessage::UserListResponse { users } => {
@@ -139,7 +137,7 @@ impl UserListScreen {
                     }
 
                     if should_cancel {
-                        println!("[UserList] El usuario '{}' canceló la llamada", caller_name);
+                        self.logger.info(format!("[UserList] El usuario '{}' canceló la llamada", caller_name));
 
                         if let Some(call) = self.incoming_call.take() {
                             self.show_call_dialog = false;

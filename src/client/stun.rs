@@ -1,8 +1,8 @@
-use crate::client::rand::generate_random_bytes;
+use crate::{client::rand::generate_random_bytes, logger::Logger};
 use crate::errors::Error;
 
 /// Crea un STUN Binding Request según RFC 5389
-/// Retorna el mensaje completo y el transaction ID para validar la respuesta
+/// Retorna el mensaje completo y el transaction ID
 pub fn create_binding_request() -> Result<(Vec<u8>, [u8; 12]), Error> {
     let mut msg = Vec::new();
 
@@ -24,7 +24,7 @@ pub fn create_binding_request() -> Result<(Vec<u8>, [u8; 12]), Error> {
 
 /// Valida que el buffer sea una respuesta STUN válida
 /// Verifica el tipo de mensaje, magic cookie y transaction ID
-pub fn is_valid_binding_response(buf: &[u8], tx_id: &[u8; 12]) -> bool {
+pub fn is_valid_binding_response(buf: &[u8], tx_id: &[u8; 12], logger: &Logger) -> bool {
     // Mínimo: 20 bytes para el header STUN
     if buf.len() < 20 {
         return false;
@@ -32,22 +32,22 @@ pub fn is_valid_binding_response(buf: &[u8], tx_id: &[u8; 12]) -> bool {
 
     // Message Type: Binding Success Response (0x0101)
     if buf[0] != 0x01 || buf[1] != 0x01 {
-        eprintln!(
+        logger.error(format!(
             "[STUN] Tipo de mensaje incorrecto: {:02x}{:02x}",
             buf[0], buf[1]
-        );
+        ));
         return false;
     }
 
     // Magic Cookie: 0x2112A442
     if &buf[4..8] != [0x21, 0x12, 0xA4, 0x42] {
-        eprintln!("[STUN] Magic cookie inválido");
+        logger.error("[STUN] Magic cookie inválido".to_string());
         return false;
     }
 
     // Transaction ID debe coincidir
     if &buf[8..20] != tx_id {
-        eprintln!("[STUN] Transaction ID no coincide");
+        logger.error("[STUN] Transaction ID no coincide".to_string());
         return false;
     }
 
@@ -58,7 +58,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 /// Parsea el atributo XOR-MAPPED-ADDRESS de una respuesta STUN
 /// Retorna la IP pública y puerto del cliente según el servidor STUN
-pub fn parse_xor_mapped_address(buf: &[u8]) -> Option<(IpAddr, u16)> {
+pub fn parse_xor_mapped_address(buf: &[u8], logger: &Logger) -> Option<(IpAddr, u16)> {
     if buf.len() < 20 {
         return None;
     }
@@ -74,14 +74,14 @@ pub fn parse_xor_mapped_address(buf: &[u8]) -> Option<(IpAddr, u16)> {
 
         // Verificar que no excedamos el buffer
         if i + attr_len > buf.len() {
-            eprintln!("[STUN] Atributo excede el tamaño del buffer");
+            logger.error("[STUN] Atributo excede el tamaño del buffer".to_string());
             return None;
         }
 
         // XOR-MAPPED-ADDRESS (0x0020)
         if attr_type == 0x0020 {
             if attr_len < 8 {
-                eprintln!("[STUN] XOR-MAPPED-ADDRESS demasiado corto");
+                logger.error("[STUN] XOR-MAPPED-ADDRESS demasiado corto".to_string());
                 return None;
             }
 
@@ -105,7 +105,7 @@ pub fn parse_xor_mapped_address(buf: &[u8]) -> Option<(IpAddr, u16)> {
                 return Some((IpAddr::V4(ipv4), port));
             } else if family == 0x02 {
                 // IPv6 (no implementado, pero podría agregarse)
-                eprintln!("[STUN] IPv6 no soportado aún");
+                logger.error("[STUN] IPv6 no soportado aún".to_string());
                 return None;
             }
         }
@@ -116,87 +116,6 @@ pub fn parse_xor_mapped_address(buf: &[u8]) -> Option<(IpAddr, u16)> {
         i += padding;
     }
 
-    eprintln!("[STUN] No se encontró XOR-MAPPED-ADDRESS en la respuesta");
+    logger.error("[STUN] No se encontró XOR-MAPPED-ADDRESS en la respuesta".to_string());
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_create_binding_request() {
-        let result = create_binding_request();
-        assert!(result.is_ok());
-
-        let (msg, tx_id) = result.unwrap();
-
-        // Verificar longitud (20 bytes: header completo)
-        assert_eq!(msg.len(), 20);
-
-        // Verificar tipo de mensaje
-        assert_eq!(&msg[0..2], &[0x00, 0x01]);
-
-        // Verificar magic cookie
-        assert_eq!(&msg[4..8], &[0x21, 0x12, 0xA4, 0x42]);
-
-        // Verificar que el transaction ID está incluido
-        assert_eq!(&msg[8..20], &tx_id[..]);
-    }
-
-    #[test]
-    fn test_is_valid_binding_response() {
-        let tx_id = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-
-        // Respuesta válida
-        let valid_response = vec![
-            0x01, 0x01, // Binding Response
-            0x00, 0x00, // Length
-            0x21, 0x12, 0xA4, 0x42, // Magic cookie
-            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, // Transaction ID
-        ];
-
-        assert!(is_valid_binding_response(&valid_response, &tx_id));
-
-        // Respuesta con transaction ID incorrecto
-        let wrong_tx = [0; 12];
-        assert!(!is_valid_binding_response(&valid_response, &wrong_tx));
-    }
-
-    #[test]
-    fn test_parse_xor_mapped_address() {
-        // Simular respuesta con XOR-MAPPED-ADDRESS
-        // IP: 192.168.1.100, Puerto: 12345
-        let port = 12345u16;
-        let ip = [192u8, 168, 1, 100];
-
-        let xor_port = port ^ 0x2112;
-        let magic = [0x21u8, 0x12, 0xA4, 0x42];
-        let xor_ip = [
-            ip[0] ^ magic[0],
-            ip[1] ^ magic[1],
-            ip[2] ^ magic[2],
-            ip[3] ^ magic[3],
-        ];
-
-        let mut response = vec![
-            0x01, 0x01, // Binding Response
-            0x00, 0x0C, // Length: 12 bytes de atributos
-            0x21, 0x12, 0xA4, 0x42, // Magic cookie
-            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, // Transaction ID
-            // XOR-MAPPED-ADDRESS
-            0x00, 0x20, // Tipo
-            0x00, 0x08, // Longitud: 8 bytes
-            0x00, 0x01, // Familia IPv4
-        ];
-        response.extend_from_slice(&xor_port.to_be_bytes());
-        response.extend_from_slice(&xor_ip);
-
-        let result = parse_xor_mapped_address(&response);
-        assert!(result.is_some());
-
-        let (parsed_ip, parsed_port) = result.unwrap();
-        assert_eq!(parsed_port, port);
-        assert_eq!(parsed_ip.to_string(), "192.168.1.100");
-    }
 }

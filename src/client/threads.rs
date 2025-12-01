@@ -3,10 +3,10 @@ use vpx_rs::{
     EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
 
-use crate::client::{
+use crate::{client::{
     call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
     camera::{
-        i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VIDEO_CONFIG,
+        CameraController, RgbFrame, VIDEO_CONFIG, i420_to_rgb_vpx, rgb_to_i420, start_camera
     },
     packets::{
         network::NetworkPacket,
@@ -16,12 +16,11 @@ use crate::client::{
     rtcp::{
         rr::{RemoteRtcpStats, RrPacket},
         rtcp::{
-            build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
-            RtcpPacketType,
+            RtcpHeader, RtcpPacket, RtcpPacketType, build_reception_reports, now_ntp, update_remote_rtcp_stats
         },
         sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
-    },
-};
+    }
+}, logger::Logger};
 use std::{
     collections::HashMap,
     io::{self, Write},
@@ -45,12 +44,7 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
         state.mark_active(&peer_id);
 
         if !was_active {
-            println!(
-                "\n[ICE] Conexión establecida con '{}' ({})",
-                ice_ufrag, addr
-            );
-            print!("> ");
-            let _ = io::stdout().flush();
+            state.logger.info(format!("[ICE] Conexión establecida con '{}' ({})", ice_ufrag, addr));
         }
     }
 }
@@ -63,13 +57,13 @@ pub fn camera_thread(
     ssrc: u32,
 ) {
     thread::spawn(move || {
-        if let Err(e) = start_camera(call_running, camera_controller, rgb_tx_vp8, rgb_tx_ui, ssrc) {
-            eprintln!("[Camera Error] {}", e);
+        if let Err(e) = start_camera(call_running, camera_controller.clone(), rgb_tx_vp8, rgb_tx_ui, ssrc) {
+            camera_controller.logger.error(format!("[Camera Error] {}", e));
         }
     });
 }
 
-pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>) {
+pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>, logger: Logger) {
     let cfg = VIDEO_CONFIG;
     let mut encoder = {
         let mut config = EncoderConfig::<u8>::new(
@@ -134,13 +128,14 @@ pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>) {
 
         frame_index += 1;
     }
-    println!("[THREAD] Thread de encoder vp8 finalizado correctamente");
+    logger.info("[THREAD] Thread de encoder vp8 finalizado correctamente".to_string());
 }
 
 pub fn rtp_packetizer_thread(
     vp8_rx: Receiver<Vec<u8>>,
     rtp_batch_tx: Sender<Vec<RtpPacket>>,
     rtp_session: Arc<RtpSession>,
+    logger: Logger,
 ) {
     let cfg = VIDEO_CONFIG;
     for encoded_frame in vp8_rx {
@@ -168,7 +163,7 @@ pub fn rtp_packetizer_thread(
         // Enviar batch al engine
         let _ = rtp_batch_tx.send(batch);
     }
-    println!("[THREAD] Thread de empaquetar RTP finalizado correctamente");
+    logger.info("[THREAD] Thread de empaquetar RTP finalizado correctamente".to_string());
 }
 
 pub fn rtp_sender_thread(
@@ -176,6 +171,7 @@ pub fn rtp_sender_thread(
     socket: Arc<UdpSocket>,
     local_stats: Arc<Mutex<LocalRtcpStats>>,
 ) {
+    // Este hilo no tenía prints, se mantiene limpio
     for (addr, packet) in receiver {
         // Actualizamos estadisticas locales cuando mandamos un paquete
         if let NetworkPacket::Rtp(ref rtp_pkt) = packet {
@@ -195,6 +191,7 @@ pub fn socket_reader_thread(
     running: Arc<AtomicBool>,
     socket: Arc<UdpSocket>,
     route_tx: Sender<(SocketAddr, Vec<u8>)>,
+    logger: Logger,
 ) {
     let mut buf = [0u8; 2048];
     while running.load(Ordering::SeqCst) {
@@ -202,7 +199,7 @@ pub fn socket_reader_thread(
             let _ = route_tx.send((addr, buf[..n].to_vec()));
         }
     }
-    println!("[THREAD] Thread de lectura del socket finalizado correctamente");
+    logger.info("[THREAD] Thread de lectura del socket finalizado correctamente".to_string());
 }
 
 pub fn packet_router_thread(
@@ -211,6 +208,7 @@ pub fn packet_router_thread(
     rtcp_tx: Sender<(SocketAddr, Vec<u8>)>,
     stun_tx: Sender<(SocketAddr, Vec<u8>)>,
     peer_state: SharedPeerState,
+    logger: Logger,
 ) {
     for (addr, data) in route_rx {
         // --- 1) STUN SIEMPRE PRIMERO ---
@@ -245,26 +243,24 @@ pub fn packet_router_thread(
 
         // --- 3) RTCP ---
         if RtcpPacket::is_rtcp(&data) {
-            // println!("[RTCP] Router: recibido desde {:?}", addr);
             let _ = rtcp_tx.send((addr, data));
             continue;
         }
 
         // --- 4) RTP ---
         if RtpPacket::is_rtp(&data) {
-            // println!("[SEND_RTP] Enviando RTP a {}", addr);
             let _ = rtp_tx.send((addr, data));
             continue;
         }
 
         // --- 5) DESCONOCIDO ---
-        println!(
+        logger.info(format!(
             "[Router] Paquete desconocido ({} bytes) de {}",
             data.len(),
             addr
-        );
+        ));
     }
-    println!("[THREAD] Thread del router finalizado correctamente");
+    logger.info("[THREAD] Thread del router finalizado correctamente".to_string());
 }
 
 pub fn rtcp_sender_thread(
@@ -273,9 +269,10 @@ pub fn rtcp_sender_thread(
     local_stats: Arc<Mutex<LocalRtcpStats>>,
     sender_tx: Sender<(SocketAddr, NetworkPacket)>,
     rtp_session: Arc<RtpSession>,
+    logger: Logger,
 ) {
     while running.load(Ordering::SeqCst) {
-        std::thread::sleep(Duration::from_millis(1000)); // cada 1 segundo
+        std::thread::sleep(Duration::from_millis(1000));
         let local_ssrc = rtp_session.ssrc();
         let peers: Vec<PeerInfo> = {
             let state = peer_state.lock().unwrap();
@@ -299,7 +296,7 @@ pub fn rtcp_sender_thread(
                         padding: false,
                         report_count: report_blocks.len() as u8,
                         packet_type: RtcpPacketType::Sr,
-                        length: 0, // lo calcula to_bytes()
+                        length: 0,
                     },
                     ssrc: local_ssrc,
                     sender_info: RtcpSenderInfo {
@@ -312,7 +309,7 @@ pub fn rtcp_sender_thread(
                 };
 
                 let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Sr(sr))));
-                println!("[RTCP] Enviado SR a {}", peer.remote_addr);
+                logger.info(format!("[RTCP] Enviado SR a {}", peer.remote_addr));
             } else {
                 let rr = RrPacket {
                     header: RtcpHeader {
@@ -327,7 +324,7 @@ pub fn rtcp_sender_thread(
                 };
 
                 let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Rr(rr))));
-                println!("[RTCP] Enviado RR a {}", peer.remote_addr);
+                logger.info(format!("[RTCP] Enviado RR a {}", peer.remote_addr));
             }
         }
     }
@@ -337,14 +334,15 @@ pub fn rtcp_handler_thread(
     rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
     peer_state: SharedPeerState,
     event_tx: Sender<EngineEvent>,
+    logger: Logger,
 ) {
     for (addr, data) in rtcp_rx {
-        let packet = RtcpPacket::from_bytes(&data);
+        let packet = RtcpPacket::from_bytes(&data, &logger);
 
         match packet {
             RtcpPacket::Bye(bye) => {
                 let ssrc = bye.ssrc;
-                println!("[RTCP] BYE recibido desde {:?} (ssrc {})", addr, ssrc);
+                logger.info(format!("[RTCP] BYE recibido desde {:?} (ssrc {})", addr, ssrc));
 
                 if let Ok(mut state) = peer_state.lock() {
                     let mut found = false;
@@ -370,7 +368,7 @@ pub fn rtcp_handler_thread(
                 }
             }
             RtcpPacket::Sr(sr) => {
-                println!("[RTCP] SR recibido desde {:?} (ssrc {})", addr, sr.ssrc);
+                logger.info(format!("[RTCP] SR recibido desde {:?} (ssrc {})", addr, sr.ssrc));
 
                 if let Ok(mut state) = peer_state.lock() {
                     if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
@@ -379,34 +377,29 @@ pub fn rtcp_handler_thread(
                             stats.last_sr_ntp = (sr.sender_info.ntp_timestamp >> 16) as u32;
                             stats.last_sr_arrival = Instant::now();
 
-                            // Mostrar stats
-                            println!(
+                            // Mostrar stats via logger
+                            logger.info(format!(
                                 "[RTCP] Stats: jitter ~ {:.2} ms, lost={}, highest_seq={}",
                                 (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0,
                                 stats.cumulative_lost,
                                 stats.highest_seq,
-                            );
+                            ));
                         } else {
-                            println!("[INFO] SR recibido pero aún no hay stats de RTP (video no iniciado o esperando datos).");
+                            logger.info("[INFO] SR recibido pero aún no hay stats de RTP (video no iniciado o esperando datos).".to_string());
                         }
                     }
                 }
             }
 
             RtcpPacket::Rr(rr) => {
-                println!("[RTCP] RR recibido desde {:?} (ssrc {})", addr, rr.ssrc);
+                logger.info(format!("[RTCP] RR recibido desde {:?} (ssrc {})", addr, rr.ssrc));
 
                 if let Ok(mut state) = peer_state.lock() {
                     if let Some(_peer) = state.get_peer_by_addr_mut(&addr) {
                         for report in &rr.reports {
                             let jitter_ms = (report.jitter as f64 / 90000.0) * 1000.0;
-                            println!("[RTCP] RR ReportBlock:");
-                            println!("   fraction_lost = {}", report.fraction_lost);
-                            println!("   cumulative_lost = {}", report.cumulative_lost);
-                            println!("   highest_seq = {}", report.highest_seq);
-                            println!("   jitter = {:.2} ms", jitter_ms);
-                            println!("   lsr = {}", report.lsr);
-                            println!("   dlsr = {}", report.dlsr);
+                            logger.info(format!("[RTCP] RR ReportBlock: fraction_lost={}, cumulative_lost={}, jitter={:.2}ms", 
+                                report.fraction_lost, report.cumulative_lost, jitter_ms));
                         }
                     }
                 }
@@ -414,19 +407,20 @@ pub fn rtcp_handler_thread(
         }
     }
 
-    println!("[THREAD] Thread de rtcp_handler finalizado correctamente");
+    logger.info("[THREAD] Thread de rtcp_handler finalizado correctamente".to_string());
 }
 
 pub fn stun_handler_thread(
     stun_rx: Receiver<(SocketAddr, Vec<u8>)>,
     socket: Arc<UdpSocket>,
     peer_state: SharedPeerState,
+    logger: Logger,
 ) {
     for (addr, data) in stun_rx {
         // Diferenciar request / response
         if data.len() >= 20 && data[0] == 0x00 && data[1] == 0x01 {
             // Binding request -> responder
-            println!("[STUN] Binding request recibido desde {}", addr);
+            logger.info(format!("[STUN] Binding request recibido desde {}", addr));
 
             let mut response = Vec::new();
             response.extend_from_slice(&[0x01, 0x01]);
@@ -435,31 +429,30 @@ pub fn stun_handler_thread(
 
             match socket.send_to(&response, addr) {
                 Ok(bytes) => {
-                    println!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr);
+                    logger.info(format!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr));
 
                     if let Ok(mut state) = peer_state.lock() {
                         activate_peer(&mut state, &addr);
                     }
                 }
                 Err(e) => {
-                    eprintln!("[STUN] Error enviando respuesta a {}: {:?}", addr, e);
+                    logger.error(format!("[STUN] Error enviando respuesta a {}: {:?}", addr, e));
                 }
             }
 
             continue;
         } else if data.len() >= 20 && data[0] == 0x01 && data[1] == 0x01 {
             // Binding response -> entregarlo al ICE agent (si existe)
-            println!("[STUN] Binding response recibido desde {}", addr);
+            logger.info(format!("[STUN] Binding response recibido desde {}", addr));
 
             let state_result = peer_state.lock();
             if let Ok(state) = state_result {
                 if let Some(ref stun_tx) = state.stun_tx {
                     let response_data = data.clone();
                     match stun_tx.send(response_data) {
-                        Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
+                        Ok(_) => logger.info("[STUN] Respuesta enviada al ICE agent".to_string()),
                         Err(_) => {
-                            // Es normal que el canal esté cerrado si ICE ya terminó
-                            println!("[STUN] ICE ya terminó, ignorando respuesta");
+                            logger.info("[STUN] ICE ya terminó, ignorando respuesta".to_string());
                         }
                     }
                 }
@@ -473,7 +466,7 @@ pub fn stun_handler_thread(
             continue;
         }
     }
-    println!("[THREAD] thread del stun finalizado correctamente");
+    logger.info("[THREAD] thread del stun finalizado correctamente".to_string());
 }
 
 pub fn rtp_handler_thread(
@@ -481,6 +474,7 @@ pub fn rtp_handler_thread(
     jitter_tx: Sender<(u32, RtpPacket)>,
     peer_state: SharedPeerState,
     remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
 ) {
     for (addr, data) in rtp_rx {
         let mut pkt = match RtpPacket::from_bytes(&data) {
@@ -494,7 +488,7 @@ pub fn rtp_handler_thread(
             let mut r = remote_ssrc.lock().unwrap();
             if r.is_none() {
                 *r = Some(ssrc);
-                println!("[RTP] SSRC remoto asignado: {}", ssrc);
+                logger.info(format!("[RTP] SSRC remoto asignado: {}", ssrc));
             }
         }
         let seq = pkt.header.sequence_number;
@@ -507,10 +501,10 @@ pub fn rtp_handler_thread(
             if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                 // Asignar SSRC
                 if peer.ssrc != Some(ssrc) {
-                    println!(
+                    logger.info(format!(
                         "[RTP] Actualizando SSRC para peer '{}': {:?} -> {}",
                         peer.ice_ufrag, peer.ssrc, ssrc
-                    );
+                    ));
                     peer.ssrc = Some(ssrc);
                 }
 
@@ -538,41 +532,31 @@ pub fn rtp_handler_thread(
                 }
 
                 // SRTP Unprotection
-                // println!("[RTP_THREAD] Checking SRTP context for {}", addr);
                 if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
                     if let Some(ctx) = ctx_opt.as_mut() {
-                        // println!("[RTP_THREAD] Context found. Unprotecting...");
-                        // Serialize header for authentication (needed for verification)
                         let header_bytes = pkt.header.to_bytes();
-
-                        match ctx.unprotect(&mut pkt.payload, &header_bytes) {
-                            Ok(_) => {
-                                // Successfully decrypted - continue processing
-                            }
-                            Err(e) => {
-                                eprintln!("[SRTP] ERROR: {}", e);
-                                continue;
-                            }
+                        if let Err(e) = ctx.unprotect(&mut pkt.payload, &header_bytes) {
+                            logger.error(format!("[SRTP] ERROR: {}", e));
+                            continue;
                         }
-                    } else {
-                        // println!("[SRTP] Warning: No SRTP context for peer {}", addr);
                     }
                 } else {
-                    eprintln!("[SRTP] Failed to lock SRTP context for {}", addr);
+                    logger.error(format!("[SRTP] Failed to lock SRTP context for {}", addr));
                 }
             }
-        } // acá se libera el lock
+        } 
 
         let _ = jitter_tx.send((ssrc, pkt));
     }
 
-    println!("[THREAD] El thread rtp_handler termino correctamente")
+    logger.info("[THREAD] El thread rtp_handler termino correctamente".to_string());
 }
 
 pub fn jitter_buffer_thread(
     rtp_in: Receiver<(u32, RtpPacket)>,
     frame_tx: SyncSender<(u32, Vec<u8>)>,
     running: Arc<AtomicBool>,
+    logger: Logger,
 ) {
     let mut buffer = JitterBuffer::new(50);
 
@@ -592,7 +576,7 @@ pub fn jitter_buffer_thread(
             let _ = frame_tx.send((ssrc, frame));
         }
     }
-    println!("[THREAD] El thread jitter buffer termino correctamente")
+    logger.info("[THREAD] El thread jitter buffer termino correctamente".to_string());
 }
 
 pub fn vp8_decoder_thread(
@@ -600,10 +584,10 @@ pub fn vp8_decoder_thread(
     decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
     ui_tx_remote: SyncSender<RgbFrame>,
     remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
 ) {
     let cfg = VIDEO_CONFIG;
     for (ssrc, frame_data) in frame_rx {
-        // Solo nos importa el SSRC remoto seleccionado
         {
             let r = remote_ssrc.lock().unwrap();
             if Some(ssrc) != *r {
@@ -631,10 +615,9 @@ pub fn vp8_decoder_thread(
                 }
             }
             Err(e) => {
-                eprintln!("[DECODE] VP8 ERROR for SSRC {}", ssrc);
-                eprintln!("[DECODE]   Error: {:?}", e);
+                logger.error(format!("[DECODE] VP8 ERROR for SSRC {}: {:?}", ssrc, e));
             }
         }
     }
-    println!("[THREAD] El thread decoder vp8 ha finalizado correctamente");
+    logger.info("[THREAD] El thread decoder vp8 ha finalizado correctamente".to_string());
 }

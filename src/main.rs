@@ -1,5 +1,5 @@
 use eframe::NativeOptions;
-use room_rtc::client::camera::CameraController;
+use room_rtc::{client::camera::CameraController, logger::Logger};
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
 use std::sync::{
@@ -9,6 +9,12 @@ use std::sync::{
 use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let logger = Logger::new("client", true)?;
+    
+    logger.info("╔════════════════════════════════════════════════════╗".to_string());
+    logger.info("║         Bogosoft - Cliente de Videollamadas       ║".to_string());
+    logger.info("╚════════════════════════════════════════════════════╝\n".to_string());
+
     let args: Vec<String> = std::env::args().collect();
     let server_addr = if args.len() > 1 {
         args[1].clone()
@@ -16,19 +22,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "127.0.0.1:8080".to_string()
     };
 
-    println!("╔════════════════════════════════════════════════════╗");
-    println!("║         Bogosoft - Cliente de Videollamadas       ║");
-    println!("╚════════════════════════════════════════════════════╝\n");
     let placeholder_username = "placeholder_user".to_string();
-    let conexion = Connection::create_connection(placeholder_username)
+    
+    let conexion = Connection::create_connection(placeholder_username, logger.clone())
         .map_err(|e| format!("Error creando conexión: {}", e))?;
 
     let conexion = Arc::new(conexion);
     let running = Arc::new(AtomicBool::new(true));
-    let camera_controller = Arc::new(CameraController::new());
+    
+    let camera_controller = Arc::new(CameraController::new(logger.clone()));
 
-    println!("Iniciando interfaz gráfica...\n");
+    logger.info("Iniciando interfaz gráfica...\n".to_string());
 
+    let logger_clone = logger.clone();
+    
     eframe::run_native(
         "Bogosoft - Videollamadas",
         NativeOptions::default(),
@@ -38,12 +45,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 camera_controller.clone(),
                 conexion.clone(),
                 server_addr.clone(),
+                logger_clone,
             )))
         }),
     )?;
 
     running.store(false, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(150));
-    println!("\n[Main] Aplicación cerrada correctamente");
+    logger.info("\n[Main] Aplicación cerrada correctamente".to_string());
     Ok(())
 }

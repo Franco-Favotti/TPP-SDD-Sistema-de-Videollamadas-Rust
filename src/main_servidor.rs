@@ -1,27 +1,31 @@
-// Este archivo debe ejecutarse por separado para iniciar el servidor
-
-use room_rtc::server::servidor::Server;
+use room_rtc::{logger::Logger, server::servidor::Server};
 use std::io;
 
 fn main() -> io::Result<()> {
-    println!("╔════════════════════════════════════════════════════╗");
-    println!("║       Bogosoft - Servidor de Señalización         ║");
-    println!("╚════════════════════════════════════════════════════╝\n");
+    let logger = Logger::new("server", true)?;
+
+    logger.info("╔════════════════════════════════════════════════════╗".to_string());
+    logger.info("║       Bogosoft - Servidor de Señalización         ║".to_string());
+    logger.info("╚════════════════════════════════════════════════════╝\n".to_string());
 
     let server_addr = "0.0.0.0:8080";
 
-    println!("Iniciando servidor en {}", server_addr);
+    logger.info(format!("Iniciando servidor en {}", server_addr));
 
-    if let Ok(my_local_ip) = local_ip_address::local_ip() {
-        println!("IP Local detectada: {:?}:8080", my_local_ip);
-        println!("(Usa esta IP para conectar los clientes desde otras PCs)");
-    } else {
-        println!("No se pudo detectar la IP local automáticamente.");
+    // Detección de IP segura
+    match local_ip_address::local_ip() {
+        Ok(my_local_ip) => {
+            logger.info(format!("IP Local detectada: {:?}:8080", my_local_ip));
+            logger.info("(Usa esta IP para conectar los clientes desde otras PCs)".to_string());
+        }
+        Err(_) => {
+            logger.error("No se pudo detectar la IP local automáticamente.".to_string());
+        }
     }
 
-    println!("Presiona Ctrl+C para detener el servidor\n");
+    logger.info("Presiona Ctrl+C para detener el servidor\n".to_string());
 
-    let server = Server::new(server_addr)?;
+    let server = Server::new(server_addr, logger.clone())?;
     server.start()?;
 
     Ok(())
