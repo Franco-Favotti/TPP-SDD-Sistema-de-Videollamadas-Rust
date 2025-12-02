@@ -18,6 +18,10 @@ fn seq_less_than(a: u16, b: u16) -> bool {
     diff < 32768
 }
 
+fn seq_greater_than(a: u16, b: u16) -> bool {
+    !seq_less_than(a, b) && a != b
+}
+
 fn seq_distance(from: u16, to: u16) -> u16 {
     to.wrapping_sub(from)
 }
@@ -79,19 +83,17 @@ impl JitterBuffer {
         }
 
         // Tracking de secuencia esperada
-        if !self.next_expected_seq.contains_key(&ssrc) {
-            self.next_expected_seq.insert(ssrc, seq);
-        }
+        self.next_expected_seq.entry(ssrc).or_insert(seq);
 
         // Detectar saltos grandes de secuencia (posible reset)
-        if let Some(&expected) = self.next_expected_seq.get(&ssrc) {
-            let distance = seq_distance(expected, seq);
-            if distance > 1000 && distance < 30000 {
+        if let Some(expected_seq) = self.next_expected_seq.get(&ssrc) {
+            // Si el paquete actual es mucho mayor que el esperado, o mucho menor (wrap-around)
+            if seq_greater_than(seq, *expected_seq) && seq_distance(*expected_seq, seq) > 1000 {
                 // Salto muy grande - probablemente reinicio de stream
                 eprintln!("[JITTER] Reset detectado para SSRC {}: seq {} -> {}", 
-                    ssrc, expected, seq);
+                    ssrc, expected_seq, seq);
                 self.flush_ssrc(ssrc);
-                self.next_expected_seq.insert(ssrc, seq);
+                self.next_expected_seq.insert(ssrc, seq.wrapping_sub(1)); // Establecer el esperado justo antes del actual
             }
         }
 
@@ -133,7 +135,7 @@ impl JitterBuffer {
             bucket.last_seq = Some(seq);
             
             // Actualizar secuencia esperada al siguiente después del marker
-            self.next_expected_seq.insert(ssrc, seq.wrapping_add(1));
+            self.next_expected_seq.insert(ssrc, seq.wrapping_add(1)); // Actualizar solo si es un paquete con marker
         }
 
         // Mantener registro de orden de llegada
@@ -153,10 +155,10 @@ impl JitterBuffer {
             let age = now.duration_since(bucket.first_arrival);
 
             // Determinar si estamos en modo estricto para este SSRC
-            let frames_count = self.frames_emitted.get(&ssrc).copied().unwrap_or(0);
-            let in_strict_mode = frames_count < 5; // Primeros 5 frames en modo estricto
+            let emitted_frames_count = self.frames_emitted.get(&ssrc).copied().unwrap_or(0);
+            let in_strict_mode = emitted_frames_count < 5; // Primeros 5 frames en modo estricto
 
-            let is_ready = if bucket.has_marker && bucket.first_seq.is_some() && bucket.last_seq.is_some() {
+            let is_ready = if bucket.has_marker && bucket.first_seq.is_some() && bucket.last_seq.is_some() { // Si tiene marker, es un frame completo
                 let first_seq = bucket.first_seq.unwrap();
                 let last_seq = bucket.last_seq.unwrap();
                 let expected = seq_span(first_seq, last_seq);
@@ -176,14 +178,14 @@ impl JitterBuffer {
                     };
 
                     if in_strict_mode {
-                        // MODO ESTRICTO: Solo frames casi perfectos y con espera mínima
-                        loss_percent <= 5.0 && age >= Duration::from_millis(30)
+                        // MODO ESTRICTO: Solo frames casi perfectos y con espera mínima (para evitar artifacts al inicio)
+                        loss_percent <= 5.0 && age >= Duration::from_millis(50)
                     } else {
                         // MODO NORMAL: Tolerante a pérdida o timeout
                         loss_percent <= self.max_packet_loss_percent || age > self.timeout
                     }
                 }
-            } else {
+            } else { // Frame sin marker bit (incompleto)
                 // Frame sin marker bit: solo si expiró (y no en modo estricto)
                 !in_strict_mode && age > self.timeout && !bucket.packets.is_empty()
             };
@@ -198,10 +200,10 @@ impl JitterBuffer {
         }
 
         // Elegir el frame más antiguo que esté listo (mantiene orden temporal)
-        candidates.sort_by_key(|(ssrc, ts, _age, _strict)| {
-            let last_ts = self.last_emitted_ts.get(ssrc).copied().unwrap_or(0);
-            let diff = ts.wrapping_sub(last_ts);
-            (*ssrc, diff)
+        candidates.sort_by_key(|(ssrc_candidate, ts_candidate, _age, _strict)| {
+            // Priorizar frames con timestamp más bajo (más antiguos)
+            // Y luego por SSRC para una ordenación consistente
+            (*ts_candidate, *ssrc_candidate)
         });
 
         let (ssrc, timestamp, _, in_strict_mode) = candidates[0];
@@ -218,7 +220,7 @@ impl JitterBuffer {
             // Remover de la cola ordenada
             self.ordered_timestamps.retain(|k| k != &key);
 
-            // Log de diagnóstico
+            // Log de diagnóstico para frames con pérdida o cuando se emiten muchos frames
             if let (Some(first), Some(last)) = (bucket.first_seq, bucket.last_seq) {
                 let expected = seq_span(first, last);
                 let received = bucket.packets.len() as u32;
@@ -228,9 +230,9 @@ impl JitterBuffer {
                     let mode_str = if in_strict_mode { "STRICT" } else { "NORMAL" };
                     eprintln!("[JITTER][{}] Frame ts={} perdió {} de {} paquetes ({:.1}%)", 
                         mode_str, timestamp, lost, expected, (lost as f32 / expected as f32) * 100.0);
-                } else if *count % 30 == 0 {
-                    // Log cada 30 frames cuando todo está perfecto
-                    eprintln!("[JITTER] SSRC {}: {} frames completos emitidos", ssrc, count);
+                } else if (*count).is_multiple_of(30) {
+                    // Log cada 30 frames cuando todo está perfecto (para no saturar)
+                    // eprintln!("[JITTER] SSRC {}: {} frames completos emitidos", ssrc, count);
                 }
             }
 
