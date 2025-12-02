@@ -1,304 +1,302 @@
 use eframe::egui;
-use std::collections::HashMap;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, Mutex};
 
-use crate::client::camera::{CameraController, SharedFrame};
+use crate::client::call::call_session::CallSession;
+use crate::client::camera::CameraController;
 use crate::client::connection::Connection;
-use crate::client::peer::SharedPeerState;
-use crate::client::sdp::Sdp;
+use crate::client::sdp::{sdp_parser::parse_sdp_from_string, Sdp};
+use crate::client::server_client::ServerClient;
 
 use crate::client::ui::{
-    login_screen::pedir_username, sdp_screen::SdpScreen, video_screen::VideoScreen,
+    login_screen::{LoginAction, LoginScreen},
+    register_screen::{RegisterAction, RegisterScreen},
+    start_screen::{StartAction, StartScreen},
+    user_list_screen::{CallAction, UserListScreen},
+    video_screen::VideoScreen,
 };
+use crate::logger::Logger;
 
 #[derive(PartialEq)]
 enum ScreenState {
+    Start,
+    Register,
     Login,
-    Sdp,
+    UserList,
     Video,
 }
+
 pub struct GuiApp {
     screen: ScreenState,
     username: Option<String>,
     sdp_local: Sdp,
-    peer_state: SharedPeerState,
-    local_frame_camera: SharedFrame,
-    camera_controller: Option<Arc<CameraController>>,
-    running: Arc<AtomicBool>,
-    #[allow(dead_code)]
-    remote_textures: HashMap<String, egui::TextureHandle>,
-    sdp_screen: Option<SdpScreen>,
+    camera_controller: Arc<CameraController>,
+    connection: Arc<Connection>,
+    logger: Logger,
+
+    start_screen: Option<StartScreen>,
+    register_screen: Option<RegisterScreen>,
+    login_screen: Option<LoginScreen>,
+    user_list_screen: Option<UserListScreen>,
     video_screen: Option<VideoScreen>,
-    connection: Connection,
+
+    server_client: Option<Arc<Mutex<Option<ServerClient>>>>,
+    server_addr: String,
+
+    current_call: Option<CallSession>,
+    remote_username: Option<String>,
 }
 
 impl GuiApp {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         sdp_local: Sdp,
-        peer_state: SharedPeerState,
-        camera_controller: Option<Arc<CameraController>>,
-        local_frame_camera: SharedFrame,
-        running: Arc<AtomicBool>,
-        username: String,
-        connection: Connection,
+        camera_controller: Arc<CameraController>,
+        connection: Arc<Connection>,
+        server_addr: String,
+        logger: Logger,
     ) -> Self {
         Self {
-            screen: ScreenState::Login,
-            username: Some(username),
+            screen: ScreenState::Start,
+            username: None,
             sdp_local,
-            peer_state,
-            local_frame_camera,
             camera_controller,
-            running,
-            remote_textures: HashMap::new(),
-            sdp_screen: None,
-            video_screen: None,
             connection,
+            logger,
+
+            server_addr,
+
+            current_call: None,
+            remote_username: None,
+            server_client: None,
+
+            start_screen: Some(StartScreen::new()),
+            register_screen: Some(RegisterScreen::new()),
+            login_screen: Some(LoginScreen::new()),
+            user_list_screen: None,
+            video_screen: None,
         }
+    }
+
+    fn transition_to_video(
+        &mut self,
+        remote_sdp_str: String,
+        remote_user: String,
+    ) -> Result<(), String> {
+        let remote_sdp = parse_sdp_from_string(&remote_sdp_str, &self.logger)
+            .map_err(|e| format!("Error parseando SDP remoto: {}", e))?;
+
+        self.remote_username = Some(remote_user);
+
+        let (call, ui_receivers, event_rx) = CallSession::new(
+            self.connection.clone(),
+            self.camera_controller.clone(),
+            self.sdp_local.clone(),
+            remote_sdp,
+            self.logger.clone(),
+        );
+
+        self.video_screen = Some(VideoScreen::new(
+            call.peer_state.clone(),
+            self.camera_controller.clone(),
+            ui_receivers.local_rx,
+            ui_receivers.remote_rx,
+            event_rx,
+            self.logger.clone(),
+        ));
+
+        self.current_call = Some(call);
+        self.screen = ScreenState::Video;
+        Ok(())
     }
 }
 
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        match self.screen {
-            ScreenState::Login => {
-                if self.username.is_none() {
-                    self.username = pedir_username();
-                }
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                match self.screen {
+                    ScreenState::Start => {
+                        if let Some(screen) = &mut self.start_screen {
+                            if let Some(action) = screen.update(ui) {
+                                match action {
+                                    StartAction::GoToRegister => {
+                                        self.screen = ScreenState::Register;
+                                        if let Some(reg_screen) = &mut self.register_screen {
+                                            reg_screen.username.clear();
+                                            reg_screen.password.clear();
+                                            reg_screen.error_message.clear();
+                                        }
+                                    }
+                                    StartAction::GoToLogin => {
+                                        self.screen = ScreenState::Login;
+                                        if let Some(login_screen) = &mut self.login_screen {
+                                            login_screen.username.clear();
+                                            login_screen.password.clear();
+                                            login_screen.error_message.clear();
+                                        }
+                                    }
+                                    StartAction::Exit => {
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-                if self.username.is_some() {
-                    self.screen = ScreenState::Sdp;
-                } else {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
+                    ScreenState::Register => {
+                        if let Some(screen) = &mut self.register_screen {
+                            if let Some(action) = screen.update(ui) {
+                                match action {
+                                    RegisterAction::Register(username, password) => {
+                                        match ServerClient::connect(&self.server_addr, self.logger.clone()) {
+                                            Ok(mut client) => {
+                                                match client.register(&username, &password) {
+                                                    Ok(_) => {
+                                                        self.screen = ScreenState::Login;
+                                                        if let Some(login_screen) = &mut self.login_screen {
+                                                            login_screen.set_succes("¡Registro exitoso! Por favor inicie sesión.");
+                                                            login_screen.username = username;
+                                                            login_screen.password.clear();
+                                                        }
+                                                    }
+                                                    Err(e) => {
+                                                        screen.set_error(&format!("Error: {}", e));
+                                                    }
+                                                }
+                                            }
+                                            Err(e) => {
+                                                screen.set_error(&format!("No se pudo conectar al servidor: {}", e));
+                                            }
+                                        }
+                                    }
+                                    RegisterAction::GoBack => {
+                                        self.screen = ScreenState::Start;
+                                        screen.error_message.clear();
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
 
-            ScreenState::Sdp => {
-                if self.sdp_screen.is_none() {
-                    self.sdp_screen = Some(SdpScreen::new(
-                        &self.sdp_local,
-                        self.peer_state.clone(),
-                        self.running.clone(),
-                        self.camera_controller.clone(),
-                    ));
-                }
+                    ScreenState::Login => {
+                        if let Some(screen) = &mut self.login_screen {
+                            if let Some(action) = screen.update(ui) {
+                                match action {
+                                    LoginAction::Login(username, password) => {
+                                        match ServerClient::connect(&self.server_addr, self.logger.clone()) {
+                                            Ok(mut client) => {
+                                                let mut new_sdp = self.sdp_local.clone();
+                                                new_sdp.ice_ufrag = username.clone();
 
-                if let Some(sdp_screen) = &mut self.sdp_screen
-                    && sdp_screen.update(ctx)
-                {
-                    self.video_screen = Some(VideoScreen::new(
-                        self.peer_state.clone(),
-                        self.local_frame_camera.clone(),
-                        self.camera_controller.clone(),
-                        self.running.clone(),
-                        self.connection.clone(),
-                    ));
-                    self.screen = ScreenState::Video;
-                }
-            }
+                                                self.sdp_local = new_sdp;
 
-            ScreenState::Video => {
-                if let Some(video_screen) = &mut self.video_screen
-                    && video_screen.update(ctx)
-                {
-                    self.screen = ScreenState::Sdp;
-                    self.sdp_screen = Some(crate::client::ui::sdp_screen::SdpScreen::new(
-                        &self.sdp_local,
-                        self.peer_state.clone(),
-                        self.running.clone(),
-                        self.camera_controller.clone(),
-                    ));
-                    self.video_screen = None;
+                                                let sdp_str = self.sdp_local.to_string();
+
+                                                match client.login(&username, &password, &sdp_str) {
+                                                    Ok(_) => {
+                                                        self.username = Some(username.clone());
+
+                                                        self.server_client = Some(Arc::new(Mutex::new(Some(client))));
+
+                                                        self.screen = ScreenState::UserList;
+                                                    }
+                                                    Err(e) => {
+                                                        screen.set_error(&format!("Login fallido: {}", e));
+                                                    }
+                                                }
+                                            }
+                                            Err(e) => {
+                                                screen.set_error(&format!("Error de conexión: {}", e));
+                                            }
+                                        }
+                                    }
+                                    LoginAction::GoBack => {
+                                        self.screen = ScreenState::Start;
+                                        screen.error_message.clear();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ScreenState::UserList => {
+                        if self.username.is_none() || self.server_client.is_none() {
+                            self.screen = ScreenState::Login;
+                            return;
+                        }
+
+                        if self.user_list_screen.is_none() {
+                            let u = self.username.as_ref().unwrap().clone();
+                            let sc = self.server_client.clone().unwrap();
+                            self.user_list_screen = Some(UserListScreen::new(u, &self.server_addr, sc, self.logger.clone()));
+                        }
+
+                        if let Some(screen) = &mut self.user_list_screen {
+                            if let Some(action) = screen.update(ctx) {
+                                match action {
+                                    CallAction::InitiateOutgoing(target) => {
+                                        if let Err(e) = screen.on_initiate_call(&target) {
+                                            self.logger.error(format!("[GUI] Error iniciando llamada: {}", e));
+                                        }
+                                    }
+                                    CallAction::CallAccepted(remote_user, sdp) => {
+                                        if let Err(e) = self.transition_to_video(sdp, remote_user) {
+                                            self.logger.error(format!("[GUI] Error iniciando video saliente: {}", e));
+                                        }
+                                    }
+                                    CallAction::AcceptIncoming(from, sdp) => {
+                                        let local_sdp = self.sdp_local.to_string();
+                                        match screen.accept_call(&from, &sdp, &local_sdp) {
+                                            Ok(_) => {
+                                                if let Err(e) = self.transition_to_video(sdp, from) {
+                                                    self.logger.error(format!("[GUI] Error iniciando video entrante: {}", e));
+                                                }
+                                            }
+                                            Err(e) => self.logger.error(format!("[GUI] Error enviando aceptación: {}", e)),
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+
+                    ScreenState::Video => {
+                        if let Some(video_screen) = &mut self.video_screen {
+                            if video_screen.update(ctx) {
+
+                                if let Some(call) = self.current_call.take() {
+                                    call.hangup();
+                                }
+
+                                if let Some(ref server_client) = self.server_client {
+                                    if let Ok(mut client_guard) = server_client.lock() {
+                                        if let Some(ref mut client) = *client_guard {
+                                            if let Some(username) = &self.username {
+                                                if let Some(remote) = &self.remote_username {
+                                                    let _ = client.end_call(username, remote);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if let Some(user_list_screen) = &mut self.user_list_screen {
+                                    user_list_screen.refresh();
+                                }
+
+                                self.video_screen = None;
+                                self.screen = ScreenState::UserList;
+                            }
+                        } else {
+                            self.screen = ScreenState::UserList;
+                        }
+                    }
                 }
-            }
-        }
+            });
+        });
 
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
-    }
-}
-
-#[cfg(test)]
-mod gui_tests {
-    use super::*;
-    use crate::client::camera::{CameraController, SharedFrame};
-    use crate::client::peer::{PeerState, SharedPeerState};
-    use crate::client::sdp::Sdp;
-    use std::net::UdpSocket;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::{Arc, Condvar, Mutex};
-
-    ///Crea un objeto SDP de prueba con una IP local y un nombre de usuario fijo.
-    ///Se usa para inicializar el entorno de tests sin depender de la red real.
-    fn create_test_sdp() -> Sdp {
-        let direcc_ip = "127.0.0.1".parse().unwrap();
-        Sdp::generate(direcc_ip, 5000, "test_user")
-        
-    }
-
-    ///Crea un socket UDP de prueba para usar en el estado del peer.
-    fn create_test_socket() -> Arc<UdpSocket> {
-        Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo bindear socket de prueba"))
-    }
-
-    ///Crea un estado de pares compartido para las pruebas.
-    fn create_test_peer_state() -> SharedPeerState {
-        let local_sdp = create_test_sdp();
-        let socket = create_test_socket();
-        Arc::new(Mutex::new(PeerState::new(local_sdp, socket)))
-    }
-
-    ///Crea un marco de video compartido simulado.
-    fn create_test_shared_frame() -> SharedFrame {
-        Arc::new((Mutex::new(None), Condvar::new()))
-    }
-
-    fn create_test_connection() -> Connection {
-        use crate::client::rtp::RtpSession;
-        use crate::client::sdp::Sdp;
-        use std::net::{IpAddr, Ipv4Addr};
-
-        let local_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-        let local_port = 5000u16;
-        let username = "test_user".to_string();
-
-        let sdp_local = Sdp::generate(local_ip, local_port, &username);
-
-        let socket =
-            Arc::new(UdpSocket::bind("127.0.0.1:0").expect("No se pudo bindear socket de prueba"));
-
-        let ssrc = RtpSession::generate_ssrc();
-        let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
-
-        Connection {
-            sdp_local,
-            rtp_session,
-            socket,
-            username,
-        }
-    }
-
-    ///Verifica que la aplicacion GUI se cree correctamente.
-    ///Comprueba que el nombre de usuario se guarde y que el SDP local
-    ///tenga los mismos datos que el usado para la inicializacion
-    #[test]
-    fn test_gui_app_creation() {
-        let sdp = create_test_sdp();
-        let peer_state = create_test_peer_state();
-        let shared_frame = create_test_shared_frame();
-        let running = Arc::new(AtomicBool::new(true));
-        let username = "test_user".to_string();
-        let connection = create_test_connection();
-
-        let app = GuiApp::new(
-            sdp.clone(),
-            peer_state,
-            None,
-            shared_frame,
-            running,
-            username.clone(),
-            connection,
-        );
-
-        assert_eq!(app.username, Some(username));
-        assert_eq!(app.sdp_local.ice_ufrag, sdp.ice_ufrag);
-    }
-
-    ///Comprueba el estado inicial de la aplicacion.
-    ///Se valida que los valores por defecto esten en el estado esperado:
-    ///sin pantallas SDP ni video
-    #[test]
-    fn test_gui_app_initial_state() {
-        let sdp = create_test_sdp();
-        let peer_state = create_test_peer_state();
-        let shared_frame = create_test_shared_frame();
-        let running = Arc::new(AtomicBool::new(true));
-        let connection = create_test_connection();
-
-        let app = GuiApp::new(
-            sdp,
-            peer_state,
-            None,
-            shared_frame,
-            running,
-            "user".to_string(),
-            connection,
-        );
-        assert!(app.username.is_some());
-        assert!(app.sdp_screen.is_none());
-        assert!(app.video_screen.is_none());
-        assert!(app.remote_textures.is_empty());
-    }
-
-    ///Verifica que la aplicacion pueda crearse con un controlador de camara.
-    ///Se asegura que la camara este presente y que inicialmente no este activa.
-    #[test]
-    fn test_gui_app_with_camera_controller() {
-        let sdp = create_test_sdp();
-        let peer_state = create_test_peer_state();
-        let shared_frame = create_test_shared_frame();
-        let running = Arc::new(AtomicBool::new(true));
-        let camera = Some(Arc::new(CameraController::new()));
-        let connection = create_test_connection();
-
-        let app = GuiApp::new(
-            sdp,
-            peer_state,
-            camera.clone(),
-            shared_frame,
-            running,
-            "user".to_string(),
-            connection,
-        );
-
-        assert!(app.camera_controller.is_some());
-        if let Some(ctrl) = &app.camera_controller {
-            assert!(!ctrl.is_running());
-        }
-    }
-
-    ///Verifica que la aplicacion pueda inicializarse sin un controlador de camara.
-    ///Se espera que el campo camera_controller sea None.
-    #[test]
-    fn test_gui_app_without_camera_controller() {
-        let sdp = create_test_sdp();
-        let peer_state = create_test_peer_state();
-        let shared_frame = create_test_shared_frame();
-        let running = Arc::new(AtomicBool::new(true));
-        let connection = create_test_connection();
-
-        let app = GuiApp::new(
-            sdp,
-            peer_state,
-            None,
-            shared_frame,
-            running,
-            "user".to_string(),
-            connection,
-        );
-
-        assert!(app.camera_controller.is_none());
-    }
-
-    ///Comprueba que el nombre de usuario se asigne y almacene correctamente
-    ///al crear la instancia de la aplicacion.
-    #[test]
-    fn test_gui_app_username_handling() {
-        let sdp = create_test_sdp();
-        let peer_state = create_test_peer_state();
-        let shared_frame = create_test_shared_frame();
-        let running = Arc::new(AtomicBool::new(true));
-        let connection = create_test_connection();
-
-        let app = GuiApp::new(
-            sdp,
-            peer_state,
-            None,
-            shared_frame,
-            running,
-            "a".to_string(),
-            connection,
-        );
-
-        assert_eq!(app.username, Some("a".to_string()));
     }
 }

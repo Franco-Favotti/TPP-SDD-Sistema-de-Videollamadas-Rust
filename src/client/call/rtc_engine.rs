@@ -1,0 +1,318 @@
+use crate::{
+    client::{
+        camera::{CameraController, RgbFrame},
+        connection::Connection,
+        packets::{network::NetworkPacket, rtp::RtpPacket},
+        peer::PeerState,
+        rtcp::{rtcp::RtcpPacket, sr::LocalRtcpStats},
+        threads::{
+            camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread,
+            rtcp_sender_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread,
+            socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
+        },
+    },
+    logger::Logger,
+};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{
+        atomic::AtomicBool,
+        mpsc::{self, Receiver, Sender, SyncSender},
+        Arc, Mutex,
+    },
+};
+
+pub enum EngineEvent {
+    Bye(u32),
+}
+
+pub struct Receivers {
+    pub rgb_rx_vp8: Receiver<RgbFrame>,
+    pub vp8_rx: Receiver<Vec<u8>>,
+    pub rtp_batch_rx: Receiver<Vec<RtpPacket>>,
+    pub sender_rx: Receiver<(SocketAddr, NetworkPacket)>,
+}
+
+pub struct UiReceivers {
+    pub local_rx: Receiver<RgbFrame>,
+    pub remote_rx: Receiver<RgbFrame>,
+}
+
+pub struct RtcEngine {
+    pub connection: Arc<Connection>,
+    pub camera_control: Arc<CameraController>,
+    pub running: Arc<AtomicBool>,
+    pub peer_state: Arc<Mutex<PeerState>>,
+    pub logger: Logger,
+
+    // --- Channels principales (media out) ---
+    rgb_tx_to_vp8: SyncSender<RgbFrame>,
+    vp8_tx: Sender<Vec<u8>>,
+    rtp_batch_tx: Sender<Vec<RtpPacket>>,
+    sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+    event_tx: Sender<EngineEvent>,
+
+    // --- Media ---
+    pub decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
+
+    // --- UI: 1 canal local, 1 canal remoto ---
+    ui_tx_local: SyncSender<RgbFrame>,
+    ui_tx_remote: SyncSender<RgbFrame>,
+
+    // --- Para saber cuál SSRC es el remoto principal ---
+    pub remote_ssrc: Arc<Mutex<Option<u32>>>,
+    pub local_stats: Arc<Mutex<LocalRtcpStats>>,
+}
+
+impl RtcEngine {
+    pub fn new(
+        connection: Arc<Connection>,
+        camera_control: Arc<CameraController>,
+        running: Arc<AtomicBool>,
+        peer_state: Arc<Mutex<PeerState>>,
+        logger: Logger,
+    ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>) {
+        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
+        let (vp8_tx, vp8_rx) = mpsc::channel();
+        let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
+        let (sender_tx, sender_rx) = mpsc::channel();
+        let (event_tx, event_rx) = mpsc::channel();
+
+        // UI: local
+        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3);
+        // UI: remoto
+        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(3);
+
+        let ui_receivers = UiReceivers {
+            local_rx: ui_rx_local_raw,
+            remote_rx: ui_rx_remote_raw,
+        };
+
+        let engine = Self {
+            connection,
+            camera_control,
+            running,
+            peer_state,
+            logger,
+            rgb_tx_to_vp8,
+            vp8_tx,
+            rtp_batch_tx,
+            sender_tx,
+            event_tx,
+            decoders: Arc::new(Mutex::new(HashMap::new())),
+            ui_tx_local,
+            ui_tx_remote,
+            remote_ssrc: Arc::new(Mutex::new(None)),
+            local_stats: Arc::new(Mutex::new(LocalRtcpStats::default())),
+        };
+
+        let receivers = Receivers {
+            rgb_rx_vp8,
+            vp8_rx,
+            rtp_batch_rx,
+            sender_rx,
+        };
+
+        (engine, receivers, ui_receivers, event_rx)
+    }
+
+    pub fn start_camera(&self) {
+        let tx_ui = self.ui_tx_local.clone();
+        let tx_to_vp8 = self.rgb_tx_to_vp8.clone();
+        let camera = self.camera_control.clone();
+        let ssrc = self.connection.rtp_session.ssrc();
+
+        // camera_thread ya usa el logger interno del camera_controller
+        camera_thread(self.running.clone(), camera, tx_to_vp8, tx_ui, ssrc);
+    }
+
+    pub fn send_bye(&self) {
+        let peers = {
+            let state = self.peer_state.lock().unwrap();
+            state
+                .get_active_peers()
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+
+        let bye_packet = RtcpPacket::new_bye(
+            self.connection.rtp_session.ssrc(),
+            Some("End call".to_string()),
+        );
+
+        for peer in peers {
+            let _ = self
+                .sender_tx
+                .send((peer.remote_addr, NetworkPacket::Rtcp(bye_packet.clone())));
+
+            self.logger
+                .info(format!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr));
+
+            if let Some(ssrc) = peer.ssrc {
+                self.logger
+                    .info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
+                let _ = self.event_tx.send(EngineEvent::Bye(ssrc));
+            }
+        }
+    }
+
+    pub fn spawn_threads(&self, receivers: Receivers) {
+        let running = self.running.clone();
+        let socket = self.connection.socket.clone();
+        let peer_state = self.peer_state.clone();
+        let decoders = self.decoders.clone();
+        let remote_ssrc = self.remote_ssrc.clone();
+        let ui_tx_remote = self.ui_tx_remote.clone();
+        let event_tx = self.event_tx.clone();
+        let logger = self.logger.clone();
+
+        // --------- envío ----------
+
+        // Encode VP8
+        {
+            let tx = self.vp8_tx.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l));
+        }
+
+        // Packetizer RTP
+        {
+            let tx = self.rtp_batch_tx.clone();
+            let rtp_session_clone = self.connection.rtp_session.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone, l)
+            });
+        }
+
+        // Routing RTP -> peers
+        {
+            let rtp_rx = receivers.rtp_batch_rx;
+            let sender_tx = self.sender_tx.clone();
+            let peer_state = peer_state.clone();
+            std::thread::spawn(move || {
+                for batch in rtp_rx {
+                    let peers: Vec<_> = {
+                        let state = peer_state.lock().unwrap();
+                        state.get_active_peers().into_iter().cloned().collect()
+                    };
+
+                    for peer in peers {
+                        for pkt in &batch {
+                            let mut packet_to_send = pkt.clone();
+                            if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                                if let Some(ctx) = ctx_opt.as_mut() {
+                                    let header_bytes = packet_to_send.header.to_bytes();
+                                    if ctx
+                                        .protect(&mut packet_to_send.payload, &header_bytes)
+                                        .is_err()
+                                    {
+                                        continue;
+                                    }
+                                }
+                            }
+                            let _ = sender_tx
+                                .send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
+                        }
+                    }
+                }
+            });
+        }
+
+        // Thread de envio de paquetes RTCP SR/RR
+        {
+            let running = self.running.clone();
+            let peer_state = self.peer_state.clone();
+            let local_stats = self.local_stats.clone();
+            let sender_tx = self.sender_tx.clone();
+            let rtp_session = self.connection.rtp_session.clone();
+            let l = logger.clone();
+
+            std::thread::spawn(move || {
+                rtcp_sender_thread(running, peer_state, local_stats, sender_tx, rtp_session, l);
+            });
+        }
+
+        // Sender (RTP/RTCP al socket)
+        {
+            let socket = socket.clone();
+            let local_stats = self.local_stats.clone();
+            // rtp_sender_thread no tiene prints, no requiere logger
+            std::thread::spawn(move || rtp_sender_thread(receivers.sender_rx, socket, local_stats));
+        }
+
+        // --------- recepción ----------
+
+        let (route_tx, route_rx) = mpsc::channel();
+        let (rtp_tx, rtp_rx) = mpsc::channel();
+        let (rtcp_tx, rtcp_rx) = mpsc::channel();
+        let (stun_tx, stun_rx) = mpsc::channel();
+        let (jitter_tx, jitter_rx) = mpsc::channel();
+        let (frame_tx, frame_rx) = mpsc::sync_channel(3);
+
+        // Socket -> router
+        {
+            let running = running.clone();
+            let socket = socket.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || socket_reader_thread(running, socket, route_tx, l));
+        }
+
+        // Router -> RTP / RTCP / STUN / DTLS
+        {
+            let peer_state = peer_state.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                packet_router_thread(route_rx, rtp_tx, rtcp_tx, stun_tx, peer_state, l)
+            });
+        }
+
+        // STUN handler
+        {
+            let socket = socket.clone();
+            let peer_state = peer_state.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || stun_handler_thread(stun_rx, socket, peer_state, l));
+        }
+
+        // RTP handler -> arma frames VP8 por SSRC
+        {
+            let peer_state = self.peer_state.clone();
+            let remote_ssrc = remote_ssrc.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                rtp_handler_thread(rtp_rx, jitter_tx, peer_state, remote_ssrc, l)
+            });
+        }
+
+        // RTCP handler (Bye + eventos)
+        {
+            let peer_state = self.peer_state.clone();
+            let event_tx = event_tx.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l));
+        }
+
+        // Thread del jitter buffer
+        {
+            let running = running.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                jitter_buffer_thread(jitter_rx, frame_tx, running, l);
+            });
+        }
+
+        // VP8 decoder
+        {
+            let decoders = decoders.clone();
+            let ui_tx_remote = ui_tx_remote.clone();
+            let remote_ssrc = remote_ssrc.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                vp8_decoder_thread(frame_rx, decoders, ui_tx_remote, remote_ssrc, l)
+            });
+        }
+    }
+}

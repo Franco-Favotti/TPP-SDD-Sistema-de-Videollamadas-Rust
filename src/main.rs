@@ -1,57 +1,57 @@
 use eframe::NativeOptions;
-use room_rtc::client::camera::{CameraController, SharedFrame};
 use room_rtc::client::connection::Connection;
 use room_rtc::client::interfaz::GuiApp;
-use room_rtc::client::peer::create_peer_state;
-use std::sync::Condvar;
-use std::sync::{Arc, Mutex, atomic::AtomicBool};
-use std::thread;
+use room_rtc::{client::camera::CameraController, logger::Logger};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let conexion =
-        Connection::new_interactive().map_err(|e| format!("Error creando conexión: {}", e))?;
-    let shared_frame: SharedFrame = Arc::new((Mutex::new(None), Condvar::new()));
+    let logger = Logger::new("client", true)?;
 
+    logger.info("╔════════════════════════════════════════════════════╗".to_string());
+    logger.info("║         Bogosoft - Cliente de Videollamadas       ║".to_string());
+    logger.info("╚════════════════════════════════════════════════════╝\n".to_string());
+
+    let args: Vec<String> = std::env::args().collect();
+    let server_addr = if args.len() > 1 {
+        args[1].clone()
+    } else {
+        "127.0.0.1:8080".to_string()
+    };
+
+    let placeholder_username = "placeholder_user".to_string();
+
+    let conexion = Connection::create_connection(placeholder_username, logger.clone())
+        .map_err(|e| format!("Error creando conexión: {}", e))?;
+
+    let conexion = Arc::new(conexion);
     let running = Arc::new(AtomicBool::new(true));
-    let camera_controller = Arc::new(CameraController::new());
 
-    let peer_state = create_peer_state(conexion.sdp_local.clone(), conexion.socket.clone());
+    let camera_controller = Arc::new(CameraController::new(logger.clone()));
 
-    {
-        let conexion_clone = conexion.clone();
-        let socket_clone = conexion.socket.clone();
-        let running_clone = running.clone();
-        let peer_state_clone = peer_state.clone();
-        let sharde_frame_clone = shared_frame.clone();
-        let camera_controller_clone = camera_controller.clone();
-        thread::spawn(move || {
-            if let Err(e) = conexion_clone.start_interactive_with_socket(
-                socket_clone,
-                running_clone,
-                peer_state_clone,
-                sharde_frame_clone,
-                camera_controller_clone,
-            ) {
-                eprintln!("[Error interactivo] {}", e);
-            }
-        });
-    }
+    logger.info("Iniciando interfaz gráfica...\n".to_string());
 
-    let app = GuiApp::new(
-        conexion.sdp_local.clone(),
-        peer_state.clone(),
-        Some(camera_controller),
-        shared_frame.clone(),
-        running.clone(),
-        conexion.username.clone(),
-        conexion.clone(),
-    );
+    let logger_clone = logger.clone();
 
     eframe::run_native(
-        "Bogosoft - Peer GUI",
+        "Bogosoft - Videollamadas",
         NativeOptions::default(),
-        Box::new(|_cc| Ok(Box::new(app))),
+        Box::new(move |_cc| {
+            Ok(Box::new(GuiApp::new(
+                conexion.sdp_local.clone(),
+                camera_controller.clone(),
+                conexion.clone(),
+                server_addr.clone(),
+                logger_clone,
+            )))
+        }),
     )?;
 
+    running.store(false, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(150));
+    logger.info("\n[Main] Aplicación cerrada correctamente".to_string());
     Ok(())
 }

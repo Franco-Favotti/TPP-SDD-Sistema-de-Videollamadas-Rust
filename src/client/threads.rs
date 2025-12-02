@@ -1,24 +1,40 @@
-use vpx_rs::{Encoder, EncoderConfig, EncoderFrameFlags, RateControl, Timebase};
+use vpx_rs::{
+    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig, EncoderFrameFlags,
+    EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
+};
 
-use crate::client::{
-    camera::{self, CameraController, SharedFrame, decode_vp8, encode_frame_vpx},
-    commands::broadcast_frame,
-    peer::{PeerState, SharedPeerState, VP8FrameBuffer},
-    rtcp::{RtcpPacket, RtcpPacketType},
-    rtp::{RtpPacket, RtpSession},
-    stun::create_binding_request,
+use crate::{
+    client::{
+        call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
+        camera::{
+            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VIDEO_CONFIG,
+        },
+        packets::{
+            network::NetworkPacket,
+            rtp::{RtpPacket, RtpSession},
+        },
+        peer::{PeerInfo, PeerState, SharedPeerState},
+        rtcp::{
+            rr::{RemoteRtcpStats, RrPacket},
+            rtcp::{
+                build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
+                RtcpPacketType,
+            },
+            sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
+        },
+    },
+    logger::Logger,
 };
 use std::{
     collections::HashMap,
-    io::{self, Write},
-    net::UdpSocket,
+    net::{SocketAddr, UdpSocket},
     num::NonZero,
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, RecvTimeoutError, Sender},
+        mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender},
+        Arc, Mutex,
     },
-    thread::{self, JoinHandle},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -31,605 +47,683 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
         state.mark_active(&peer_id);
 
         if !was_active {
-            println!(
-                "\n[ICE] Conexión establecida con '{}' ({})",
+            state.logger.info(format!(
+                "[ICE] Conexión establecida con '{}' ({})",
                 ice_ufrag, addr
-            );
-            print!("> ");
-            let _ = io::stdout().flush();
+            ));
         }
     }
 }
 
-pub fn start_receiver_thread(
-    socket: Arc<UdpSocket>,
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-    msg_tx: Sender<(std::net::SocketAddr, String)>,
-) -> JoinHandle<()> {
+pub fn camera_thread(
+    call_running: Arc<AtomicBool>,
+    camera_controller: Arc<CameraController>,
+    rgb_tx_vp8: SyncSender<RgbFrame>,
+    rgb_tx_ui: SyncSender<RgbFrame>,
+    ssrc: u32,
+) {
     thread::spawn(move || {
-        let mut buffer = [0u8; 2048];
-
-        let cleanup_handle = {
-            let peer_state = peer_state.clone();
-            let running = running.clone();
-            thread::spawn(move || {
-                while running.load(Ordering::SeqCst) {
-                    thread::sleep(Duration::from_millis(100));
-                    if let Ok(mut state) = peer_state.lock() {
-                        state.cleanup_stale_frames(Duration::from_millis(500));
-                    }
-                }
-            })
-        };
-
-        while running.load(Ordering::SeqCst) {
-            match socket.recv_from(&mut buffer) {
-                Ok((size, addr)) => {
-                    // --- 1. Manejo de STUN Binding Request ---
-                    if size >= 20 && buffer[0] == 0x00 && buffer[1] == 0x01 {
-                        println!("[STUN] Binding request recibido desde {}", addr);
-
-                        let mut response = Vec::new();
-                        response.extend_from_slice(&[0x01, 0x01]);
-                        response.extend_from_slice(&[0x00, 0x00]);
-                        response.extend_from_slice(&buffer[4..20]);
-
-                        match socket.send_to(&response, addr) {
-                            Ok(bytes) => {
-                                println!("[STUN] Enviada respuesta ({} bytes) a {}", bytes, addr);
-
-                                if let Ok(mut state) = peer_state.lock() {
-                                    activate_peer(&mut state, &addr);
-                                }
-                            }
-                            Err(e) => {
-                                eprintln!("[STUN] Error enviando respuesta a {}: {:?}", addr, e);
-                            }
-                        }
-
-                        continue;
-                    }
-
-                    // --- 2. Manejo de STUN Binding Response ---
-                    if size >= 20 && buffer[0] == 0x01 && buffer[1] == 0x01 {
-                        println!("[STUN] Binding response recibido desde {}", addr);
-
-                        // Enviar al canal del ICE agent (si existe)
-                        if let Ok(state) = peer_state.lock()
-                            && let Some(ref stun_tx) = state.stun_tx
-                        {
-                            let response_data = buffer[..size].to_vec();
-                            match stun_tx.send(response_data) {
-                                Ok(_) => println!("[STUN] Respuesta enviada al ICE agent"),
-                                Err(_) => {
-                                    // Es normal que el canal esté cerrado si ICE ya terminó
-                                    println!("[STUN] ICE ya terminó, ignorando respuesta");
-                                }
-                            }
-                        }
-
-                        // ACTIVAR PEER cuando recibe STUN response
-                        if let Ok(mut state) = peer_state.lock() {
-                            activate_peer(&mut state, &addr);
-                        }
-
-                        continue;
-                    }
-
-                    // --- 3. Keepalive ---
-                    if size == 9 && &buffer[..9] == b"KEEPALIVE" {
-                        if let Ok(mut state) = peer_state.lock() {
-                            activate_peer(&mut state, &addr);
-                        }
-                        continue;
-                    }
-
-                    // --- 4. RTCP ---
-                    if RtcpPacket::is_rtcp(&buffer[..size]) {
-                        let rtcp_packet = RtcpPacket::from_bytes(&buffer[..size]);
-                        let rtcp_type = rtcp_packet.header.packet_type;
-                        let ssrc = rtcp_packet.ssrc;
-                        if rtcp_type == RtcpPacketType::Bye
-                            && let Ok(mut state) = peer_state.lock()
-                            && let Some(peer) = state.get_peer_by_ssrc(ssrc)
-                        {
-                            let peer_id = peer.id.clone();
-                            state.remove_peer(&peer_id);
-                        }
-                        continue;
-                    }
-
-                    // --- 5. RTP ---
-                    if RtpPacket::is_rtp(&buffer[..size]) {
-                        let rtp_packet = match RtpPacket::from_bytes(&buffer[..size]) {
-                            Ok(p) => p,
-                            Err(_) => continue,
-                        };
-
-                        if let Ok(mut state) = peer_state.lock()
-                            && let Some(peer) = state.get_peer_by_addr_mut(&addr)
-                        {
-                            if !peer.is_active {
-                                peer.is_active = true;
-                                println!("\n[RTP] Peer '{}' activado por RTP", peer.ice_ufrag);
-                            }
-                            peer.last_seen = Instant::now();
-                        }
-
-                        let peer_id_clone;
-                        let peer_frame_clone;
-                        let mut decoder_to_use;
-                        let frame_to_decode_data;
-                        let should_decode;
-
-                        {
-                            let mut state = match peer_state.lock() {
-                                Ok(s) => s,
-                                Err(_) => continue,
-                            };
-
-                            if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
-                                peer.ssrc = Some(rtp_packet.header.ssrc);
-                                peer_id_clone = peer.id.clone();
-                                state.update_last_seen(&peer_id_clone);
-                            } else {
-                                continue;
-                            }
-
-                            let peer_frames = state
-                                .peers_rtp_frames
-                                .entry(peer_id_clone.clone())
-                                .or_insert_with(HashMap::new);
-
-                            let vp8_buffer = peer_frames
-                                .entry(rtp_packet.header.timestamp)
-                                .or_insert(VP8FrameBuffer {
-                                    data: Vec::new(),
-                                    timestamp: rtp_packet.header.timestamp,
-                                    started: true,
-                                    received_time: Instant::now(),
-                                });
-
-                            vp8_buffer.data.extend_from_slice(&rtp_packet.payload);
-
-                            should_decode = rtp_packet.header.marker;
-
-                            if should_decode {
-                                frame_to_decode_data = peer_frames
-                                    .remove(&rtp_packet.header.timestamp)
-                                    .unwrap_or_else(|| VP8FrameBuffer {
-                                        data: Vec::new(),
-                                        timestamp: 0,
-                                        started: false,
-                                        received_time: Instant::now(),
-                                    });
-
-                                decoder_to_use = state
-                                    .peers_decoder
-                                    .remove(&peer_id_clone)
-                                    .unwrap_or_else(|| {
-                                        vpx_rs::Decoder::new(vpx_rs::DecoderConfig::new(
-                                            vpx_rs::dec::CodecId::VP8,
-                                            camera::WIDTH,
-                                            camera::HEIGHT,
-                                        ))
-                                        .unwrap()
-                                    });
-
-                                peer_frame_clone = state.peers_frames.get(&peer_id_clone).cloned();
-                            } else {
-                                continue;
-                            }
-                        }
-
-                        if should_decode {
-                            let mut rgb_frame = None;
-
-                            match decode_vp8(&mut decoder_to_use, &frame_to_decode_data.data) {
-                                Ok(rgb) => {
-                                    rgb_frame = Some(rgb);
-                                }
-                                Err(e) => {
-                                    eprintln!(
-                                        "[RTP] Error decodificando VP8 del peer '{}' (TS {}): {:?}",
-                                        peer_id_clone.0, frame_to_decode_data.timestamp, e
-                                    );
-                                }
-                            }
-
-                            if let (Some(rgb), Some(shared_frame)) = (rgb_frame, peer_frame_clone) {
-                                let (lock, cvar) = &*shared_frame;
-                                if let Ok(mut frame_lock) = lock.lock() {
-                                    *frame_lock = Some(rgb);
-                                    cvar.notify_all();
-                                }
-                            }
-                        }
-
-                        {
-                            let mut state = match peer_state.lock() {
-                                Ok(s) => s,
-                                Err(_) => continue,
-                            };
-
-                            state.peers_decoder.insert(peer_id_clone, decoder_to_use);
-                        }
-
-                        continue;
-                    }
-
-                    // --- 6. Manejo de Mensajes Raw/Texto ---
-                    if let Ok(msg) = String::from_utf8(buffer[..size].to_vec()) {
-                        let _ = msg_tx.send((addr, format!("[RAW] {}", msg)));
-                    }
-                }
-
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut =>
-                {
-                    continue;
-                }
-
-                Err(_) => break,
-            }
-        }
-
-        let _ = cleanup_handle.join();
-    })
-}
-
-pub fn start_keepalive_thread(
-    socket: Arc<UdpSocket>,
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        let keepalive = b"KEEPALIVE";
-
-        while running.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_secs(5));
-
-            if !running.load(Ordering::SeqCst) {
-                break;
-            }
-
-            if let Ok(state) = peer_state.lock() {
-                for peer in state.get_active_peers() {
-                    let _ = socket.send_to(keepalive, peer.remote_addr);
-                }
-            }
-        }
-    })
-}
-
-pub fn start_reconnect_thread(
-    socket: Arc<UdpSocket>,
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        while running.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_secs(10));
-
-            if !running.load(Ordering::SeqCst) {
-                break;
-            }
-
-            let inactive_peers = {
-                if let Ok(state) = peer_state.lock() {
-                    state
-                        .peers
-                        .values()
-                        .filter(|p| !p.is_active)
-                        .map(|p| (p.id.clone(), p.remote_addr))
-                        .collect::<Vec<_>>()
-                } else {
-                    continue;
-                }
-            };
-
-            for (_peer_id, addr) in inactive_peers {
-                if let Ok(binding_request) = create_binding_request() {
-                    let _ = socket.send_to(&binding_request, addr);
-                }
-            }
-        }
-    })
-}
-
-pub fn start_cleanup_thread(
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        while running.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_secs(30));
-
-            if !running.load(Ordering::SeqCst) {
-                break;
-            }
-
-            if let Ok(mut state) = peer_state.lock() {
-                let now = Instant::now();
-                for peer in state.peers.values_mut() {
-                    if peer.is_active
-                        && now.duration_since(peer.last_seen) > Duration::from_secs(60)
-                    {
-                        peer.is_active = false;
-                        println!(
-                            "\n[Sistema] Peer '{}' marcado como inactivo (sin respuesta)",
-                            peer.ice_ufrag
-                        );
-                        print!("> ");
-                        let _ = io::stdout().flush();
-                    }
-                }
-            }
-        }
-    })
-}
-
-pub fn start_display_thread(
-    peer_state: SharedPeerState,
-    running: Arc<AtomicBool>,
-    msg_rx: Receiver<(std::net::SocketAddr, String)>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        while running.load(Ordering::SeqCst) {
-            match msg_rx.recv_timeout(Duration::from_millis(100)) {
-                Ok((addr, msg)) => {
-                    let peer_name = {
-                        if let Ok(state) = peer_state.lock() {
-                            state
-                                .get_peer_by_addr(&addr)
-                                .map(|p| p.ice_ufrag.clone())
-                                .unwrap_or_else(|| addr.to_string())
-                        } else {
-                            addr.to_string()
-                        }
-                    };
-
-                    print!("\r\x1B[K[{}] {}\n> ", peer_name, msg.trim_end());
-                    let _ = io::stdout().flush();
-                }
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
-        }
-    })
-}
-
-pub fn start_camera_thread(shared_frame: SharedFrame, camera_controller: Arc<CameraController>) {
-    thread::spawn(move || {
-        if let Err(e) = camera::start_camera(camera_controller, shared_frame) {
-            eprintln!("[Camera Error] {}", e);
+        if let Err(e) = start_camera(
+            call_running,
+            camera_controller.clone(),
+            rgb_tx_vp8,
+            rgb_tx_ui,
+            ssrc,
+        ) {
+            camera_controller
+                .logger
+                .error(format!("[Camera Error] {}", e));
         }
     });
 }
 
-pub fn start_sender_packets_thread(
-    frame: SharedFrame,
-    socket: Arc<UdpSocket>,
+pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>, logger: Logger) {
+    let cfg = VIDEO_CONFIG;
+    let mut encoder = {
+        let mut config = EncoderConfig::<u8>::new(
+            vpx_rs::enc::CodecId::VP8,
+            cfg.width,
+            cfg.height,
+            Timebase {
+                num: NonZero::new(1).unwrap(),
+                den: NonZero::new(cfg.fps).unwrap(),
+            },
+            RateControl::ConstantBitRate(cfg.bitrate),
+        )
+        .unwrap();
+
+        config.lag_in_frames = 0;
+        config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
+            min_dist: 0,
+            max_dist: cfg.fps,
+        };
+
+        Encoder::<u8>::new(config).expect("encoder")
+    };
+
+    for (frame_index, rgb_frame) in (0_i64..).zip(rgb_rx.into_iter()) {
+        // Convert RGB → YUV(I420)
+        let yuv = rgb_to_i420(&rgb_frame);
+
+        let image = YUVImageData::<u8>::from_raw_data(
+            ImageFormat::I420,
+            cfg.width as usize,
+            cfg.height as usize,
+            &yuv,
+        )
+        .unwrap();
+
+        // Encode VP8
+        let packets = encoder
+            .encode(
+                frame_index,
+                1,
+                image,
+                EncodingDeadline::Realtime,
+                if frame_index == 0 {
+                    EncoderFrameFlags::FORCE_KF
+                } else {
+                    EncoderFrameFlags::empty()
+                },
+            )
+            .unwrap();
+
+        for packet in packets {
+            if let Packet::CompressedFrame(f) = packet {
+                // Enviar bytes VP8 al packetizer thread
+                let _ = vp8_tx.send(f.data.to_vec());
+            }
+        }
+    }
+    logger.info("[THREAD] Thread de encoder vp8 finalizado correctamente".to_string());
+}
+
+pub fn rtp_packetizer_thread(
+    vp8_rx: Receiver<Vec<u8>>,
+    rtp_batch_tx: Sender<Vec<RtpPacket>>,
     rtp_session: Arc<RtpSession>,
-    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    let cfg = VIDEO_CONFIG;
+    for encoded_frame in vp8_rx {
+        // Fragmentar el VP8 en chunks RTP-friendly
+        let chunks: Vec<&[u8]> = encoded_frame.chunks(cfg.payload_size).collect();
+        let total = chunks.len();
+
+        let timestamp = rtp_session.current_timestamp();
+
+        let mut batch = Vec::with_capacity(total);
+
+        for (i, chunk) in chunks.into_iter().enumerate() {
+            let mut pkt = rtp_session.create_packet(chunk.to_vec());
+
+            // Configurar timestamp y marker
+            pkt.header.timestamp = timestamp;
+            pkt.header.marker = i == total - 1;
+
+            batch.push(pkt);
+        }
+
+        // Avanzar el timestamp para el próximo frame
+        rtp_session.advance_timestamp(cfg.rtp_timestamp_step());
+
+        // Enviar batch al engine
+        let _ = rtp_batch_tx.send(batch);
+    }
+    logger.info("[THREAD] Thread de empaquetar RTP finalizado correctamente".to_string());
+}
+
+pub fn rtp_sender_thread(
+    receiver: Receiver<(SocketAddr, NetworkPacket)>,
+    socket: Arc<UdpSocket>,
+    local_stats: Arc<Mutex<LocalRtcpStats>>,
+) {
+    // Este hilo no tenía prints, se mantiene limpio
+    for (addr, packet) in receiver {
+        // Actualizamos estadisticas locales cuando mandamos un paquete
+        if let NetworkPacket::Rtp(ref rtp_pkt) = packet {
+            if let Ok(mut stats) = local_stats.lock() {
+                stats.packets_sent = stats.packets_sent.wrapping_add(1);
+                stats.bytes_sent = stats.bytes_sent.wrapping_add(rtp_pkt.payload.len() as u32);
+                stats.last_rtp_timestamp = rtp_pkt.header.timestamp;
+            }
+        }
+
+        let bytes = packet.to_bytes();
+        let _ = socket.send_to(&bytes, addr);
+    }
+}
+
+pub fn socket_reader_thread(
     running: Arc<AtomicBool>,
-) -> JoinHandle<()> {
-    const FPS: u32 = 30;
+    socket: Arc<UdpSocket>,
+    route_tx: Sender<(SocketAddr, Vec<u8>)>,
+    logger: Logger,
+) {
+    let mut buf = [0u8; 2048];
+    while running.load(Ordering::SeqCst) {
+        if let Ok((n, addr)) = socket.recv_from(&mut buf) {
+            let _ = route_tx.send((addr, buf[..n].to_vec()));
+        }
+    }
+    logger.info("[THREAD] Thread de lectura del socket finalizado correctamente".to_string());
+}
 
-    std::thread::spawn(move || {
-        let (lock, condvar) = &*frame;
-        let mut frame_count = 0i64;
-        let target_frame_duration = Duration::from_millis(1000 / FPS as u64);
+pub fn packet_router_thread(
+    route_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    rtp_tx: Sender<(SocketAddr, Vec<u8>)>,
+    rtcp_tx: Sender<(SocketAddr, Vec<u8>)>,
+    stun_tx: Sender<(SocketAddr, Vec<u8>)>,
+    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    for (addr, data) in route_rx {
+        // --- 1) STUN SIEMPRE PRIMERO ---
+        if data.len() >= 20 {
+            let c0 = data[0];
+            let c1 = data[1];
 
-        let mut encoder_opt: Option<Encoder<u8>> = None;
-        let mut current_width: u32 = 0;
-        let mut current_height: u32 = 0;
+            // STUN Binding Request
+            if c0 == 0x00 && c1 == 0x01 {
+                let _ = stun_tx.send((addr, data));
+                continue;
+            }
 
-        while running.load(Ordering::SeqCst) {
-            let start_time = Instant::now();
+            // STUN Binding Response
+            if c0 == 0x01 && c1 == 0x01 {
+                let _ = stun_tx.send((addr, data));
+                continue;
+            }
+        }
 
-            let mut frame_lock = lock.lock().unwrap();
-            frame_lock = condvar.wait(frame_lock).unwrap();
+        // --- 2) DTLS ---
+        if !data.is_empty() && data[0] >= 20 && data[0] <= 63 {
+            if let Ok(state) = peer_state.lock() {
+                if let Some(peer) = state.get_peer_by_addr(&addr) {
+                    if let Some(tx) = &peer.dtls_tx {
+                        let _ = tx.blocking_send(data);
+                    }
+                }
+            }
+            continue;
+        }
 
-            if let Some(frame) = frame_lock.as_ref() {
-                let w = frame.width();
-                let h = frame.height();
+        // --- 3) RTCP ---
+        if RtcpPacket::is_rtcp(&data) {
+            let _ = rtcp_tx.send((addr, data));
+            continue;
+        }
 
-                if encoder_opt.is_none() || w != current_width || h != current_height {
-                    encoder_opt = None;
-                    current_width = w;
-                    current_height = h;
+        // --- 4) RTP ---
+        if RtpPacket::is_rtp(&data) {
+            let _ = rtp_tx.send((addr, data));
+            continue;
+        }
 
-                    let mut config = EncoderConfig::<u8>::new(
-                        vpx_rs::enc::CodecId::VP8,
-                        w,
-                        h,
-                        Timebase {
-                            num: NonZero::new(1).unwrap(),
-                            den: NonZero::new(FPS).unwrap(),
-                        },
-                        RateControl::ConstantBitRate(300_000),
-                    )
-                    .unwrap();
-                    config.lag_in_frames = 0;
-                    config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
-                        min_dist: 0,
-                        max_dist: FPS,
-                    };
-                    match Encoder::<u8>::new(config) {
-                        Ok(enc) => encoder_opt = Some(enc),
-                        Err(e) => {
-                            eprintln!("[VP8] Error creando encoder para {}x{}: {:?}", w, h, e);
+        // --- 5) DESCONOCIDO ---
+        logger.info(format!(
+            "[Router] Paquete desconocido ({} bytes) de {}",
+            data.len(),
+            addr
+        ));
+    }
+    logger.info("[THREAD] Thread del router finalizado correctamente".to_string());
+}
+
+pub fn rtcp_sender_thread(
+    running: Arc<AtomicBool>,
+    peer_state: SharedPeerState,
+    local_stats: Arc<Mutex<LocalRtcpStats>>,
+    sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+    rtp_session: Arc<RtpSession>,
+    logger: Logger,
+) {
+    while running.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(1000));
+        let local_ssrc = rtp_session.ssrc();
+        let peers: Vec<PeerInfo> = {
+            let state = peer_state.lock().unwrap();
+            state.get_active_peers().into_iter().cloned().collect()
+        };
+
+        if peers.is_empty() {
+            continue;
+        }
+
+        let stats = local_stats.lock().unwrap();
+        let send_sr = stats.packets_sent > 0;
+
+        for peer in peers {
+            let report_blocks = build_reception_reports(&peer);
+
+            if send_sr {
+                let sr = SrPacket {
+                    header: RtcpHeader {
+                        version: 2,
+                        padding: false,
+                        report_count: report_blocks.len() as u8,
+                        packet_type: RtcpPacketType::Sr,
+                        length: 0,
+                    },
+                    ssrc: local_ssrc,
+                    sender_info: RtcpSenderInfo {
+                        ntp_timestamp: now_ntp(),
+                        rtp_timestamp: stats.last_rtp_timestamp,
+                        packet_count: stats.packets_sent,
+                        octet_count: stats.bytes_sent,
+                    },
+                    reports: report_blocks,
+                };
+
+                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Sr(sr))));
+                logger.info(format!("[RTCP] Enviado SR a {}", peer.remote_addr));
+            } else {
+                let rr = RrPacket {
+                    header: RtcpHeader {
+                        version: 2,
+                        padding: false,
+                        report_count: report_blocks.len() as u8,
+                        packet_type: RtcpPacketType::Rr,
+                        length: 0,
+                    },
+                    ssrc: local_ssrc,
+                    reports: report_blocks,
+                };
+
+                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Rr(rr))));
+                logger.info(format!("[RTCP] Enviado RR a {}", peer.remote_addr));
+            }
+        }
+    }
+}
+
+pub fn rtcp_handler_thread(
+    rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    peer_state: SharedPeerState,
+    event_tx: Sender<EngineEvent>,
+    logger: Logger,
+) {
+    for (addr, data) in rtcp_rx {
+        let packet = RtcpPacket::from_bytes(&data, &logger);
+
+        match packet {
+            RtcpPacket::Bye(bye) => {
+                let ssrc = bye.ssrc;
+                logger.info(format!(
+                    "[RTCP] BYE recibido desde {:?} (ssrc {})",
+                    addr, ssrc
+                ));
+
+                if let Ok(mut state) = peer_state.lock() {
+                    let mut found = false;
+
+                    // (1) Buscar por SSRC
+                    if let Some(peer) = state.peers.values_mut().find(|p| p.ssrc == Some(ssrc)) {
+                        peer.is_active = false;
+                        peer.last_seen = Instant::now();
+                        let _ = event_tx.send(EngineEvent::Bye(ssrc));
+                        found = true;
+                    }
+
+                    // (2) Buscar por addr si no lo encontraste
+                    if !found {
+                        if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                            peer.is_active = false;
+                            peer.last_seen = Instant::now();
+                            if let Some(ss) = peer.ssrc {
+                                let _ = event_tx.send(EngineEvent::Bye(ss));
+                            }
+                        }
+                    }
+                }
+            }
+            RtcpPacket::Sr(sr) => {
+                logger.info(format!(
+                    "[RTCP] SR recibido desde {:?} (ssrc {})",
+                    addr, sr.ssrc
+                ));
+
+                if let Ok(mut state) = peer_state.lock() {
+                    if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                        if let Some(stats) = &mut peer.remote_stats {
+                            // Actualizar los datos de tiempo (CRÍTICO para RTT)
+                            stats.last_sr_ntp = (sr.sender_info.ntp_timestamp >> 16) as u32;
+                            stats.last_sr_arrival = Instant::now();
+
+                            // Mostrar stats via logger
+                            logger.info(format!(
+                                "[RTCP] Stats: jitter ~ {:.2} ms, lost={}, highest_seq={}",
+                                (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0,
+                                stats.cumulative_lost,
+                                stats.highest_seq,
+                            ));
+                        } else {
+                            logger.info("[INFO] SR recibido pero aún no hay stats de RTP (video no iniciado o esperando datos).".to_string());
+                        }
+                    }
+                }
+            }
+
+            RtcpPacket::Rr(rr) => {
+                logger.info(format!(
+                    "[RTCP] RR recibido desde {:?} (ssrc {})",
+                    addr, rr.ssrc
+                ));
+
+                if let Ok(mut state) = peer_state.lock() {
+                    if let Some(_peer) = state.get_peer_by_addr_mut(&addr) {
+                        for report in &rr.reports {
+                            let jitter_ms = (report.jitter as f64 / 90000.0) * 1000.0;
+                            logger.info(format!("[RTCP] RR ReportBlock: fraction_lost={}, cumulative_lost={}, jitter={:.2}ms", 
+                                report.fraction_lost, report.cumulative_lost, jitter_ms));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    logger.info("[THREAD] Thread de rtcp_handler finalizado correctamente".to_string());
+}
+
+pub fn stun_handler_thread(
+    stun_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    socket: Arc<UdpSocket>,
+    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    for (addr, data) in stun_rx {
+        // Diferenciar request / response
+        if data.len() >= 20 && data[0] == 0x00 && data[1] == 0x01 {
+            // Binding request -> responder
+            logger.info(format!("[STUN] Binding request recibido desde {}", addr));
+
+            let mut response = Vec::new();
+            response.extend_from_slice(&[0x01, 0x01]);
+            response.extend_from_slice(&[0x00, 0x00]);
+            response.extend_from_slice(&data[4..20]);
+
+            match socket.send_to(&response, addr) {
+                Ok(bytes) => {
+                    logger.info(format!(
+                        "[STUN] Enviada respuesta ({} bytes) a {}",
+                        bytes, addr
+                    ));
+
+                    if let Ok(mut state) = peer_state.lock() {
+                        activate_peer(&mut state, &addr);
+                    }
+                }
+                Err(e) => {
+                    logger.error(format!(
+                        "[STUN] Error enviando respuesta a {}: {:?}",
+                        addr, e
+                    ));
+                }
+            }
+
+            continue;
+        } else if data.len() >= 20 && data[0] == 0x01 && data[1] == 0x01 {
+            // Binding response -> entregarlo al ICE agent (si existe)
+            logger.info(format!("[STUN] Binding response recibido desde {}", addr));
+
+            let state_result = peer_state.lock();
+            if let Ok(state) = state_result {
+                if let Some(ref stun_tx) = state.stun_tx {
+                    let response_data = data.clone();
+                    match stun_tx.send(response_data) {
+                        Ok(_) => logger.info("[STUN] Respuesta enviada al ICE agent".to_string()),
+                        Err(_) => {
+                            logger.info("[STUN] ICE ya terminó, ignorando respuesta".to_string());
+                        }
+                    }
+                }
+            }
+
+            // ACTIVAR PEER cuando recibe STUN response
+            if let Ok(mut state) = peer_state.lock() {
+                activate_peer(&mut state, &addr);
+            }
+
+            continue;
+        }
+    }
+    logger.info("[THREAD] thread del stun finalizado correctamente".to_string());
+}
+
+pub fn rtp_handler_thread(
+    rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    jitter_tx: Sender<(u32, RtpPacket)>,
+    peer_state: SharedPeerState,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
+) {
+    for (addr, data) in rtp_rx {
+        let mut pkt = match RtpPacket::from_bytes(&data) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+
+        let ssrc = pkt.header.ssrc;
+
+        {
+            let mut r = remote_ssrc.lock().unwrap();
+            if r.is_none() {
+                *r = Some(ssrc);
+                logger.info(format!("[RTP] SSRC remoto asignado: {}", ssrc));
+            }
+        }
+        let seq = pkt.header.sequence_number;
+        let timestamp = pkt.header.timestamp;
+        let arrival = Instant::now();
+
+        {
+            // Un único lock, en un bloque para que se suelte antes del send al jitter
+            let mut state = peer_state.lock().unwrap();
+            if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                // Asignar SSRC
+                if peer.ssrc != Some(ssrc) {
+                    logger.info(format!(
+                        "[RTP] Actualizando SSRC para peer '{}': {:?} -> {}",
+                        peer.ice_ufrag, peer.ssrc, ssrc
+                    ));
+                    peer.ssrc = Some(ssrc);
+                }
+
+                // Crear stats si no están
+                if peer.remote_stats.is_none() {
+                    peer.remote_stats = Some(RemoteRtcpStats {
+                        base_seq: seq as u32,
+                        highest_seq: seq as u32,
+                        packets_received: 0,
+                        cumulative_lost: 0,
+                        jitter: 0,
+                        transit: 0,
+                        last_sr_ntp: 0,
+                        last_sr_arrival: arrival,
+
+                        clock_rate: 90_000, // Clock_rate para 30 fps
+                        first_arrival: arrival,
+                        first_rtp_timestamp: timestamp,
+                    });
+                }
+
+                // Actualizar stats
+                if let Some(stats) = peer.remote_stats.as_mut() {
+                    update_remote_rtcp_stats(stats, seq, timestamp, arrival);
+                }
+
+                // SRTP Unprotection
+                if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                    if let Some(ctx) = ctx_opt.as_mut() {
+                        let header_bytes = pkt.header.to_bytes();
+                        if let Err(e) = ctx.unprotect(&mut pkt.payload, &header_bytes) {
+                            logger.error(format!("[SRTP] ERROR: {}", e));
                             continue;
                         }
                     }
-                }
-
-                if let Some(ref mut encoder) = encoder_opt {
-                    let deadline = vpx_rs::EncodingDeadline::Realtime;
-                    let mut flags = EncoderFrameFlags::empty();
-                    if frame_count == 0 {
-                        flags |= EncoderFrameFlags::FORCE_KF;
-                    }
-
-                    match encode_frame_vpx(encoder, frame, frame_count, 1, deadline, flags) {
-                        Ok(encoded) => {
-                            let _ = broadcast_frame(encoded, &rtp_session, &socket, &peer_state);
-                        }
-                        Err(e) => {
-                            eprintln!(
-                                "[VP8 Encoder Error] Fallo al codificar frame {}: {}",
-                                frame_count, e
-                            );
-                        }
-                    }
+                } else {
+                    logger.error(format!("[SRTP] Failed to lock SRTP context for {}", addr));
                 }
             }
-
-            let elapsed = start_time.elapsed();
-            if elapsed < target_frame_duration {
-                std::thread::sleep(target_frame_duration - elapsed);
-            }
-
-            frame_count += 1;
         }
-    })
+
+        let _ = jitter_tx.send((ssrc, pkt));
+    }
+
+    logger.info("[THREAD] El thread rtp_handler termino correctamente".to_string());
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-    use std::sync::mpsc::{RecvTimeoutError, channel};
-    use std::thread;
-    use std::time::{Duration, Instant};
+pub fn jitter_buffer_thread(
+    rtp_in: Receiver<(u32, RtpPacket)>,
+    frame_tx: SyncSender<(u32, Vec<u8>)>,
+    running: Arc<AtomicBool>,
+    logger: Logger,
+) {
+    // CAMBIO 1: Timeout ajustado a 150ms para redes locales
+    // Para redes más lentas o internet, considera 200-300ms
+    let mut buffer = JitterBuffer::new(500);
+    
+    // CAMBIO 2: Contador para limpieza periódica
+    let mut cleanup_counter = 0;
+    const CLEANUP_INTERVAL: u32 = 200; // Cada 200 iteraciones (~1 segundo)
 
-    ///Verifica que un paquete RTP válido sea reconocido como RTP
-    #[test]
-    fn test_rtp_packet_validation() {
-        let valid_rtp = vec![
-            0x80, 0x60, 0x00, 0x01, // Version, PT, Seq
-            0x00, 0x00, 0x00, 0x00, // Timestamp
-            0x12, 0x34, 0x56, 0x78, // SSRC
-        ];
+    while running.load(Ordering::SeqCst) {
+        // CAMBIO 3: Recibir paquetes RTP
+        match rtp_in.recv_timeout(Duration::from_millis(5)) {
+            Ok((ssrc, pkt)) => {
+                buffer.insert(ssrc, pkt);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                // No llegó paquete, continuamos
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                logger.info("[JITTER] Canal RTP desconectado, finalizando".to_string());
+                break;
+            }
+        }
 
-        assert!(RtpPacket::is_rtp(&valid_rtp));
+        // CAMBIO 4: Intentar extraer frames listos
+        // Puede haber múltiples frames listos, procesarlos todos
+        while let Some((ssrc, frame)) = buffer.get_frame_ready() {
+            // Intentar enviar el frame
+            match frame_tx.try_send((ssrc, frame)) {
+                Ok(_) => {
+                    // Frame enviado exitosamente
+                }
+                Err(e) => {
+                    logger.error(format!("[JITTER] Error enviando frame al decoder: {:?}", e));
+                    // Si el canal está lleno o desconectado, salir del loop interno
+                    break;
+                }
+            }
+        }
 
-        // Paquete inválido (muy corto)
-        let invalid_rtp = vec![0x80, 0x60];
-        assert!(!RtpPacket::is_rtp(&invalid_rtp));
+        // CAMBIO 5: Limpieza periódica de frames antiguos
+        cleanup_counter += 1;
+        if cleanup_counter >= CLEANUP_INTERVAL {
+            cleanup_counter = 0;
+            buffer.cleanup_old_frames();
+            
+            // CAMBIO 6: Log de estadísticas cada cierto tiempo
+            let stats = buffer.stats();
+            if stats.total_frames > 0 {
+                logger.info(format!(
+                    "[JITTER] Stats: {} frames en buffer ({} completos), {} paquetes totales",
+                    stats.total_frames,
+                    stats.complete_frames,
+                    stats.total_packets
+                ));
+            }
+        }
     }
+    
+    logger.info("[THREAD] El thread jitter buffer termino correctamente".to_string());
+}
 
-    ///Verifica el formato mínimo de un STUN Binding Request
-    #[test]
-    fn test_stun_binding_request_format() {
-        let stun_request = create_binding_request().unwrap();
+pub fn vp8_decoder_thread(
+    frame_rx: Receiver<(u32, Vec<u8>)>,
+    decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
+    ui_tx_remote: SyncSender<RgbFrame>,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
+) {
+    let cfg = VIDEO_CONFIG;
+    
+    // MEJORA: Contador de errores consecutivos para resetear decoder si es necesario
+    let mut consecutive_errors: HashMap<u32, u32> = HashMap::new();
+    const MAX_CONSECUTIVE_ERRORS: u32 = 10;
+    
+    for (ssrc, frame_data) in frame_rx {
+        {
+            let r = remote_ssrc.lock().unwrap();
+            if Some(ssrc) != *r {
+                continue;
+            }
+        }
 
-        // Verificar header STUN (primeros 2 bytes)
-        assert_eq!(stun_request[0], 0x00);
-        assert_eq!(stun_request[1], 0x01);
-
-        // Verificar longitud mínima
-        assert_eq!(stun_request.len(), 20);
-    }
-
-    ///Verifica que una respuesta STUN de éxito tenga formato correcto
-    #[test]
-    fn test_stun_response_validation() {
-        let stun_response = [
-            0x01, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        ];
-
-        //Verificar que es una respuesta STUN válida
-        assert_eq!(stun_response[0], 0x01);
-        assert_eq!(stun_response[1], 0x01);
-        assert!(stun_response.len() >= 20);
-    }
-
-    ///Verifica que el mensaje KEEPALIVE tenga el formato correcto
-    #[test]
-    fn test_keepalive_message_format() {
-        let keepalive = b"KEEPALIVE";
-        assert_eq!(keepalive.len(), 9);
-        assert_eq!(keepalive, b"KEEPALIVE");
-    }
-
-    ///Verifica la creación de un VP8FrameBuffer
-    #[test]
-    fn test_vp8_frame_buffer_creation() {
-        let buffer = VP8FrameBuffer {
-            data: Vec::new(),
-            timestamp: 12345,
-            started: true,
-            received_time: Instant::now(),
-        };
-
-        assert_eq!(buffer.timestamp, 12345);
-        assert!(buffer.started);
-        assert_eq!(buffer.data.len(), 0);
-    }
-
-    ///Verifica que el VP8FrameBuffer acumula correctamente datos de múltiples payloads
-    #[test]
-    fn test_vp8_frame_buffer_data_accumulation() {
-        let mut buffer = VP8FrameBuffer {
-            data: Vec::new(),
-            timestamp: 12345,
-            started: true,
-            received_time: Instant::now(),
-        };
-
-        let payload1 = vec![1, 2, 3, 4, 5];
-        let payload2 = vec![6, 7, 8, 9, 10];
-
-        buffer.data.extend_from_slice(&payload1);
-        buffer.data.extend_from_slice(&payload2);
-
-        assert_eq!(buffer.data.len(), 10);
-        assert_eq!(buffer.data, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    }
-
-    ///Verifica que AtomicBool es seguro para hilos y puede ser modificado desde otro hilo
-    #[test]
-    fn test_atomic_bool_thread_safety() {
-        let running = Arc::new(AtomicBool::new(true));
-        let running_clone = running.clone();
-
-        let handle = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(10));
-            running_clone.store(false, Ordering::SeqCst);
+        let mut map = decoders.lock().unwrap();
+        
+        // MEJORA: Resetear decoder si tiene demasiados errores consecutivos
+        if let Some(&error_count) = consecutive_errors.get(&ssrc) {
+            if error_count >= MAX_CONSECUTIVE_ERRORS {
+                logger.info(format!(
+                    "[DECODE] Reseteando decoder para SSRC {} después de {} errores consecutivos",
+                    ssrc, error_count
+                ));
+                map.remove(&ssrc);
+                consecutive_errors.remove(&ssrc);
+            }
+        }
+        
+        let decoder = map.entry(ssrc).or_insert_with(|| {
+            logger.info(format!("[DECODE] Creando nuevo decoder VP8 para SSRC {}", ssrc));
+            Decoder::new(DecoderConfig::new(
+                vpx_rs::dec::CodecId::VP8,
+                cfg.width,
+                cfg.height,
+            ))
+            .expect("No se pudo crear decoder VP8")
         });
 
-        thread::sleep(Duration::from_millis(50));
-        assert!(!running.load(Ordering::SeqCst));
-        handle.join().unwrap();
+        match decoder.decode(&frame_data) {
+            Ok(mut frames) => {
+                // Decodificación exitosa - resetear contador de errores
+                consecutive_errors.insert(ssrc, 0);
+                
+                if let Some(decoded) = frames.next() {
+                    if let DecodedImageData::Data8b(data) = decoded.data() {
+                        let rgb = i420_to_rgb_vpx(&data, ssrc);
+                        
+                        // Intentar enviar sin bloquear
+                        match ui_tx_remote.try_send(rgb) {
+                            Ok(_) => {},
+                            Err(e) => {
+                                // Si el canal está lleno, solo lo reportamos en debug
+                                // No es crítico perder frames ocasionales
+                                if matches!(e, std::sync::mpsc::TrySendError::Full(_)) {
+                                    // Canal lleno - el UI no está consumiendo lo suficientemente rápido
+                                    // Esto es normal bajo carga alta
+                                } else {
+                                    logger.error(format!("[DECODE] Error enviando frame al UI: {:?}", e));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                // Incrementar contador de errores consecutivos
+                let count = consecutive_errors.entry(ssrc).or_insert(0);
+                *count += 1;
+                
+                logger.error(format!(
+                    "[DECODE] VP8 ERROR for SSRC {} ({}/{}): {:?}",
+                    ssrc, count, MAX_CONSECUTIVE_ERRORS, e
+                ));
+            }
+        }
     }
-
-    ///Verifica que un canal MPSC con timeout devuelve Timeout si no hay mensaje
-    #[test]
-    fn test_mpsc_channel_with_timeout() {
-        let (_tx, rx) = channel::<String>();
-
-        let result = rx.recv_timeout(Duration::from_millis(10));
-        assert!(matches!(result, Err(RecvTimeoutError::Timeout)));
-    }
-
-    ///Verifica que la duración de frame para un FPS dado sea correcta
-    #[test]
-    fn test_encoder_config_fps_settings() {
-        const FPS: u32 = 30;
-        let frame_duration = Duration::from_millis(1000 / FPS as u64);
-
-        assert_eq!(frame_duration.as_millis(), 33);
-    }
-
-    ///Verifica que el tamaño del buffer sea el esperado
-    #[test]
-    fn test_buffer_size_constants() {
-        let buffer = [0u8; 2048];
-        assert_eq!(buffer.len(), 2048);
-    }
+    
+    logger.info("[THREAD] El thread decoder vp8 ha finalizado correctamente".to_string());
 }

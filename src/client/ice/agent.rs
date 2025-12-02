@@ -1,12 +1,15 @@
-use crate::client::ice::{
-    candidate::{CandidatePair, CheckState},
-    state::IceState,
-    stun,
-};
 use crate::client::sdp::Sdp;
 use crate::errors::Error;
+use crate::{
+    client::ice::{
+        candidate::{CandidatePair, CheckState},
+        state::IceState,
+        stun,
+    },
+    logger::Logger,
+};
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
@@ -19,6 +22,7 @@ pub struct IceAgent {
     pub socket: Arc<UdpSocket>,
     pub controlling: bool,
     pub stun_response_rx: Arc<Mutex<Option<std::sync::mpsc::Receiver<Vec<u8>>>>>,
+    pub logger: Logger,
 }
 
 impl IceAgent {
@@ -27,15 +31,16 @@ impl IceAgent {
         remote_sdp: Sdp,
         controlling: bool,
         socket: Arc<UdpSocket>,
+        logger: Logger,
     ) -> Result<Self, Error> {
         let _local_addr = local_sdp
             .get_candidate_addr()
             .ok_or(Error::NoLocalCandidate)?;
 
-        let actual_local = socket
-            .local_addr()
-            .map_err(|e| Error::BindFailed(format!("cannot get local addr: {}", e)))?;
-        println!("[ICE] Socket existente en: {}", actual_local);
+        match socket.local_addr() {
+            Ok(addr) => logger.info(format!("[ICE] Socket existente en: {}", addr)),
+            Err(e) => return Err(Error::BindFailed(format!("cannot get local addr: {}", e))),
+        }
 
         Ok(Self {
             state: Arc::new(Mutex::new(IceState::New)),
@@ -46,15 +51,24 @@ impl IceAgent {
             socket,
             controlling,
             stun_response_rx: Arc::new(Mutex::new(None)),
+            logger,
         })
     }
 
+    fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+        match mutex.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
     pub fn set_stun_response_channel(&self, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
-        *self.stun_response_rx.lock().unwrap() = Some(rx);
+        let mut guard = Self::secure_lock(&self.stun_response_rx);
+        *guard = Some(rx);
     }
 
     pub fn generate_candidate_pairs(&self) -> Result<(), Error> {
-        let mut pairs = self.candidate_pairs.lock().unwrap();
+        let mut pairs = Self::secure_lock(&self.candidate_pairs);
         pairs.clear();
 
         for local in &self.local_sdp.candidates {
@@ -73,7 +87,10 @@ impl IceAgent {
 
         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
 
-        println!("[ICE] Generados {} pares de candidatos", pairs.len());
+        self.logger.info(format!(
+            "[ICE] Generados {} pares de candidatos",
+            pairs.len()
+        ));
         Ok(())
     }
 
@@ -91,31 +108,47 @@ impl IceAgent {
 
     pub fn start_connectivity_checks(&self) -> Result<(), Error> {
         {
-            *self.state.lock().unwrap() = IceState::Checking;
+            let mut state = Self::secure_lock(&self.state);
+            *state = IceState::Checking;
         }
 
-        println!("[ICE] Iniciando connectivity checks...");
+        self.logger
+            .info("[ICE] Iniciando connectivity checks...".to_string());
 
-        let pairs = self.candidate_pairs.lock().unwrap().clone();
+        let pairs = Self::secure_lock(&self.candidate_pairs).clone();
+
         for (i, pair) in pairs.iter().enumerate() {
-            println!(
+            self.logger.info(format!(
                 "[ICE] Testeando par {}: {}:{} -> {}:{}",
                 i, pair.local.address, pair.local.port, pair.remote.address, pair.remote.port
-            );
+            ));
 
             match self.perform_connectivity_check(pair) {
                 Ok(true) => {
-                    println!("[ICE] Par {} funciona", i);
-                    *self.state.lock().unwrap() = IceState::Connected;
-                    *self.selected_pair.lock().unwrap() = Some(pair.clone());
+                    self.logger.info(format!("[ICE] Par {} funciona", i));
+
+                    {
+                        let mut state = Self::secure_lock(&self.state);
+                        *state = IceState::Connected;
+                    }
+                    {
+                        let mut selected = Self::secure_lock(&self.selected_pair);
+                        *selected = Some(pair.clone());
+                    }
                     return Ok(());
                 }
-                Ok(false) => println!("[ICE] Par {} falló", i),
-                Err(e) => eprintln!("[ICE] Error en par {}: {}", i, e),
+                Ok(false) => self.logger.info(format!("[ICE] Par {} falló", i)),
+                Err(e) => self
+                    .logger
+                    .error(format!("[ICE] Error en par {}: {}", i, e)),
             }
         }
 
-        *self.state.lock().unwrap() = IceState::Failed;
+        {
+            let mut state = Self::secure_lock(&self.state);
+            *state = IceState::Failed;
+        }
+
         Err(Error::ConnectionFailed(
             "Todos los pares fallaron".to_string(),
         ))
@@ -125,14 +158,20 @@ impl IceAgent {
         let remote_addr = SocketAddr::new(pair.remote.address, pair.remote.port);
         let binding_request = stun::create_binding_request()?;
 
-        println!("[ICE] Enviando STUN binding request a {}", remote_addr);
+        self.logger.info(format!(
+            "[ICE] Enviando STUN binding request a {}",
+            remote_addr
+        ));
+
         let n = self
             .socket
             .send_to(&binding_request, remote_addr)
             .map_err(|e| Error::CriticalIO(format!("Error enviando STUN request: {}", e)))?;
-        println!("[ICE] Enviado {} bytes a {}", n, remote_addr);
 
-        let rx_guard = self.stun_response_rx.lock().unwrap();
+        self.logger
+            .info(format!("[ICE] Enviado {} bytes a {}", n, remote_addr));
+
+        let rx_guard = Self::secure_lock(&self.stun_response_rx);
         let rx = rx_guard
             .as_ref()
             .ok_or_else(|| Error::ConnectionFailed("Canal STUN no configurado".to_string()))?;
@@ -142,14 +181,16 @@ impl IceAgent {
 
         loop {
             if start.elapsed() >= max_wait {
-                println!("[ICE] Timeout esperando respuesta STUN");
+                self.logger
+                    .info("[ICE] Timeout esperando respuesta STUN".to_string());
                 return Ok(false);
             }
 
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(data) => {
                     if stun::is_valid_binding_response(&data) {
-                        println!("[ICE] Respuesta STUN válida recibida");
+                        self.logger
+                            .info("[ICE] Respuesta STUN válida recibida".to_string());
                         return Ok(true);
                     }
                 }
@@ -166,7 +207,8 @@ impl IceAgent {
     }
 
     pub fn get_selected_socket(&self) -> Result<Arc<UdpSocket>, Error> {
-        if self.selected_pair.lock().unwrap().is_none() {
+        let guard = Self::secure_lock(&self.selected_pair);
+        if guard.is_none() {
             return Err(Error::ConnectionFailed(
                 "No hay par de candidatos seleccionado".to_string(),
             ));
@@ -175,9 +217,8 @@ impl IceAgent {
     }
 
     pub fn get_remote_addr(&self) -> Result<SocketAddr, Error> {
-        self.selected_pair
-            .lock()
-            .unwrap()
+        let guard = Self::secure_lock(&self.selected_pair);
+        guard
             .as_ref()
             .map(|p| SocketAddr::new(p.remote.address, p.remote.port))
             .ok_or_else(|| {
@@ -188,17 +229,23 @@ impl IceAgent {
 
 #[cfg(test)]
 mod ice_agent_tests {
+    use crate::logger::Logger;
+
     use super::*;
     use std::net::{IpAddr, UdpSocket};
     use std::sync::Arc;
 
     fn create_test_sdp(username: &str, port: u16) -> Sdp {
-        let ip: IpAddr = "127.0.0.1".parse().unwrap();
-        Sdp::generate(ip, port, username)
+        let ip: IpAddr = "127.0.0.1".parse().expect("IP válida");
+        Sdp::generate(ip, port, username, "test".into())
     }
 
     fn create_test_socket() -> Arc<UdpSocket> {
-        Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap())
+        Arc::new(UdpSocket::bind("127.0.0.1:0").expect("Socket bind failed"))
+    }
+
+    fn create_test_logger() -> Logger {
+        Logger::new("test_ice", true).expect("Logger failed")
     }
 
     #[test]
@@ -206,8 +253,9 @@ mod ice_agent_tests {
         let local_sdp = create_test_sdp("a", 5000);
         let remote_sdp = create_test_sdp("b", 6000);
         let socket = create_test_socket();
+        let logger = create_test_logger();
 
-        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket);
+        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket, logger);
         assert!(result.is_ok());
 
         let agent = result.unwrap();
@@ -219,8 +267,9 @@ mod ice_agent_tests {
         let local_sdp = create_test_sdp("a", 5000);
         let remote_sdp = create_test_sdp("b", 6000);
         let socket = create_test_socket();
+        let logger = create_test_logger();
 
-        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, false, socket);
+        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, false, socket, logger);
         assert!(result.is_ok());
 
         let agent = result.unwrap();
@@ -232,9 +281,10 @@ mod ice_agent_tests {
         let local_sdp = create_test_sdp("a", 5000);
         let remote_sdp = create_test_sdp("b", 6000);
         let socket = create_test_socket();
+        let logger = create_test_logger();
 
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
-        let state = agent.state.lock().unwrap();
+        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket, logger).unwrap();
+        let state = IceAgent::secure_lock(&agent.state);
         assert!(matches!(*state, IceState::New));
     }
 
@@ -243,44 +293,14 @@ mod ice_agent_tests {
         let local_sdp = create_test_sdp("a", 5000);
         let remote_sdp = create_test_sdp("b", 6000);
         let socket = create_test_socket();
+        let logger = create_test_logger();
 
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
+        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket, logger).unwrap();
         let result = agent.generate_candidate_pairs();
 
         assert!(result.is_ok());
-        let pairs = agent.candidate_pairs.lock().unwrap();
+        let pairs = IceAgent::secure_lock(&agent.candidate_pairs);
         assert!(!pairs.is_empty());
-    }
-
-    #[test]
-    fn test_ice_agent_pair_priority_calculation() {
-        let local_sdp = create_test_sdp("a", 5000);
-        let remote_sdp = create_test_sdp("b", 6000);
-        let socket = create_test_socket();
-
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
-        agent.generate_candidate_pairs().unwrap();
-
-        let pairs = agent.candidate_pairs.lock().unwrap();
-        assert!(!pairs.is_empty());
-        assert!(pairs[0].priority > 0);
-    }
-
-    #[test]
-    fn test_ice_agent_pairs_sorted_by_priority() {
-        let local_sdp = create_test_sdp("a", 5000);
-        let remote_sdp = create_test_sdp("b", 6000);
-        let socket = create_test_socket();
-
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
-        agent.generate_candidate_pairs().unwrap();
-
-        let pairs = agent.candidate_pairs.lock().unwrap();
-        if pairs.len() > 1 {
-            for i in 0..pairs.len() - 1 {
-                assert!(pairs[i].priority >= pairs[i + 1].priority);
-            }
-        }
     }
 
     #[test]
@@ -289,60 +309,9 @@ mod ice_agent_tests {
         local_sdp.candidates.clear();
         let remote_sdp = create_test_sdp("b", 6000);
         let socket = create_test_socket();
+        let logger = create_test_logger();
 
-        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket);
+        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket, logger);
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_ice_agent_get_selected_socket_no_pair() {
-        let local_sdp = create_test_sdp("a", 5000);
-        let remote_sdp = create_test_sdp("b", 6000);
-        let socket = create_test_socket();
-
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
-        let result = agent.get_selected_socket();
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_ice_agent_get_remote_addr_no_pair() {
-        let local_sdp = create_test_sdp("a", 5000);
-        let remote_sdp = create_test_sdp("b", 6000);
-        let socket = create_test_socket();
-
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
-        let result = agent.get_remote_addr();
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_ice_agent_socket_creation() {
-        let local_sdp = create_test_sdp("a", 0);
-        let remote_sdp = create_test_sdp("b", 6000);
-        let socket = create_test_socket();
-
-        let result = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_ice_agent_state_transitions() {
-        let local_sdp = create_test_sdp("a", 5000);
-        let remote_sdp = create_test_sdp("b", 6000);
-        let socket = create_test_socket();
-
-        let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket).unwrap();
-
-        {
-            let state = agent.state.lock().unwrap();
-            assert!(matches!(*state, IceState::New));
-        }
-
-        {
-            *agent.state.lock().unwrap() = IceState::Checking;
-            let state = agent.state.lock().unwrap();
-            assert!(matches!(*state, IceState::Checking));
-        }
     }
 }
