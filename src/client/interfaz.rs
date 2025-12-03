@@ -14,6 +14,7 @@ use crate::client::ui::{
     user_list_screen::{CallAction, UserListScreen},
     video_screen::VideoScreen,
 };
+use crate::config_loader::Config;
 use crate::logger::Logger;
 
 #[derive(PartialEq)]
@@ -32,6 +33,8 @@ pub struct GuiApp {
     camera_controller: Arc<CameraController>,
     connection: Arc<Connection>,
     logger: Logger,
+    
+    config: Arc<Config>,
 
     start_screen: Option<StartScreen>,
     register_screen: Option<RegisterScreen>,
@@ -54,6 +57,7 @@ impl GuiApp {
         connection: Arc<Connection>,
         server_addr: String,
         logger: Logger,
+        config: Arc<Config>,
     ) -> Self {
         Self {
             screen: ScreenState::Start,
@@ -62,6 +66,7 @@ impl GuiApp {
             camera_controller,
             connection,
             logger,
+            config,
 
             server_addr,
 
@@ -93,6 +98,7 @@ impl GuiApp {
             self.sdp_local.clone(),
             remote_sdp,
             self.logger.clone(),
+            self.config.clone(), 
         );
 
         self.video_screen = Some(VideoScreen::new(

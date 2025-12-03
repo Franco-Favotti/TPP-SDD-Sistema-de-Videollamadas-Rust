@@ -7,7 +7,7 @@ use crate::{
     client::{
         call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
         camera::{
-            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VIDEO_CONFIG,
+            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VideoConfig,
         },
         packets::{
             network::NetworkPacket,
@@ -61,6 +61,7 @@ pub fn camera_thread(
     rgb_tx_vp8: SyncSender<RgbFrame>,
     rgb_tx_ui: SyncSender<RgbFrame>,
     ssrc: u32,
+    video_config: VideoConfig,
 ) {
     thread::spawn(move || {
         if let Err(e) = start_camera(
@@ -69,6 +70,7 @@ pub fn camera_thread(
             rgb_tx_vp8,
             rgb_tx_ui,
             ssrc,
+            video_config,
         ) {
             camera_controller
                 .logger
@@ -77,8 +79,13 @@ pub fn camera_thread(
     });
 }
 
-pub fn vp8_thread(rgb_rx: Receiver<RgbFrame>, vp8_tx: Sender<Vec<u8>>, logger: Logger) {
-    let cfg = VIDEO_CONFIG;
+pub fn vp8_thread(
+    rgb_rx: Receiver<RgbFrame>,
+    vp8_tx: Sender<Vec<u8>>,
+    logger: Logger,
+    video_config: VideoConfig,
+) {
+    let cfg = video_config;
     let mut encoder = {
         let mut config = EncoderConfig::<u8>::new(
             vpx_rs::enc::CodecId::VP8,
@@ -143,8 +150,9 @@ pub fn rtp_packetizer_thread(
     rtp_batch_tx: Sender<Vec<RtpPacket>>,
     rtp_session: Arc<RtpSession>,
     logger: Logger,
+    video_config: VideoConfig,
 ) {
-    let cfg = VIDEO_CONFIG;
+    let cfg = video_config;
     for encoded_frame in vp8_rx {
         // Fragmentar el VP8 en chunks RTP-friendly
         let chunks: Vec<&[u8]> = encoded_frame.chunks(cfg.payload_size).collect();
@@ -178,9 +186,8 @@ pub fn rtp_sender_thread(
     socket: Arc<UdpSocket>,
     local_stats: Arc<Mutex<LocalRtcpStats>>,
 ) {
-    // Este hilo no tenía prints, se mantiene limpio
     for (addr, packet) in receiver {
-        // Actualizamos estadisticas locales cuando mandamos un paquete
+        // Actualizamos estadísticas locales cuando mandamos un paquete RTP
         if let NetworkPacket::Rtp(ref rtp_pkt) = packet {
             if let Ok(mut stats) = local_stats.lock() {
                 stats.packets_sent = stats.packets_sent.wrapping_add(1);
@@ -518,7 +525,6 @@ pub fn rtp_handler_thread(
         let arrival = Instant::now();
 
         {
-            // Un único lock, en un bloque para que se suelte antes del send al jitter
             let mut state = peer_state.lock().unwrap();
             if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                 // Asignar SSRC
@@ -530,7 +536,6 @@ pub fn rtp_handler_thread(
                     peer.ssrc = Some(ssrc);
                 }
 
-                // Crear stats si no están
                 if peer.remote_stats.is_none() {
                     peer.remote_stats = Some(RemoteRtcpStats {
                         base_seq: seq as u32,
@@ -542,7 +547,7 @@ pub fn rtp_handler_thread(
                         last_sr_ntp: 0,
                         last_sr_arrival: arrival,
 
-                        clock_rate: 90_000, // Clock_rate para 30 fps
+                        clock_rate: 90_000,
                         first_arrival: arrival,
                         first_rtp_timestamp: timestamp,
                     });
@@ -574,28 +579,25 @@ pub fn rtp_handler_thread(
     logger.info("[THREAD] El thread rtp_handler termino correctamente".to_string());
 }
 
+// [MODIFICADO] Recibe jitter_delay_ms
 pub fn jitter_buffer_thread(
     rtp_in: Receiver<(u32, RtpPacket)>,
     frame_tx: SyncSender<(u32, Vec<u8>)>,
     running: Arc<AtomicBool>,
     logger: Logger,
+    jitter_delay_ms: u64, // <--- Configuración inyectada
 ) {
-    // CAMBIO 1: Timeout ajustado a 150ms para redes locales
-    // Para redes más lentas o internet, considera 200-300ms
-    let mut buffer = JitterBuffer::new(500);
-    
-    // CAMBIO 2: Contador para limpieza periódica
+    let mut buffer = JitterBuffer::new(jitter_delay_ms); // <--- Usamos el valor parametrizado
+
     let mut cleanup_counter = 0;
-    const CLEANUP_INTERVAL: u32 = 200; // Cada 200 iteraciones (~1 segundo)
+    const CLEANUP_INTERVAL: u32 = 200;
 
     while running.load(Ordering::SeqCst) {
-        // CAMBIO 3: Recibir paquetes RTP
         match rtp_in.recv_timeout(Duration::from_millis(5)) {
             Ok((ssrc, pkt)) => {
                 buffer.insert(ssrc, pkt);
             }
             Err(RecvTimeoutError::Timeout) => {
-                // No llegó paquete, continuamos
             }
             Err(RecvTimeoutError::Disconnected) => {
                 logger.info("[JITTER] Canal RTP desconectado, finalizando".to_string());
@@ -603,29 +605,22 @@ pub fn jitter_buffer_thread(
             }
         }
 
-        // CAMBIO 4: Intentar extraer frames listos
-        // Puede haber múltiples frames listos, procesarlos todos
         while let Some((ssrc, frame)) = buffer.get_frame_ready() {
-            // Intentar enviar el frame
             match frame_tx.try_send((ssrc, frame)) {
                 Ok(_) => {
-                    // Frame enviado exitosamente
                 }
                 Err(e) => {
                     logger.error(format!("[JITTER] Error enviando frame al decoder: {:?}", e));
-                    // Si el canal está lleno o desconectado, salir del loop interno
                     break;
                 }
             }
         }
 
-        // CAMBIO 5: Limpieza periódica de frames antiguos
         cleanup_counter += 1;
         if cleanup_counter >= CLEANUP_INTERVAL {
             cleanup_counter = 0;
             buffer.cleanup_old_frames();
             
-            // CAMBIO 6: Log de estadísticas cada cierto tiempo
             let stats = buffer.stats();
             if stats.total_frames > 0 {
                 logger.info(format!(
@@ -647,10 +642,9 @@ pub fn vp8_decoder_thread(
     ui_tx_remote: SyncSender<RgbFrame>,
     remote_ssrc: Arc<Mutex<Option<u32>>>,
     logger: Logger,
+    video_config: VideoConfig,
 ) {
-    let cfg = VIDEO_CONFIG;
-    
-    // MEJORA: Contador de errores consecutivos para resetear decoder si es necesario
+    let cfg = video_config;
     let mut consecutive_errors: HashMap<u32, u32> = HashMap::new();
     const MAX_CONSECUTIVE_ERRORS: u32 = 10;
     
@@ -664,7 +658,6 @@ pub fn vp8_decoder_thread(
 
         let mut map = decoders.lock().unwrap();
         
-        // MEJORA: Resetear decoder si tiene demasiados errores consecutivos
         if let Some(&error_count) = consecutive_errors.get(&ssrc) {
             if error_count >= MAX_CONSECUTIVE_ERRORS {
                 logger.info(format!(
@@ -688,22 +681,16 @@ pub fn vp8_decoder_thread(
 
         match decoder.decode(&frame_data) {
             Ok(mut frames) => {
-                // Decodificación exitosa - resetear contador de errores
                 consecutive_errors.insert(ssrc, 0);
                 
                 if let Some(decoded) = frames.next() {
                     if let DecodedImageData::Data8b(data) = decoded.data() {
                         let rgb = i420_to_rgb_vpx(&data, ssrc);
                         
-                        // Intentar enviar sin bloquear
                         match ui_tx_remote.try_send(rgb) {
                             Ok(_) => {},
                             Err(e) => {
-                                // Si el canal está lleno, solo lo reportamos en debug
-                                // No es crítico perder frames ocasionales
                                 if matches!(e, std::sync::mpsc::TrySendError::Full(_)) {
-                                    // Canal lleno - el UI no está consumiendo lo suficientemente rápido
-                                    // Esto es normal bajo carga alta
                                 } else {
                                     logger.error(format!("[DECODE] Error enviando frame al UI: {:?}", e));
                                 }
@@ -713,7 +700,6 @@ pub fn vp8_decoder_thread(
                 }
             }
             Err(e) => {
-                // Incrementar contador de errores consecutivos
                 let count = consecutive_errors.entry(ssrc).or_insert(0);
                 *count += 1;
                 

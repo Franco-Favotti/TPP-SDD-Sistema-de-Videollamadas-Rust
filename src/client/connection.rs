@@ -5,6 +5,7 @@ use std::{net::UdpSocket, sync::Arc};
 
 use crate::client::crypto::dtls::DtlsCertificateWrapper;
 use crate::client::packets::rtp::RtpSession;
+use crate::config_loader::Config;
 use crate::logger::Logger;
 use crate::{client::sdp::Sdp, errors::Error};
 
@@ -19,11 +20,13 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub fn new_for_gui(username: String, logger: Logger) -> Result<Self, Error> {
-        Self::create_connection(username, logger)
+    pub fn new_for_gui(username: String, config: Arc<Config>, logger: Logger) -> Result<Self, Error> {
+        Self::create_connection(username, config, logger)
     }
 
-    pub fn create_connection(username: String, logger: Logger) -> Result<Self, Error> {
+    pub fn create_connection(username: String, config: Arc<Config>, logger: Logger) -> Result<Self, Error> {
+        let stun_server = config.get_string("stun_server", "stun.l.google.com:19302");
+        
         let local_ip = match local_ip() {
             Ok(ip) => ip,
             Err(_) => match "127.0.0.1".parse() {
@@ -66,9 +69,11 @@ impl Connection {
             local_port
         ));
 
+        let socket_timeout = config.get_int("socket_timeout_ms", 200) as u64;
         socket
-            .set_read_timeout(Some(Duration::from_millis(200)))
+            .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
             .expect("No se pudo setear el timeout al socket");
+            
         let socket = Arc::new(socket);
         let dtls_cert = DtlsCertificateWrapper::generate();
 
@@ -79,7 +84,7 @@ impl Connection {
             dtls_cert.fingerprint.clone(),
         );
 
-        let srflx_candidate = match Self::get_public_addr_from_socket(&socket, &logger) {
+        let srflx_candidate = match Self::get_public_addr_from_socket(&socket, &stun_server, &logger) {
             Ok((pub_ip, pub_port)) => {
                 logger.info(format!(
                     "[STUN] Candidato srflx obtenido: {}:{}",
@@ -142,14 +147,14 @@ impl Connection {
 
     pub fn get_public_addr_from_socket(
         socket: &UdpSocket,
+        stun_server_addr: &str,
         logger: &Logger,
     ) -> Result<(std::net::IpAddr, u16), Error> {
         use std::net::ToSocketAddrs;
 
-        let stun_server = "stun.l.google.com:19302";
-        let stun_addr = stun_server
+        let stun_addr = stun_server_addr
             .to_socket_addrs()
-            .map_err(|_| Error::ConnectionFailed("No se pudo resolver STUN".into()))?
+            .map_err(|_| Error::ConnectionFailed(format!("No se pudo resolver STUN: {}", stun_server_addr)))?
             .next()
             .ok_or_else(|| Error::ConnectionFailed("STUN sin dirección válida".into()))?;
 

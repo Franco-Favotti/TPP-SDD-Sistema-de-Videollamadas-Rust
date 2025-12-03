@@ -15,8 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
+use crate::config_loader::Config;
 use crate::logger::Logger;
 
+#[derive(Debug, Clone, Copy)]
 pub struct VideoConfig {
     pub width: u32,
     pub height: u32,
@@ -27,23 +29,27 @@ pub struct VideoConfig {
 
 impl VideoConfig {
     pub const CLOCK_RATE: u32 = 90_000;
+
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            width: config.get_int("video_width", 1280) as u32,
+            height: config.get_int("video_height", 720) as u32,
+            fps: config.get_int("video_fps", 30) as u32,
+            bitrate: config.get_int("video_bitrate", 800_000) as u32,
+            payload_size: 1400,
+        }
+    }
+
     #[inline]
     pub fn rtp_timestamp_step(&self) -> u32 {
         Self::CLOCK_RATE / self.fps
     }
+
     #[inline]
     pub fn frame_duration_ms(&self) -> u64 {
         (1000 / self.fps) as u64
     }
 }
-
-pub const VIDEO_CONFIG: VideoConfig = VideoConfig {
-    width: 1280,
-    height: 720,
-    fps: 30,
-    bitrate: 800_000,
-    payload_size: 1400,
-};
 
 pub struct CameraController {
     pub running: Arc<Mutex<bool>>,
@@ -69,7 +75,6 @@ impl CameraController {
         match self.running.lock() {
             Ok(mut r) => *r = value,
             Err(e) => {
-                // Recuperación de poison error
                 let mut r = e.into_inner();
                 *r = value;
             }
@@ -89,11 +94,7 @@ impl CameraController {
     pub fn is_running(&self) -> bool {
         match self.running.lock() {
             Ok(r) => *r,
-            Err(e) => {
-                self.logger
-                    .error("[CameraController] Error: mutex poisoned (recuperado)".to_string());
-                *e.into_inner()
-            }
+            Err(e) => *e.into_inner(),
         }
     }
 }
@@ -254,10 +255,11 @@ pub fn start_camera(
     rgb_tx_vp8: SyncSender<RgbFrame>,
     rgb_tx_ui: SyncSender<RgbFrame>,
     ssrc: u32,
+    video_config: VideoConfig,
 ) -> Result<(), Box<dyn Error>> {
     let logger = &controller.logger;
-    let cfg = VIDEO_CONFIG;
-    let resolution = Resolution::new(cfg.width, cfg.height);
+    
+    let resolution = Resolution::new(video_config.width, video_config.height);
 
     let cameras = match query(ApiBackend::Video4Linux) {
         Ok(cam_list) => cam_list
@@ -299,7 +301,7 @@ pub fn start_camera(
                 Err(_) => continue,
             }
         } else {
-            ImageBuffer::from_fn(cfg.width, cfg.height, |_x, _y| Rgb([0, 0, 0]))
+            ImageBuffer::from_fn(video_config.width, video_config.height, |_x, _y| Rgb([0, 0, 0]))
         };
 
         let raw = frame.as_raw().to_vec();
@@ -307,8 +309,8 @@ pub fn start_camera(
 
         let rgb_frame_vp8 = RgbFrame {
             buffer: data.clone(),
-            width: cfg.width,
-            height: cfg.height,
+            width: video_config.width,
+            height: video_config.height,
             ssrc: Some(ssrc),
         };
 
@@ -318,13 +320,12 @@ pub fn start_camera(
 
         let rgb_frame_ui = RgbFrame {
             buffer: data,
-            width: cfg.width,
-            height: cfg.height,
+            width: video_config.width,
+            height: video_config.height,
             ssrc: None,
         };
 
         if rgb_tx_ui.try_send(rgb_frame_ui).is_err() {
-            // Se dropea silenciosamente si la UI no procesa rápido
         }
     }
 
