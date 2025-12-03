@@ -5,7 +5,10 @@ use vpx_rs::{
 
 use crate::{
     client::{
-        call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
+        call::{
+            jitter_buffer::JitterBuffer,
+            rtc_engine::{EngineEvent, RtcpSource, RtcpStats},
+        },
         camera::{
             i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VideoConfig,
         },
@@ -404,6 +407,34 @@ pub fn rtcp_handler_thread(
                                 stats.cumulative_lost,
                                 stats.highest_seq,
                             ));
+
+                            let jitter_ms =
+                                (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0;
+                            let _ = event_tx.send(EngineEvent::RtcpStats(RtcpStats {
+                                fraction_lost: 0, // SR no tiene fraction lost directo de recepción, pero podríamos usar el del último RR si quisiéramos. Por ahora 0 o lo que corresponda.
+                                // Espera, el SR es del sender. El receiver report block dentro del SR (si lo hay) tendría info.
+                                // Pero aquí estamos viendo `peer.remote_stats` que se actualiza con los paquetes RTP recibidos y calculamos jitter localmente.
+                                // `stats` es `RemoteRtcpStats` que trackea lo que recibimos de ese peer.
+                                cumulative_lost: stats.cumulative_lost,
+                                highest_seq: stats.highest_seq,
+                                jitter_ms,
+                                source: RtcpSource::Sr,
+                            }));
+
+                            // [NUEVO] Procesar también los reportes de recepción que vienen dentro del SR
+                            for report in &sr.reports {
+                                let jitter_ms = (report.jitter as f64 / 90000.0) * 1000.0;
+                                logger.info(format!("[RTCP] SR ReportBlock: fraction_lost={}, cumulative_lost={}, jitter={:.2}ms", 
+                                    report.fraction_lost, report.cumulative_lost, jitter_ms));
+
+                                let _ = event_tx.send(EngineEvent::RtcpStats(RtcpStats {
+                                    fraction_lost: report.fraction_lost,
+                                    cumulative_lost: report.cumulative_lost,
+                                    highest_seq: report.highest_seq,
+                                    jitter_ms,
+                                    source: RtcpSource::Rr,
+                                }));
+                            }
                         } else {
                             logger.info("[INFO] SR recibido pero aún no hay stats de RTP (video no iniciado o esperando datos).".to_string());
                         }
@@ -423,6 +454,14 @@ pub fn rtcp_handler_thread(
                             let jitter_ms = (report.jitter as f64 / 90000.0) * 1000.0;
                             logger.info(format!("[RTCP] RR ReportBlock: fraction_lost={}, cumulative_lost={}, jitter={:.2}ms", 
                                 report.fraction_lost, report.cumulative_lost, jitter_ms));
+
+                            let _ = event_tx.send(EngineEvent::RtcpStats(RtcpStats {
+                                fraction_lost: report.fraction_lost,
+                                cumulative_lost: report.cumulative_lost,
+                                highest_seq: report.highest_seq,
+                                jitter_ms,
+                                source: RtcpSource::Rr,
+                            }));
                         }
                     }
                 }
@@ -597,8 +636,7 @@ pub fn jitter_buffer_thread(
             Ok((ssrc, pkt)) => {
                 buffer.insert(ssrc, pkt);
             }
-            Err(RecvTimeoutError::Timeout) => {
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 logger.info("[JITTER] Canal RTP desconectado, finalizando".to_string());
                 break;
@@ -607,8 +645,7 @@ pub fn jitter_buffer_thread(
 
         while let Some((ssrc, frame)) = buffer.get_frame_ready() {
             match frame_tx.try_send((ssrc, frame)) {
-                Ok(_) => {
-                }
+                Ok(_) => {}
                 Err(e) => {
                     logger.error(format!("[JITTER] Error enviando frame al decoder: {:?}", e));
                     break;
@@ -620,19 +657,17 @@ pub fn jitter_buffer_thread(
         if cleanup_counter >= CLEANUP_INTERVAL {
             cleanup_counter = 0;
             buffer.cleanup_old_frames();
-            
+
             let stats = buffer.stats();
             if stats.total_frames > 0 {
                 logger.info(format!(
                     "[JITTER] Stats: {} frames en buffer ({} completos), {} paquetes totales",
-                    stats.total_frames,
-                    stats.complete_frames,
-                    stats.total_packets
+                    stats.total_frames, stats.complete_frames, stats.total_packets
                 ));
             }
         }
     }
-    
+
     logger.info("[THREAD] El thread jitter buffer termino correctamente".to_string());
 }
 
@@ -647,7 +682,7 @@ pub fn vp8_decoder_thread(
     let cfg = video_config;
     let mut consecutive_errors: HashMap<u32, u32> = HashMap::new();
     const MAX_CONSECUTIVE_ERRORS: u32 = 10;
-    
+
     for (ssrc, frame_data) in frame_rx {
         {
             let r = remote_ssrc.lock().unwrap();
@@ -657,7 +692,7 @@ pub fn vp8_decoder_thread(
         }
 
         let mut map = decoders.lock().unwrap();
-        
+
         if let Some(&error_count) = consecutive_errors.get(&ssrc) {
             if error_count >= MAX_CONSECUTIVE_ERRORS {
                 logger.info(format!(
@@ -668,9 +703,12 @@ pub fn vp8_decoder_thread(
                 consecutive_errors.remove(&ssrc);
             }
         }
-        
+
         let decoder = map.entry(ssrc).or_insert_with(|| {
-            logger.info(format!("[DECODE] Creando nuevo decoder VP8 para SSRC {}", ssrc));
+            logger.info(format!(
+                "[DECODE] Creando nuevo decoder VP8 para SSRC {}",
+                ssrc
+            ));
             Decoder::new(DecoderConfig::new(
                 vpx_rs::dec::CodecId::VP8,
                 cfg.width,
@@ -682,17 +720,20 @@ pub fn vp8_decoder_thread(
         match decoder.decode(&frame_data) {
             Ok(mut frames) => {
                 consecutive_errors.insert(ssrc, 0);
-                
+
                 if let Some(decoded) = frames.next() {
                     if let DecodedImageData::Data8b(data) = decoded.data() {
                         let rgb = i420_to_rgb_vpx(&data, ssrc);
-                        
+
                         match ui_tx_remote.try_send(rgb) {
-                            Ok(_) => {},
+                            Ok(_) => {}
                             Err(e) => {
                                 if matches!(e, std::sync::mpsc::TrySendError::Full(_)) {
                                 } else {
-                                    logger.error(format!("[DECODE] Error enviando frame al UI: {:?}", e));
+                                    logger.error(format!(
+                                        "[DECODE] Error enviando frame al UI: {:?}",
+                                        e
+                                    ));
                                 }
                             }
                         }
@@ -702,7 +743,7 @@ pub fn vp8_decoder_thread(
             Err(e) => {
                 let count = consecutive_errors.entry(ssrc).or_insert(0);
                 *count += 1;
-                
+
                 logger.error(format!(
                     "[DECODE] VP8 ERROR for SSRC {} ({}/{}): {:?}",
                     ssrc, count, MAX_CONSECUTIVE_ERRORS, e
@@ -710,6 +751,6 @@ pub fn vp8_decoder_thread(
             }
         }
     }
-    
+
     logger.info("[THREAD] El thread decoder vp8 ha finalizado correctamente".to_string());
 }

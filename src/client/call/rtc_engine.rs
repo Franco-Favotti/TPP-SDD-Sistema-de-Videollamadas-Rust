@@ -10,7 +10,9 @@ use crate::{
             rtcp_sender_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread,
             socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
         },
-    }, config_loader::Config, logger::Logger
+    },
+    config_loader::Config,
+    logger::Logger,
 };
 use std::{
     collections::HashMap,
@@ -22,8 +24,24 @@ use std::{
     },
 };
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum RtcpSource {
+    Sr, // Stats related to the Sender (Incoming stream)
+    Rr, // Stats related to the Receiver (Outgoing stream)
+}
+
+#[derive(Debug, Clone)]
+pub struct RtcpStats {
+    pub fraction_lost: u8,
+    pub cumulative_lost: i32,
+    pub highest_seq: u32,
+    pub jitter_ms: f64,
+    pub source: RtcpSource,
+}
+
 pub enum EngineEvent {
     Bye(u32),
+    RtcpStats(RtcpStats),
 }
 
 pub struct Receivers {
@@ -77,13 +95,14 @@ impl RtcEngine {
         logger: Logger,
         config: Arc<Config>, // Recibimos la configuración
     ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>) {
-        
         // Cargar parámetros
         let video_config = VideoConfig::from_config(&config);
         let jitter_delay_ms = config.get_int("jitter_buffer_ms", 500) as u64;
 
-        logger.info(format!("[ENGINE] Configurado Video: {}x{} @ {}fps", 
-            video_config.width, video_config.height, video_config.fps));
+        logger.info(format!(
+            "[ENGINE] Configurado Video: {}x{} @ {}fps",
+            video_config.width, video_config.height, video_config.fps
+        ));
 
         let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
         let (vp8_tx, vp8_rx) = mpsc::channel();
@@ -138,7 +157,14 @@ impl RtcEngine {
         let ssrc = self.connection.rtp_session.ssrc();
 
         // Pasamos video_config al hilo de la cámara
-        camera_thread(self.running.clone(), camera, tx_to_vp8, tx_ui, ssrc, self.video_config);
+        camera_thread(
+            self.running.clone(),
+            camera,
+            tx_to_vp8,
+            tx_ui,
+            ssrc,
+            self.video_config,
+        );
     }
 
     pub fn send_bye(&self) {
@@ -181,7 +207,7 @@ impl RtcEngine {
         let ui_tx_remote = self.ui_tx_remote.clone();
         let event_tx = self.event_tx.clone();
         let logger = self.logger.clone();
-        
+
         // Extraemos configuración para los closures
         let video_config = self.video_config;
         let jitter_delay = self.jitter_delay_ms;
@@ -328,7 +354,14 @@ impl RtcEngine {
             let remote_ssrc = remote_ssrc.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                vp8_decoder_thread(frame_rx, decoders, ui_tx_remote, remote_ssrc, l, video_config)
+                vp8_decoder_thread(
+                    frame_rx,
+                    decoders,
+                    ui_tx_remote,
+                    remote_ssrc,
+                    l,
+                    video_config,
+                )
             });
         }
     }
