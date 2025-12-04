@@ -105,7 +105,8 @@ pub fn vp8_thread(
         config.lag_in_frames = 0;
         config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
             min_dist: 0,
-            max_dist: cfg.fps,
+            max_dist: 5, // Keyframe cada ~166ms (6/seg) para rápida recuperación en 4G
+                         // Tenia una 1% de loss osea 1 paquet eperdido en 100. Ahi empieza a fallar la imagen
         };
 
         Encoder::<u8>::new(config).expect("encoder")
@@ -411,10 +412,7 @@ pub fn rtcp_handler_thread(
                             let jitter_ms =
                                 (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0;
                             let _ = event_tx.send(EngineEvent::RtcpStats(RtcpStats {
-                                fraction_lost: 0, // SR no tiene fraction lost directo de recepción, pero podríamos usar el del último RR si quisiéramos. Por ahora 0 o lo que corresponda.
-                                // Espera, el SR es del sender. El receiver report block dentro del SR (si lo hay) tendría info.
-                                // Pero aquí estamos viendo `peer.remote_stats` que se actualiza con los paquetes RTP recibidos y calculamos jitter localmente.
-                                // `stats` es `RemoteRtcpStats` que trackea lo que recibimos de ese peer.
+                                fraction_lost: 0,
                                 cumulative_lost: stats.cumulative_lost,
                                 highest_seq: stats.highest_seq,
                                 jitter_ms,

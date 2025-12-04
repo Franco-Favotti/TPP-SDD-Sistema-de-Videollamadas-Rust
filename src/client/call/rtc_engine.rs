@@ -104,16 +104,16 @@ impl RtcEngine {
             video_config.width, video_config.height, video_config.fps
         ));
 
-        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
+        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(10);
         let (vp8_tx, vp8_rx) = mpsc::channel();
         let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
         let (sender_tx, sender_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
 
         // UI: local
-        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3);
+        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(10);
         // UI: remoto
-        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(3);
+        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(10);
 
         let ui_receivers = UiReceivers {
             local_rx: ui_rx_local_raw,

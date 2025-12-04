@@ -30,6 +30,58 @@ fn seq_distance(from: u16, to: u16) -> u16 {
     to.wrapping_sub(from)
 }
 
+/// Verifica si el bucket tiene una secuencia continua de paquetes
+/// Esto es CRÍTICO para VP8 raw: si falta un paquete en el medio, el offset de los siguientes
+/// será incorrecto y el decoder fallará o mostrará basura.
+fn has_continuous_sequence(bucket: &FrameBucket) -> bool {
+    if bucket.packets.is_empty() {
+        return false;
+    }
+
+    let seqs: Vec<u16> = bucket.packets.keys().copied().collect();
+
+    // Verificar que cada paquete es consecutivo al anterior
+    for i in 1..seqs.len() {
+        if seqs[i] != seqs[i - 1].wrapping_add(1) {
+            return false; // Hay un hueco en la secuencia
+        }
+    }
+
+    true
+}
+
+/// Verifica si el bucket tiene suficientes paquetes para intentar decodificar
+/// Verifica si el payload parece comenzar con un header VP8 válido
+/// RFC 6386 Section 9.1
+fn is_valid_vp8_start(payload: &[u8]) -> bool {
+    if payload.len() < 3 {
+        return false;
+    }
+
+    let tag = payload[0];
+    let key_frame = (tag & 1) == 0;
+    let version = (tag >> 1) & 7;
+    let show_frame = (tag >> 4) & 1;
+
+    // Versión debe ser 0-3 (usualmente 0)
+    if version > 3 {
+        return false;
+    }
+
+    if key_frame {
+        // Keyframe: Bytes 3, 4, 5 deben ser Start Code 0x9d 0x01 0x2a
+        if payload.len() < 10 {
+            return false;
+        }
+        // Check Sync Code
+        if payload[3] != 0x9d || payload[4] != 0x01 || payload[5] != 0x2a {
+            return false; // No es un keyframe válido (probablemente paquete intermedio)
+        }
+    }
+
+    true
+}
+
 /// Agrupa los paquetes de un mismo frame (mismo timestamp)
 pub struct FrameBucket {
     packets: BTreeMap<u16, RtpPacket>, // Ordenados por número de secuencia
@@ -42,20 +94,20 @@ pub struct FrameBucket {
 pub struct JitterBuffer {
     // Almacenamiento: (SSRC, Timestamp) -> Bucket de paquetes
     frames: HashMap<(u32, u32), FrameBucket>,
-    
+
     // Configuración
-    timeout: Duration,             // Tiempo máximo de espera (buffer depth)
-    max_packet_loss_percent: f32,  // Tolerancia a pérdida para emitir frames incompletos
-    
+    timeout: Duration,            // Tiempo máximo de espera (buffer depth)
+    max_packet_loss_percent: f32, // Tolerancia a pérdida para emitir frames incompletos
+
     // Estado y ordenamiento
     ordered_timestamps: VecDeque<(u32, u32)>, // Para mantener orden de llegada global
     last_emitted_ts: HashMap<u32, u32>,       // Último timestamp emitido por SSRC
     frames_emitted: HashMap<u32, u32>,        // Contador de frames emitidos por SSRC
     next_expected_seq: HashMap<u32, u16>,     // Siguiente secuencia esperada por SSRC
-    
+
     // Flags de control
     strict_mode: bool, // Modo estricto al inicio para evitar artifacts
-    
+
     // Límites de seguridad (Hard limits)
     max_frames_in_buffer: usize,
     max_packets_per_frame: usize,
@@ -67,13 +119,13 @@ impl JitterBuffer {
         Self {
             frames: HashMap::new(),
             timeout: Duration::from_millis(timeout_ms),
-            max_packet_loss_percent: 15.0, // Permitir hasta 15% de pérdida en modo normal
+            max_packet_loss_percent: 30.0, // Permitir hasta 30% de pérdida para redes 4G
             ordered_timestamps: VecDeque::new(),
             last_emitted_ts: HashMap::new(),
             frames_emitted: HashMap::new(),
             next_expected_seq: HashMap::new(),
             strict_mode: true,
-            max_frames_in_buffer: 10,   // Evitar acumulación infinita si el decoder se traba
+            max_frames_in_buffer: 10, // Evitar acumulación infinita si el decoder se traba
             max_packets_per_frame: 600, // Protección contra ataques de memoria
         }
     }
@@ -95,44 +147,38 @@ impl JitterBuffer {
         if let Some(expected_seq) = self.next_expected_seq.get(&ssrc) {
             // Si hay un salto enorme (ej: > 1000 paquetes), asumimos reinicio del stream
             if seq_greater_than(seq, *expected_seq) && seq_distance(*expected_seq, seq) > 1000 {
-                eprintln!("[JITTER] Reset detectado para SSRC {}: seq {} -> {}", 
-                    ssrc, expected_seq, seq);
                 self.flush_ssrc(ssrc);
-                self.next_expected_seq.insert(ssrc, seq.wrapping_sub(1)); 
+                self.next_expected_seq.insert(ssrc, seq.wrapping_sub(1));
             }
         }
 
         // 3. Crear o recuperar el bucket para este frame
         let is_new = !self.frames.contains_key(&key);
-        
-        let bucket = self.frames.entry(key).or_insert_with(|| {
-            FrameBucket {
-                packets: BTreeMap::new(),
-                has_marker: false,
-                last_seq: None,
-                first_seq: None,
-                first_arrival: Instant::now(),
-            }
+
+        let bucket = self.frames.entry(key).or_insert_with(|| FrameBucket {
+            packets: BTreeMap::new(),
+            has_marker: false,
+            last_seq: None,
+            first_seq: None,
+            first_arrival: Instant::now(),
         });
 
-        // Protección contra frames gigantes
+        // 4. Actualizar first_seq
+        if bucket.first_seq.is_none() || seq_less_than(seq, bucket.first_seq.unwrap()) {
+            bucket.first_seq = Some(seq);
+        }
+
+        // 5. Protección contra paquetes duplicados o fuera de orden masivo
         if bucket.packets.len() >= self.max_packets_per_frame {
-            // Si un frame tiene demasiados paquetes, probablemente sea basura o ataque
+            eprintln!(
+                "[JITTER] ERROR: Frame con demasiados paquetes (>{}) para SSRC {} TS {}",
+                self.max_packets_per_frame, ssrc, ts
+            );
             self.frames.remove(&key);
-            self.ordered_timestamps.retain(|k| k != &key);
             return;
         }
 
-        // Actualizar el rango de secuencias del frame
-        if bucket.first_seq.is_none() {
-            bucket.first_seq = Some(seq);
-        } else if let Some(first) = bucket.first_seq {
-            if seq_less_than(seq, first) {
-                bucket.first_seq = Some(seq);
-            }
-        }
-
-        // Insertar paquete
+        // 6. Insertar paquete
         bucket.packets.insert(seq, pkt.clone());
 
         // Si tiene el bit marker, es el último paquete del frame
@@ -140,7 +186,7 @@ impl JitterBuffer {
             bucket.has_marker = true;
             bucket.last_seq = Some(seq);
             // Esperamos que el siguiente paquete sea seq + 1
-            self.next_expected_seq.insert(ssrc, seq.wrapping_add(1)); 
+            self.next_expected_seq.insert(ssrc, seq.wrapping_add(1));
         }
 
         // Registrar orden de llegada para limpieza FIFO
@@ -161,37 +207,55 @@ impl JitterBuffer {
 
             // Determinar si estamos en "Arranque en frío" (Modo estricto)
             let emitted_frames_count = self.frames_emitted.get(&ssrc).copied().unwrap_or(0);
-            let in_strict_mode = emitted_frames_count < 5; // Primeros 5 frames requieren perfección
+            let in_strict_mode = emitted_frames_count < 2; // Solo primeros 2 frames en modo estricto
 
-            let is_ready = if bucket.has_marker && bucket.first_seq.is_some() && bucket.last_seq.is_some() { 
-                // CASO 1: Frame potencialmente completo (tiene inicio y fin conocidos)
-                let first_seq = bucket.first_seq.unwrap();
-                let last_seq = bucket.last_seq.unwrap();
-                let expected = seq_span(first_seq, last_seq);
-                let received = bucket.packets.len() as u32;
-                
-                if expected > 1000 {
-                    // Cálculo absurdo, descartar
-                    false
-                } else {
-                    let loss_percent = if expected > 0 {
-                        ((expected - received) as f32 / expected as f32) * 100.0
+            let is_ready = if bucket.has_marker {
+                // Frame con marker bit = sabemos dónde termina
+                // Calculamos la pérdida de paquetes
+                if let (Some(first), Some(last)) = (bucket.first_seq, bucket.last_seq) {
+                    let expected_packets = seq_distance(first, last).wrapping_add(1) as usize;
+                    let received_packets = bucket.packets.len();
+
+                    // 1. Verificar continuidad de secuencia (huecos internos)
+                    let is_continuous = has_continuous_sequence(bucket);
+
+                    // 2. Verificar que el primer paquete parece un inicio de frame VP8 válido
+                    // Si perdimos el paquete #1 pero tenemos 2,3,4, is_continuous da true,
+                    // pero el frame está "decapitado".
+                    let has_valid_header = if let Some(first_pkt) = bucket.packets.get(&first) {
+                        is_valid_vp8_start(&first_pkt.payload)
                     } else {
-                        0.0
+                        false
                     };
 
-                    if in_strict_mode {
-                        // Al inicio: Solo frames casi perfectos y con un mínimo de buffer
-                        loss_percent <= 5.0 && age >= Duration::from_millis(50)
-                    } else {
-                        // Funcionamiento normal: Tolerancia configurada O timeout expirado
-                        loss_percent <= self.max_packet_loss_percent || age > self.timeout
+                    if !has_valid_header {
+                        eprintln!("[JITTER] Dropping frame SSRC {} TS {}: Invalid VP8 Header (Missing start?)", 
+                            ssrc, timestamp);
                     }
+
+                    if in_strict_mode {
+                        received_packets == expected_packets && is_continuous && has_valid_header
+                    } else {
+                        // Modo normal:
+                        // - Continuidad interna requerida
+                        // - Header válido requerido (CRÍTICO)
+                        // - Tolerancia a pérdida de paquetes finales (si timeout)
+                        if !is_continuous && age > self.timeout {
+                            eprintln!("[JITTER] Dropping frame SSRC {} TS {}: Discontinuous (Recv {}/Exp {})", 
+                                ssrc, timestamp, received_packets, expected_packets);
+                        }
+                        is_continuous
+                            && has_valid_header
+                            && (received_packets == expected_packets || age > self.timeout)
+                    }
+                } else {
+                    false
                 }
-            } else { 
-                // CASO 2: Frame incompleto (sin marker bit aún)
-                // Solo emitir si ya expiró el timeout y NO estamos en modo estricto
-                !in_strict_mode && age > self.timeout && !bucket.packets.is_empty()
+            } else {
+                // Frame incompleto (sin marker bit)
+                // Nunca emitir si no sabemos si terminó, a menos que sea un timeout extremo
+                // y tengamos continuidad (aunque es arriesgado)
+                !in_strict_mode && age > self.timeout && bucket.packets.len() >= 3
             };
 
             if is_ready {
@@ -216,7 +280,7 @@ impl JitterBuffer {
             *count += 1;
 
             self.last_emitted_ts.insert(ssrc, timestamp);
-            
+
             // Limpiar referencia de orden
             self.ordered_timestamps.retain(|k| k != &key);
 
@@ -309,7 +373,7 @@ pub struct JitterBufferStats {
 /// Helper para ensamblar los payloads de RTP en un solo buffer VP8
 fn assemble_frame(ssrc: u32, bucket: FrameBucket) -> (u32, Vec<u8>) {
     let mut data = Vec::new();
-    
+
     // Iteramos el BTreeMap, que ya nos garantiza orden por Sequence Number
     for (_seq, pkt) in bucket.packets.iter() {
         data.extend_from_slice(&pkt.payload);
