@@ -1,4 +1,3 @@
-use image::{ImageBuffer, Rgb};
 use nokhwa::utils::{
     ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
     Resolution,
@@ -250,6 +249,7 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
     }
 }
 
+
 pub fn start_camera(
     call_running: Arc<AtomicBool>,
     controller: Arc<CameraController>,
@@ -318,10 +318,7 @@ pub fn start_camera(
                         Err(e) => {
                             decode_errors += 1;
                             if decode_errors == 1 || decode_errors % 100 == 0 {
-                                logger.error(format!(
-                                    "[DECODE ERROR] Fallo al convertir frame: {:?}",
-                                    e
-                                ));
+                                logger.error(format!("[DECODE ERROR] Fallo al convertir frame: {:?}", e));
                             }
                             black_frame_data.clone()
                         }
@@ -338,12 +335,11 @@ pub fn start_camera(
             }
         } else {
             if raw_frame_result.is_err() {
-                std::thread::sleep(Duration::from_millis(10));
+                 std::thread::sleep(Duration::from_millis(10));
             }
             black_frame_data.clone()
         };
 
-        // 2. ENVÍO VP8 (RED)
         let rgb_frame_vp8 = RgbFrame {
             buffer: data.clone(),
             width: video_config.width,
@@ -356,7 +352,10 @@ pub fn start_camera(
             Err(std::sync::mpsc::TrySendError::Full(_)) => {
                 dropped_vp8 += 1;
             }
-            Err(_) => break,
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                logger.error("[CAMERA CRITICAL] El canal VP8 se desconectó (Encoder murió). Apagando cámara.".to_string());
+                break;
+            }
         }
 
         let rgb_frame_ui = RgbFrame {
@@ -371,7 +370,8 @@ pub fn start_camera(
             Err(std::sync::mpsc::TrySendError::Full(_)) => {
                 dropped_ui += 1;
             }
-            Err(_) => {
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                logger.error("[CAMERA CRITICAL] El canal UI se desconectó. Apagando cámara.".to_string());
                 break;
             }
         }
@@ -387,12 +387,9 @@ pub fn start_camera(
                     logger.info(format!("[CAM OK] FPS: {}", captured_frames));
                 }
             }
-
             captured_frames = 0;
             dropped_vp8 = 0;
             dropped_ui = 0;
-            decode_errors = 0;
-            hardware_errors = 0;
             last_stat_time = Instant::now();
         }
     }
