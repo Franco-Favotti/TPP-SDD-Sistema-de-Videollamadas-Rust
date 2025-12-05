@@ -314,7 +314,7 @@ pub fn start_camera(
                 Ok(f) => {
                     captured_frames += 1;
                     match f.decode_image::<nokhwa::pixel_format::RgbFormat>() {
-                        Ok(decoded) => decoded.as_raw().to_vec().into(),
+                        Ok(decoded) => decoded.into_raw().into(),
                         Err(e) => {
                             decode_errors += 1;
                             if decode_errors == 1 || decode_errors % 100 == 0 {
