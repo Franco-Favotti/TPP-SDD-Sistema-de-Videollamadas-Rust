@@ -20,13 +20,21 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub fn new_for_gui(username: String, config: Arc<Config>, logger: Logger) -> Result<Self, Error> {
+    pub fn new_for_gui(
+        username: String,
+        config: Arc<Config>,
+        logger: Logger,
+    ) -> Result<Self, Error> {
         Self::create_connection(username, config, logger)
     }
 
-    pub fn create_connection(username: String, config: Arc<Config>, logger: Logger) -> Result<Self, Error> {
+    pub fn create_connection(
+        username: String,
+        config: Arc<Config>,
+        logger: Logger,
+    ) -> Result<Self, Error> {
         let stun_server = config.get_string("stun_server", "stun.l.google.com:19302");
-        
+
         let local_ip = match local_ip() {
             Ok(ip) => ip,
             Err(_) => match "127.0.0.1".parse() {
@@ -73,7 +81,7 @@ impl Connection {
         socket
             .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
             .expect("No se pudo setear el timeout al socket");
-            
+
         let socket = Arc::new(socket);
         let dtls_cert = DtlsCertificateWrapper::generate();
 
@@ -84,19 +92,20 @@ impl Connection {
             dtls_cert.fingerprint.clone(),
         );
 
-        let srflx_candidate = match Self::get_public_addr_from_socket(&socket, &stun_server, &logger) {
-            Ok((pub_ip, pub_port)) => {
-                logger.info(format!(
-                    "[STUN] Candidato srflx obtenido: {}:{}",
-                    pub_ip, pub_port
-                ));
-                Some((pub_ip, pub_port))
-            }
-            Err(e) => {
-                logger.error(format!("[STUN] No se pudo obtener candidato srflx: {}", e));
-                None
-            }
-        };
+        let srflx_candidate =
+            match Self::get_public_addr_from_socket(&socket, &stun_server, &logger) {
+                Ok((pub_ip, pub_port)) => {
+                    logger.info(format!(
+                        "[STUN] Candidato srflx obtenido: {}:{}",
+                        pub_ip, pub_port
+                    ));
+                    Some((pub_ip, pub_port))
+                }
+                Err(e) => {
+                    logger.error(format!("[STUN] No se pudo obtener candidato srflx: {}", e));
+                    None
+                }
+            };
 
         if let Some((pub_ip, pub_port)) = srflx_candidate {
             logger.info("[SDP] Agregando candidato srflx al SDP…".to_string());
@@ -154,7 +163,9 @@ impl Connection {
 
         let stun_addr = stun_server_addr
             .to_socket_addrs()
-            .map_err(|_| Error::ConnectionFailed(format!("No se pudo resolver STUN: {}", stun_server_addr)))?
+            .map_err(|_| {
+                Error::ConnectionFailed(format!("No se pudo resolver STUN: {}", stun_server_addr))
+            })?
             .next()
             .ok_or_else(|| Error::ConnectionFailed("STUN sin dirección válida".into()))?;
 

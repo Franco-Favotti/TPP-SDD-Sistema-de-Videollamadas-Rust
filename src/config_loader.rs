@@ -22,10 +22,10 @@ impl Config {
         let mut config_map = HashMap::new();
         let path = Path::new(file_path);
 
-        if let Ok(file) = File::open(&path) {
+        if let Ok(file) = File::open(path) {
             let reader = io::BufReader::new(file);
 
-            for line in reader.lines().flatten() {
+            for line in reader.lines().map_while(Result::ok) {
                 if line.trim().is_empty() || line.trim().starts_with('#') {
                     continue;
                 }
@@ -47,7 +47,10 @@ impl Config {
             }
         } else {
             // Si falla, retornamos un mapa vacío, los defaults se aplicarán en los getters
-            eprintln!("Warning: No se encontró el archivo {}, se usarán valores por defecto.", file_path);
+            eprintln!(
+                "Warning: No se encontró el archivo {}, se usarán valores por defecto.",
+                file_path
+            );
         }
 
         Config { map: config_map }

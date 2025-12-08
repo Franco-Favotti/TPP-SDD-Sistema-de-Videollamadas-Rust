@@ -249,7 +249,6 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
     }
 }
 
-
 pub fn start_camera(
     call_running: Arc<AtomicBool>,
     controller: Arc<CameraController>,
@@ -318,7 +317,10 @@ pub fn start_camera(
                         Err(e) => {
                             decode_errors += 1;
                             if decode_errors == 1 || decode_errors % 100 == 0 {
-                                logger.error(format!("[DECODE ERROR] Fallo al convertir frame: {:?}", e));
+                                logger.error(format!(
+                                    "[DECODE ERROR] Fallo al convertir frame: {:?}",
+                                    e
+                                ));
                             }
                             black_frame_data.clone()
                         }
@@ -335,7 +337,7 @@ pub fn start_camera(
             }
         } else {
             if raw_frame_result.is_err() {
-                 std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(10));
             }
             black_frame_data.clone()
         };
@@ -371,7 +373,9 @@ pub fn start_camera(
                 dropped_ui += 1;
             }
             Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
-                logger.error("[CAMERA CRITICAL] El canal UI se desconectó. Apagando cámara.".to_string());
+                logger.error(
+                    "[CAMERA CRITICAL] El canal UI se desconectó. Apagando cámara.".to_string(),
+                );
                 break;
             }
         }

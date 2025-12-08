@@ -33,7 +33,7 @@ pub struct GuiApp {
     camera_controller: Arc<CameraController>,
     connection: Arc<Connection>,
     logger: Logger,
-    
+
     config: Arc<Config>,
 
     start_screen: Option<StartScreen>,
@@ -98,7 +98,7 @@ impl GuiApp {
             self.sdp_local.clone(),
             remote_sdp,
             self.logger.clone(),
-            self.config.clone(), 
+            self.config.clone(),
         );
 
         self.video_screen = Some(VideoScreen::new(

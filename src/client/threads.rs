@@ -43,6 +43,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub struct JitterBufferConfig {
+    pub jitter_delay_ms: u64,
+    pub local_ssrc: u32,
+    pub peer_state: SharedPeerState,
+    pub sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+}
+
 fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
     if let Some(peer) = state.get_peer_by_addr(addr) {
         let peer_id = peer.id.clone();
@@ -221,7 +228,7 @@ pub fn packet_router_thread(
         if data.len() >= 20 {
             let c0 = data[0];
             let c1 = data[1];
-            if (c0 == 0x00 && c1 == 0x01) || (c0 == 0x01 && c1 == 0x01) {
+            if (c0 == 0x01 || c0 == 0x00) && c1 == 0x01 {
                 let _ = stun_tx.send((addr, data));
                 continue;
             }
@@ -255,7 +262,7 @@ pub fn rtcp_sender_thread(
     local_stats: Arc<Mutex<LocalRtcpStats>>,
     sender_tx: Sender<(SocketAddr, NetworkPacket)>,
     rtp_session: Arc<RtpSession>,
-    logger: Logger,
+    _logger: Logger,
 ) {
     while running.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(1000));
@@ -412,7 +419,7 @@ pub fn stun_handler_thread(
             let mut response = Vec::new();
             response.extend_from_slice(&[0x01, 0x01, 0x00, 0x00]);
             response.extend_from_slice(&data[4..20]);
-            if let Ok(_) = socket.send_to(&response, addr) {
+            if socket.send_to(&response, addr).is_ok() {
                 if let Ok(mut state) = peer_state.lock() {
                     activate_peer(&mut state, &addr);
                 }
@@ -503,18 +510,15 @@ pub fn jitter_buffer_thread(
     frame_tx: SyncSender<(u32, Vec<u8>, bool)>,
     running: Arc<AtomicBool>,
     logger: Logger,
-    jitter_delay_ms: u64,
-    peer_state: SharedPeerState,
-    sender_tx: Sender<(SocketAddr, NetworkPacket)>,
-    local_ssrc: u32,
+    config: JitterBufferConfig,
 ) {
-    let mut buffer = JitterBuffer::new(jitter_delay_ms);
+    let mut buffer = JitterBuffer::new(config.jitter_delay_ms);
     let mut cleanup_counter = 0;
     const CLEANUP_INTERVAL: u32 = 200;
 
     logger.info(format!(
         "[THREAD] Jitter Buffer iniciado (Buffer: {}ms)",
-        jitter_delay_ms
+        config.jitter_delay_ms
     ));
 
     while running.load(Ordering::SeqCst) {
@@ -539,7 +543,7 @@ pub fn jitter_buffer_thread(
                 ));
                 // Enviar PLI
                 let mut addr_to_send = None;
-                if let Ok(state) = peer_state.lock() {
+                if let Ok(state) = config.peer_state.lock() {
                     // Buscamos el peer que tiene este SSRC
                     // Nota: state.peers es HashMap<String, PeerInfo>
                     // Iteramos para encontrar el SSRC
@@ -552,8 +556,10 @@ pub fn jitter_buffer_thread(
                 }
 
                 if let Some(addr) = addr_to_send {
-                    let pli = PliPacket::new(local_ssrc, ssrc);
-                    let _ = sender_tx.send((addr, NetworkPacket::Rtcp(RtcpPacket::Pli(pli))));
+                    let pli = PliPacket::new(config.local_ssrc, ssrc);
+                    let _ = config
+                        .sender_tx
+                        .send((addr, NetworkPacket::Rtcp(RtcpPacket::Pli(pli))));
                 }
             }
 
@@ -649,7 +655,7 @@ pub fn vp8_decoder_thread(
             } else {
                 let count = dropped_deltas_count.entry(ssrc).or_insert(0);
                 *count += 1;
-                if *count % 60 == 0 {
+                if (*count).is_multiple_of(60) {
                     logger.info(format!(
                         "[DECODE STATUS] Esperando Keyframe... {} Deltas ignorados (SSRC {})",
                         count, ssrc
@@ -686,7 +692,7 @@ pub fn vp8_decoder_thread(
                 consecutive_errors.insert(ssrc, 0);
                 if let Some(decoded) = frames.next() {
                     if decoded.width() != cfg.width || decoded.height() != cfg.height {
-                        logger.error(format!("[DECODE WARN] Dimensiones inválidas."));
+                        logger.error("[DECODE WARN] Dimensiones inválidas.".to_string());
                         waiting_for_keyframe.insert(ssrc, true);
                         continue;
                     }

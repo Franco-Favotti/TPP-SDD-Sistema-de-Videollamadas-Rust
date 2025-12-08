@@ -357,10 +357,12 @@ impl RtcEngine {
                     frame_tx,
                     running,
                     l,
-                    jitter_delay,
-                    peer_state,
-                    sender_tx,
-                    local_ssrc,
+                    crate::client::threads::JitterBufferConfig {
+                        jitter_delay_ms: jitter_delay,
+                        local_ssrc,
+                        peer_state,
+                        sender_tx,
+                    },
                 );
             });
         }

@@ -9,9 +9,11 @@ use crate::{
         call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers},
         camera::CameraController,
         connection::Connection,
-        peer::{SharedPeerState, create_peer_state},
+        peer::{create_peer_state, SharedPeerState},
         sdp::Sdp,
-    }, config_loader::Config, logger::Logger
+    },
+    config_loader::Config,
+    logger::Logger,
 };
 
 pub struct CallSession {

@@ -27,23 +27,35 @@ fn seq_distance(from: u16, to: u16) -> u16 {
 }
 
 fn has_continuous_sequence(bucket: &FrameBucket) -> bool {
-    if bucket.packets.is_empty() { return false; }
+    if bucket.packets.is_empty() {
+        return false;
+    }
     let seqs: Vec<u16> = bucket.packets.keys().copied().collect();
     for i in 1..seqs.len() {
-        if seqs[i] != seqs[i - 1].wrapping_add(1) { return false; }
+        if seqs[i] != seqs[i - 1].wrapping_add(1) {
+            return false;
+        }
     }
     true
 }
 
 fn is_valid_vp8_start(payload: &[u8]) -> bool {
-    if payload.len() < 3 { return false; }
+    if payload.len() < 3 {
+        return false;
+    }
     let tag = payload[0];
     let key_frame = (tag & 1) == 0;
     let version = (tag >> 1) & 7;
-    if version > 3 { return false; }
+    if version > 3 {
+        return false;
+    }
     if key_frame {
-        if payload.len() < 10 { return false; }
-        if payload[3] != 0x9d || payload[4] != 0x01 || payload[5] != 0x2a { return false; }
+        if payload.len() < 10 {
+            return false;
+        }
+        if payload[3] != 0x9d || payload[4] != 0x01 || payload[5] != 0x2a {
+            return false;
+        }
     }
     true
 }
@@ -59,11 +71,11 @@ pub struct FrameBucket {
 pub struct JitterBuffer {
     frames: HashMap<(u32, u32), FrameBucket>,
     timeout: Duration,
-    ordered_timestamps: VecDeque<(u32, u32)>, 
-    last_emitted_ts: HashMap<u32, u32>,       
-    frames_emitted: HashMap<u32, u32>,        
-    next_expected_seq: HashMap<u32, u16>,     
-    last_emitted_end_seq: HashMap<u32, u16>, 
+    ordered_timestamps: VecDeque<(u32, u32)>,
+    last_emitted_ts: HashMap<u32, u32>,
+    frames_emitted: HashMap<u32, u32>,
+    next_expected_seq: HashMap<u32, u16>,
+    last_emitted_end_seq: HashMap<u32, u16>,
     max_frames_in_buffer: usize,
     max_packets_per_frame: usize,
 }
@@ -139,14 +151,20 @@ impl JitterBuffer {
         for (key, bucket) in self.frames.iter() {
             let (ssrc, timestamp) = *key;
 
-            if !bucket.has_marker { continue; }
+            if !bucket.has_marker {
+                continue;
+            }
 
             if let (Some(first), Some(last)) = (bucket.first_seq, bucket.last_seq) {
                 let expected_packets = seq_span(first, last) as usize;
                 let received_packets = bucket.packets.len();
 
-                if received_packets != expected_packets { continue; }
-                if !has_continuous_sequence(bucket) { continue; }
+                if received_packets != expected_packets {
+                    continue;
+                }
+                if !has_continuous_sequence(bucket) {
+                    continue;
+                }
 
                 if let Some(first_pkt) = bucket.packets.get(&first) {
                     if is_valid_vp8_start(&first_pkt.payload) {
@@ -164,7 +182,9 @@ impl JitterBuffer {
             self.ordered_timestamps.retain(|k| k != &key);
         }
 
-        if candidates.is_empty() { return None; }
+        if candidates.is_empty() {
+            return None;
+        }
 
         candidates.sort_by_key(|(_, ts)| *ts);
         let (ssrc, timestamp) = candidates[0];
@@ -175,7 +195,7 @@ impl JitterBuffer {
             *count += 1;
             self.last_emitted_ts.insert(ssrc, timestamp);
             self.ordered_timestamps.retain(|k| k != &key);
-            
+
             let current_start_seq = bucket.first_seq.unwrap();
             let current_end_seq = bucket.last_seq.unwrap();
 
@@ -183,7 +203,7 @@ impl JitterBuffer {
                 let distance = seq_distance(*last_end, current_start_seq);
                 distance != 1
             } else {
-                true 
+                true
             };
 
             self.last_emitted_end_seq.insert(ssrc, current_end_seq);
@@ -202,7 +222,7 @@ impl JitterBuffer {
 
     pub fn cleanup_old_frames(&mut self) {
         let now = Instant::now();
-        let max_age = self.timeout; 
+        let max_age = self.timeout;
 
         let mut to_remove = Vec::new();
         for (key, bucket) in self.frames.iter() {
