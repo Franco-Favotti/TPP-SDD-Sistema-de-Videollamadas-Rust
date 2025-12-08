@@ -1,4 +1,4 @@
-use crate::client::call::rtc_engine::EngineEvent;
+use crate::client::call::rtc_engine::{EngineEvent, RtcpSource, RtcpStats};
 use crate::client::camera::CameraController;
 use crate::client::camera::RgbFrame;
 use crate::client::peer::SharedPeerState;
@@ -25,6 +25,8 @@ pub struct VideoScreen {
 
     close_requested: bool,
     logger: Logger,
+    sr_stats: Option<RtcpStats>,
+    rr_stats: Option<RtcpStats>,
 }
 
 impl VideoScreen {
@@ -51,6 +53,8 @@ impl VideoScreen {
 
             close_requested: false,
             logger,
+            sr_stats: None,
+            rr_stats: None,
         }
     }
 
@@ -58,6 +62,7 @@ impl VideoScreen {
         self.process_engine_events(ctx);
 
         self.show_notifications(ctx);
+        self.show_stats(ctx);
         self.process_rgb_frames(ctx);
 
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -85,6 +90,10 @@ impl VideoScreen {
                     self.camera_controller.stop_camera();
                     ctx.request_repaint();
                 }
+                EngineEvent::RtcpStats(stats) => match stats.source {
+                    RtcpSource::Sr => self.sr_stats = Some(stats),
+                    RtcpSource::Rr => self.rr_stats = Some(stats),
+                },
             }
         }
     }
@@ -187,5 +196,32 @@ impl VideoScreen {
                 });
             }
         });
+    }
+
+    fn show_stats(&self, ctx: &egui::Context) {
+        if self.sr_stats.is_some() || self.rr_stats.is_some() {
+            egui::Window::new("Estadísticas de Red (RTCP)")
+                .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
+                .title_bar(true)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    if let Some(stats) = &self.sr_stats {
+                        ui.strong("SR (Recepción):");
+                        ui.label(format!("Jitter: {:.2} ms", stats.jitter_ms));
+                        ui.label(format!("Pérdida (frac): {}", stats.fraction_lost));
+                        ui.label(format!("Pérdida (acum): {}", stats.cumulative_lost));
+                        ui.label(format!("Secuencia más alta: {}", stats.highest_seq));
+                        ui.separator();
+                    }
+
+                    if let Some(stats) = &self.rr_stats {
+                        ui.strong("RR (Transmisión):");
+                        ui.label(format!("Jitter: {:.2} ms", stats.jitter_ms));
+                        ui.label(format!("Pérdida (frac): {}", stats.fraction_lost));
+                        ui.label(format!("Pérdida (acum): {}", stats.cumulative_lost));
+                        ui.label(format!("Secuencia más alta: {}", stats.highest_seq));
+                    }
+                });
+        }
     }
 }

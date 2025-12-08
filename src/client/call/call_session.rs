@@ -12,6 +12,7 @@ use crate::{
         peer::{create_peer_state, SharedPeerState},
         sdp::Sdp,
     },
+    config_loader::Config,
     logger::Logger,
 };
 
@@ -27,6 +28,7 @@ impl CallSession {
         local_sdp: Sdp,
         remote_sdp: Sdp,
         logger: Logger,
+        config: Arc<Config>,
     ) -> (Self, UiReceivers, Receiver<EngineEvent>) {
         let peer_state = create_peer_state(
             local_sdp.clone(),
@@ -51,6 +53,7 @@ impl CallSession {
             running.clone(),
             peer_state.clone(),
             logger.clone(),
+            config,
         );
 
         logger.info("Spawneando threads del motor RTC...".to_string());
@@ -66,24 +69,12 @@ impl CallSession {
     }
 
     pub fn hangup(self) {
+        // ... (Sin cambios aquí) ...
         self.engine.send_bye();
         self.engine.camera_control.stop_camera();
         self.engine.running.store(false, Ordering::SeqCst);
-
-        {
-            let mut ps = self.peer_state.lock().unwrap();
-            ps.disconnect_from_all_peers();
-            ps.last_event = None;
-        }
-
-        {
-            let mut dec = self.engine.decoders.lock().unwrap();
-            dec.clear();
-        }
-
-        {
-            let mut r = self.engine.remote_ssrc.lock().unwrap();
-            *r = None;
-        }
+        self.peer_state.lock().unwrap().disconnect_from_all_peers();
+        self.engine.decoders.lock().unwrap().clear();
+        *self.engine.remote_ssrc.lock().unwrap() = None;
     }
 }

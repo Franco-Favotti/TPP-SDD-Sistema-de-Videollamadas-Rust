@@ -1,4 +1,3 @@
-use image::{ImageBuffer, Rgb};
 use nokhwa::utils::{
     ApiBackend, CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
     Resolution,
@@ -14,9 +13,12 @@ use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use crate::config_loader::Config;
 use crate::logger::Logger;
 
+#[derive(Debug, Clone, Copy)]
 pub struct VideoConfig {
     pub width: u32,
     pub height: u32,
@@ -27,23 +29,27 @@ pub struct VideoConfig {
 
 impl VideoConfig {
     pub const CLOCK_RATE: u32 = 90_000;
+
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            width: config.get_int("video_width", 1280) as u32,
+            height: config.get_int("video_height", 720) as u32,
+            fps: config.get_int("video_fps", 30) as u32,
+            bitrate: config.get_int("video_bitrate", 800_000) as u32,
+            payload_size: config.get_int("payload_size", 1200) as usize,
+        }
+    }
+
     #[inline]
     pub fn rtp_timestamp_step(&self) -> u32 {
         Self::CLOCK_RATE / self.fps
     }
+
     #[inline]
     pub fn frame_duration_ms(&self) -> u64 {
         (1000 / self.fps) as u64
     }
 }
-
-pub const VIDEO_CONFIG: VideoConfig = VideoConfig {
-    width: 1280,
-    height: 720,
-    fps: 30,
-    bitrate: 800_000,
-    payload_size: 1400,
-};
 
 pub struct CameraController {
     pub running: Arc<Mutex<bool>>,
@@ -69,7 +75,6 @@ impl CameraController {
         match self.running.lock() {
             Ok(mut r) => *r = value,
             Err(e) => {
-                // Recuperación de poison error
                 let mut r = e.into_inner();
                 *r = value;
             }
@@ -89,11 +94,7 @@ impl CameraController {
     pub fn is_running(&self) -> bool {
         match self.running.lock() {
             Ok(r) => *r,
-            Err(e) => {
-                self.logger
-                    .error("[CameraController] Error: mutex poisoned (recuperado)".to_string());
-                *e.into_inner()
-            }
+            Err(e) => *e.into_inner(),
         }
     }
 }
@@ -254,10 +255,10 @@ pub fn start_camera(
     rgb_tx_vp8: SyncSender<RgbFrame>,
     rgb_tx_ui: SyncSender<RgbFrame>,
     ssrc: u32,
+    video_config: VideoConfig,
 ) -> Result<(), Box<dyn Error>> {
     let logger = &controller.logger;
-    let cfg = VIDEO_CONFIG;
-    let resolution = Resolution::new(cfg.width, cfg.height);
+    let resolution = Resolution::new(video_config.width, video_config.height);
 
     let cameras = match query(ApiBackend::Video4Linux) {
         Ok(cam_list) => cam_list
@@ -278,8 +279,6 @@ pub fn start_camera(
 
     for info in cameras.into_iter() {
         let index = info.index();
-        logger.info(format!("Intentando abrir cámara con índice {:?}", index));
-
         if let Some(cam) = try_camera(index.clone(), resolution, logger) {
             cam_ref = Some(cam);
             break;
@@ -290,41 +289,112 @@ pub fn start_camera(
         return Err("[CAMERA ERROR] no se pudo abrir ninguna camara".into());
     }
 
+    let black_buffer_size = (video_config.width * video_config.height * 3) as usize;
+    let black_buffer_vec = vec![0u8; black_buffer_size];
+    let black_frame_data: Arc<[u8]> = black_buffer_vec.into();
+
+    logger.info("[CAMERA] Loop iniciado con LOGS DE DEBUG".to_string());
+
+    let mut last_stat_time = Instant::now();
+    let mut captured_frames = 0;
+    let mut dropped_vp8 = 0;
+    let mut dropped_ui = 0;
+    let mut decode_errors = 0;
+    let mut hardware_errors = 0;
+
     while call_running.load(Ordering::SeqCst) {
         let cam_ref = cam_ref.as_mut().unwrap();
+        let is_running = controller.is_running();
 
-        let frame = if controller.is_running() {
-            match cam_ref.frame() {
-                Ok(f) => f.decode_image::<nokhwa::pixel_format::RgbFormat>().unwrap(),
-                Err(_) => continue,
+        let raw_frame_result = cam_ref.frame();
+
+        let data: Arc<[u8]> = if is_running {
+            match raw_frame_result {
+                Ok(f) => {
+                    captured_frames += 1;
+                    match f.decode_image::<nokhwa::pixel_format::RgbFormat>() {
+                        Ok(decoded) => decoded.into_raw().into(),
+                        Err(e) => {
+                            decode_errors += 1;
+                            if decode_errors == 1 || decode_errors % 100 == 0 {
+                                logger.error(format!(
+                                    "[DECODE ERROR] Fallo al convertir frame: {:?}",
+                                    e
+                                ));
+                            }
+                            black_frame_data.clone()
+                        }
+                    }
+                }
+                Err(e) => {
+                    hardware_errors += 1;
+                    if hardware_errors == 1 || hardware_errors % 100 == 0 {
+                        logger.error(format!("[HW ERROR] Fallo al leer de la cámara: {:?}", e));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
             }
         } else {
-            ImageBuffer::from_fn(cfg.width, cfg.height, |_x, _y| Rgb([0, 0, 0]))
+            if raw_frame_result.is_err() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            black_frame_data.clone()
         };
-
-        let raw = frame.as_raw().to_vec();
-        let data: Arc<[u8]> = raw.into();
 
         let rgb_frame_vp8 = RgbFrame {
             buffer: data.clone(),
-            width: cfg.width,
-            height: cfg.height,
+            width: video_config.width,
+            height: video_config.height,
             ssrc: Some(ssrc),
         };
 
-        if let Err(e) = rgb_tx_vp8.send(rgb_frame_vp8) {
-            logger.info(format!("[WARN] Error enviando a vp8: {:?}", e));
+        match rgb_tx_vp8.try_send(rgb_frame_vp8) {
+            Ok(_) => {}
+            Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                dropped_vp8 += 1;
+            }
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                logger.error("[CAMERA CRITICAL] El canal VP8 se desconectó (Encoder murió). Apagando cámara.".to_string());
+                break;
+            }
         }
 
         let rgb_frame_ui = RgbFrame {
             buffer: data,
-            width: cfg.width,
-            height: cfg.height,
+            width: video_config.width,
+            height: video_config.height,
             ssrc: None,
         };
 
-        if rgb_tx_ui.try_send(rgb_frame_ui).is_err() {
-            // Se dropea silenciosamente si la UI no procesa rápido
+        match rgb_tx_ui.try_send(rgb_frame_ui) {
+            Ok(_) => {}
+            Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                dropped_ui += 1;
+            }
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+                logger.error(
+                    "[CAMERA CRITICAL] El canal UI se desconectó. Apagando cámara.".to_string(),
+                );
+                break;
+            }
+        }
+
+        if last_stat_time.elapsed().as_secs() >= 1 {
+            if is_running {
+                if dropped_vp8 > 0 || dropped_ui > 0 || decode_errors > 0 || hardware_errors > 0 {
+                    logger.info(format!(
+                        "[CAM STATS] FPS Cap: {} | Drops VP8: {} | Drops UI: {} | Errores HW/Dec: {}/{}", 
+                        captured_frames, dropped_vp8, dropped_ui, hardware_errors, decode_errors
+                    ));
+                } else {
+                    logger.info(format!("[CAM OK] FPS: {}", captured_frames));
+                }
+            }
+            captured_frames = 0;
+            dropped_vp8 = 0;
+            dropped_ui = 0;
+            last_stat_time = Instant::now();
         }
     }
 

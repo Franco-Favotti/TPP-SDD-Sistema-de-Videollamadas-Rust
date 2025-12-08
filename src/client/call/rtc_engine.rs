@@ -1,6 +1,6 @@
 use crate::{
     client::{
-        camera::{CameraController, RgbFrame},
+        camera::{CameraController, RgbFrame, VideoConfig}, // Agregamos VideoConfig
         connection::Connection,
         packets::{network::NetworkPacket, rtp::RtpPacket},
         peer::PeerState,
@@ -11,6 +11,7 @@ use crate::{
             socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
         },
     },
+    config_loader::Config,
     logger::Logger,
 };
 use std::{
@@ -23,8 +24,24 @@ use std::{
     },
 };
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum RtcpSource {
+    Sr, // Stats related to the Sender (Incoming stream)
+    Rr, // Stats related to the Receiver (Outgoing stream)
+}
+
+#[derive(Debug, Clone)]
+pub struct RtcpStats {
+    pub fraction_lost: u8,
+    pub cumulative_lost: i32,
+    pub highest_seq: u32,
+    pub jitter_ms: f64,
+    pub source: RtcpSource,
+}
+
 pub enum EngineEvent {
     Bye(u32),
+    RtcpStats(RtcpStats),
 }
 
 pub struct Receivers {
@@ -63,6 +80,11 @@ pub struct RtcEngine {
     // --- Para saber cuál SSRC es el remoto principal ---
     pub remote_ssrc: Arc<Mutex<Option<u32>>>,
     pub local_stats: Arc<Mutex<LocalRtcpStats>>,
+
+    // --- Configuración (NUEVO) ---
+    pub video_config: VideoConfig,
+    pub jitter_delay_ms: u64,
+    pub force_keyframe: Arc<AtomicBool>,
 }
 
 impl RtcEngine {
@@ -72,17 +94,27 @@ impl RtcEngine {
         running: Arc<AtomicBool>,
         peer_state: Arc<Mutex<PeerState>>,
         logger: Logger,
+        config: Arc<Config>, // Recibimos la configuración
     ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>) {
-        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(3);
+        // Cargar parámetros
+        let video_config = VideoConfig::from_config(&config);
+        let jitter_delay_ms = config.get_int("jitter_buffer_ms", 500) as u64;
+
+        logger.info(format!(
+            "[ENGINE] Configurado Video: {}x{} @ {}fps",
+            video_config.width, video_config.height, video_config.fps
+        ));
+
+        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(10);
         let (vp8_tx, vp8_rx) = mpsc::channel();
         let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
         let (sender_tx, sender_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
 
         // UI: local
-        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3);
+        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(10);
         // UI: remoto
-        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(3);
+        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(10);
 
         let ui_receivers = UiReceivers {
             local_rx: ui_rx_local_raw,
@@ -105,6 +137,9 @@ impl RtcEngine {
             ui_tx_remote,
             remote_ssrc: Arc::new(Mutex::new(None)),
             local_stats: Arc::new(Mutex::new(LocalRtcpStats::default())),
+            video_config,    // Guardamos
+            jitter_delay_ms, // Guardamos
+            force_keyframe: Arc::new(AtomicBool::new(false)),
         };
 
         let receivers = Receivers {
@@ -123,8 +158,15 @@ impl RtcEngine {
         let camera = self.camera_control.clone();
         let ssrc = self.connection.rtp_session.ssrc();
 
-        // camera_thread ya usa el logger interno del camera_controller
-        camera_thread(self.running.clone(), camera, tx_to_vp8, tx_ui, ssrc);
+        // Pasamos video_config al hilo de la cámara
+        camera_thread(
+            self.running.clone(),
+            camera,
+            tx_to_vp8,
+            tx_ui,
+            ssrc,
+            self.video_config,
+        );
     }
 
     pub fn send_bye(&self) {
@@ -168,22 +210,28 @@ impl RtcEngine {
         let event_tx = self.event_tx.clone();
         let logger = self.logger.clone();
 
+        // Extraemos configuración para los closures
+        let video_config = self.video_config;
+        let jitter_delay = self.jitter_delay_ms;
+        let force_keyframe = self.force_keyframe.clone();
+
         // --------- envío ----------
 
-        // Encode VP8
+        // Encode VP8 (Pasamos config)
         {
             let tx = self.vp8_tx.clone();
             let l = logger.clone();
-            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l));
+            let fk = force_keyframe.clone();
+            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config, fk));
         }
 
-        // Packetizer RTP
+        // Packetizer RTP (Pasamos config)
         {
             let tx = self.rtp_batch_tx.clone();
             let rtp_session_clone = self.connection.rtp_session.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone, l)
+                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone, l, video_config)
             });
         }
 
@@ -239,7 +287,6 @@ impl RtcEngine {
         {
             let socket = socket.clone();
             let local_stats = self.local_stats.clone();
-            // rtp_sender_thread no tiene prints, no requiere logger
             std::thread::spawn(move || rtp_sender_thread(receivers.sender_rx, socket, local_stats));
         }
 
@@ -292,26 +339,49 @@ impl RtcEngine {
             let peer_state = self.peer_state.clone();
             let event_tx = event_tx.clone();
             let l = logger.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l));
+            let fk = force_keyframe.clone();
+            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk));
         }
 
-        // Thread del jitter buffer
+        // Thread del jitter buffer (Pasamos delay parametrizado)
         {
             let running = running.clone();
             let l = logger.clone();
+            let peer_state = self.peer_state.clone();
+            let sender_tx = self.sender_tx.clone();
+            let local_ssrc = self.connection.rtp_session.ssrc();
+
             std::thread::spawn(move || {
-                jitter_buffer_thread(jitter_rx, frame_tx, running, l);
+                jitter_buffer_thread(
+                    jitter_rx,
+                    frame_tx,
+                    running,
+                    l,
+                    crate::client::threads::JitterBufferConfig {
+                        jitter_delay_ms: jitter_delay,
+                        local_ssrc,
+                        peer_state,
+                        sender_tx,
+                    },
+                );
             });
         }
 
-        // VP8 decoder
+        // VP8 decoder (Pasamos config)
         {
             let decoders = decoders.clone();
             let ui_tx_remote = ui_tx_remote.clone();
             let remote_ssrc = remote_ssrc.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                vp8_decoder_thread(frame_rx, decoders, ui_tx_remote, remote_ssrc, l)
+                vp8_decoder_thread(
+                    frame_rx,
+                    decoders,
+                    ui_tx_remote,
+                    remote_ssrc,
+                    l,
+                    video_config,
+                )
             });
         }
     }
