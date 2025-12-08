@@ -31,8 +31,11 @@ pub struct Server {
 impl Server {
     pub fn new(addr: &str, max_users: usize, logger: Logger) -> std::io::Result<Self> {
         let listener = TcpListener::bind(addr)?;
-        logger.info(format!("[Servidor] Escuchando en {}", addr));
-        logger.info(format!("[Config] Límite de usuarios simultáneos: {}", max_users));
+        // logger.info(format!("[Servidor] Escuchando en {}", addr));
+        logger.info(format!(
+            "[Config] Límite de usuarios simultáneos: {}",
+            max_users
+        ));
 
         let tls_acceptor =
             tls_config::create_tls_acceptor("certs/cert.pem", "certs/key.pem", &logger)
@@ -62,9 +65,13 @@ impl Server {
 
                     thread::spawn(move || match acceptor.accept(tcp_stream) {
                         Ok(tls_stream) => {
-                            if let Err(e) =
-                                handle_client(tls_stream, users, connections, logger_clone.clone(), max_users)
-                            {
+                            if let Err(e) = handle_client(
+                                tls_stream,
+                                users,
+                                connections,
+                                logger_clone.clone(),
+                                max_users,
+                            ) {
                                 logger_clone
                                     .error(format!("[Servidor] Error manejando cliente: {}", e));
                             }
@@ -143,7 +150,7 @@ fn handle_client(
                                 &peer_addr,
                                 &tx,
                                 &logger,
-                                max_users, 
+                                max_users,
                             );
 
                             if let Some(resp) = response {
@@ -158,7 +165,7 @@ fn handle_client(
                     }
                 }
             }
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => { }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(e) => {
                 logger.error(format!("[Servidor] Error leyendo: {}", e));
                 break;
@@ -237,7 +244,10 @@ fn process_message(
                 };
 
                 if active_count >= max_users {
-                    logger.info(format!("[Login Denegado] Servidor lleno ({}/{})", active_count, max_users));
+                    logger.info(format!(
+                        "[Login Denegado] Servidor lleno ({}/{})",
+                        active_count, max_users
+                    ));
                     return Some(ServerMessage::Error {
                         message: "El servidor está lleno, intente más tarde".to_string(),
                     });
@@ -268,7 +278,12 @@ fn process_message(
                 conn_guard.insert(username.clone(), stream.clone());
                 drop(conn_guard);
 
-                logger.info(format!("[Servidor] Login exitoso: {} ({}/{} usuarios)", username, active_count + 1, max_users));
+                logger.info(format!(
+                    "[Servidor] Login exitoso: {} ({}/{} usuarios)",
+                    username,
+                    active_count + 1,
+                    max_users
+                ));
 
                 broadcast_user_list(users, connections, logger);
 

@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use crate::client::peer::PeerInfo;
 use crate::client::rtcp::bye::ByePacket;
+use crate::client::rtcp::pli::PliPacket;
 use crate::client::rtcp::rr::{RemoteRtcpStats, RrPacket};
 use crate::client::rtcp::sr::SrPacket;
 use crate::logger::Logger;
@@ -9,9 +10,10 @@ use crate::logger::Logger;
 ///Tipos de paquetes RTCP según RFC 3550
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RtcpPacketType {
-    Sr = 200,  // Sender Report
-    Rr = 201,  // Receiver Report
-    Bye = 203, // Goodbye
+    Sr = 200,   // Sender Report
+    Rr = 201,   // Receiver Report
+    Bye = 203,  // Goodbye
+    Psfb = 206, // Payload Specific Feedback Message (RFC 4585)
 }
 
 /// TODO: documentar
@@ -74,6 +76,7 @@ pub enum RtcpPacket {
     Sr(SrPacket),
     Rr(RrPacket),
     Bye(ByePacket),
+    Pli(PliPacket),
 }
 
 impl RtcpPacket {
@@ -93,7 +96,7 @@ impl RtcpPacket {
         }
 
         let pt = bytes[1];
-        (200..=204).contains(&pt)
+        (200..=206).contains(&pt)
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -101,6 +104,7 @@ impl RtcpPacket {
             RtcpPacket::Sr(sr_packet) => sr_packet.to_bytes(),
             RtcpPacket::Rr(rr_packet) => rr_packet.to_bytes(),
             RtcpPacket::Bye(bye_packet) => bye_packet.to_bytes(),
+            RtcpPacket::Pli(pli_packet) => pli_packet.to_bytes(),
         }
     }
 
@@ -126,6 +130,7 @@ impl RtcpPacket {
             200 => RtcpPacket::Sr(SrPacket::from_bytes(bytes)),
             201 => RtcpPacket::Rr(RrPacket::from_bytes(bytes)),
             203 => RtcpPacket::Bye(ByePacket::from_bytes(bytes)),
+            206 => RtcpPacket::Pli(PliPacket::from_bytes(bytes)),
             _ => {
                 logger.error(format!("[RTCP] Packet RTCP desconocido tipo {}", pt));
                 RtcpPacket::Rr(RrPacket::from_bytes(bytes))

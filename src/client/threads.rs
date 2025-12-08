@@ -18,6 +18,7 @@ use crate::{
         },
         peer::{PeerInfo, PeerState, SharedPeerState},
         rtcp::{
+            pli::PliPacket,
             rr::{RemoteRtcpStats, RrPacket},
             rtcp::{
                 build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
@@ -35,7 +36,8 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError}, // Importante: TrySendError
-        Arc, Mutex,
+        Arc,
+        Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -87,6 +89,7 @@ pub fn vp8_thread(
     vp8_tx: Sender<Vec<u8>>,
     logger: Logger,
     video_config: VideoConfig,
+    force_keyframe: Arc<AtomicBool>,
 ) {
     let cfg = video_config;
     let mut encoder = {
@@ -128,7 +131,8 @@ pub fn vp8_thread(
                 1,
                 image,
                 EncodingDeadline::Realtime,
-                if frame_index == 0 {
+                if frame_index == 0 || force_keyframe.swap(false, Ordering::Relaxed) {
+                    logger.info("[VP8] Forzando Keyframe (PLI recibido)".to_string());
                     EncoderFrameFlags::FORCE_KF
                 } else {
                     EncoderFrameFlags::empty()
@@ -313,13 +317,17 @@ pub fn rtcp_handler_thread(
     peer_state: SharedPeerState,
     event_tx: Sender<EngineEvent>,
     logger: Logger,
+    force_keyframe: Arc<AtomicBool>,
 ) {
     for (addr, data) in rtcp_rx {
         let packet = RtcpPacket::from_bytes(&data, &logger);
         match packet {
             RtcpPacket::Bye(bye) => {
                 let ssrc = bye.ssrc;
-                logger.info(format!("[RTCP] BYE recibido desde {:?} (ssrc {})", addr, ssrc));
+                logger.info(format!(
+                    "[RTCP] BYE recibido desde {:?} (ssrc {})",
+                    addr, ssrc
+                ));
                 if let Ok(mut state) = peer_state.lock() {
                     let mut found = false;
                     if let Some(peer) = state.peers.values_mut().find(|p| p.ssrc == Some(ssrc)) {
@@ -351,7 +359,8 @@ pub fn rtcp_handler_thread(
                                 stats.cumulative_lost,
                                 stats.highest_seq,
                             ));
-                            let jitter_ms = (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0;
+                            let jitter_ms =
+                                (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0;
                             let _ = event_tx.send(EngineEvent::RtcpStats(RtcpStats {
                                 fraction_lost: 0,
                                 cumulative_lost: stats.cumulative_lost,
@@ -378,6 +387,14 @@ pub fn rtcp_handler_thread(
                         }
                     }
                 }
+            }
+            RtcpPacket::Pli(pli) => {
+                logger.info(format!(
+                    "[RTCP] PLI recibido de {:?} (Sender SSRC: {}, Media SSRC: {})",
+                    addr, pli.sender_ssrc, pli.media_ssrc
+                ));
+                // Avisamos al encoder que genere un Keyframe pronto
+                force_keyframe.store(true, Ordering::Relaxed);
             }
         }
     }
@@ -487,37 +504,71 @@ pub fn jitter_buffer_thread(
     running: Arc<AtomicBool>,
     logger: Logger,
     jitter_delay_ms: u64,
+    peer_state: SharedPeerState,
+    sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+    local_ssrc: u32,
 ) {
     let mut buffer = JitterBuffer::new(jitter_delay_ms);
     let mut cleanup_counter = 0;
     const CLEANUP_INTERVAL: u32 = 200;
 
-    logger.info(format!("[THREAD] Jitter Buffer iniciado (Buffer: {}ms)", jitter_delay_ms));
+    logger.info(format!(
+        "[THREAD] Jitter Buffer iniciado (Buffer: {}ms)",
+        jitter_delay_ms
+    ));
 
     while running.load(Ordering::SeqCst) {
         match rtp_in.recv_timeout(Duration::from_millis(5)) {
             Ok((ssrc, pkt)) => {
                 buffer.insert(ssrc, pkt);
             }
-            Err(RecvTimeoutError::Timeout) => {
-            }
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
-                logger.info("[JITTER] Canal RTP desconectado (Router murió), finalizando".to_string());
+                logger.info(
+                    "[JITTER] Canal RTP desconectado (Router murió), finalizando".to_string(),
+                );
                 break;
             }
         }
 
         while let Some((ssrc, frame, is_discontinuous)) = buffer.get_frame_ready() {
+            if is_discontinuous {
+                logger.info(format!(
+                    "[JITTER] Discontinuidad detectada SSRC {}, enviando PLI",
+                    ssrc
+                ));
+                // Enviar PLI
+                let mut addr_to_send = None;
+                if let Ok(state) = peer_state.lock() {
+                    // Buscamos el peer que tiene este SSRC
+                    // Nota: state.peers es HashMap<String, PeerInfo>
+                    // Iteramos para encontrar el SSRC
+                    for peer in state.peers.values() {
+                        if peer.ssrc == Some(ssrc) {
+                            addr_to_send = Some(peer.remote_addr);
+                            break;
+                        }
+                    }
+                }
+
+                if let Some(addr) = addr_to_send {
+                    let pli = PliPacket::new(local_ssrc, ssrc);
+                    let _ = sender_tx.send((addr, NetworkPacket::Rtcp(RtcpPacket::Pli(pli))));
+                }
+            }
+
             match frame_tx.try_send((ssrc, frame, is_discontinuous)) {
-                Ok(_) => {} 
+                Ok(_) => {}
 
                 Err(TrySendError::Full(_)) => {
                     logger.info("[JITTER WARN] Decoder lento/lleno, droppeando frame".to_string());
                 }
-                
+
                 Err(TrySendError::Disconnected(_)) => {
-                    logger.error("[JITTER CRITICAL] Decoder desconectado, finalizando hilo".to_string());
-                    return; 
+                    logger.error(
+                        "[JITTER CRITICAL] Decoder desconectado, finalizando hilo".to_string(),
+                    );
+                    return;
                 }
             }
         }
@@ -551,29 +602,37 @@ pub fn vp8_decoder_thread(
     let cfg = video_config;
     let mut consecutive_errors: HashMap<u32, u32> = HashMap::new();
     let mut waiting_for_keyframe: HashMap<u32, bool> = HashMap::new();
-    
-    let mut dropped_deltas_count: HashMap<u32, u32> = HashMap::new(); 
+
+    let mut dropped_deltas_count: HashMap<u32, u32> = HashMap::new();
     const MAX_CONSECUTIVE_ERRORS: u32 = 10;
 
     for (ssrc, frame_data, is_discontinuity) in frame_rx {
         {
             let r = remote_ssrc.lock().unwrap();
-            if Some(ssrc) != *r { continue; }
+            if Some(ssrc) != *r {
+                continue;
+            }
         }
 
         let is_keyframe = !frame_data.is_empty() && (frame_data[0] & 1) == 0;
 
         if is_discontinuity {
             if is_keyframe {
-                logger.info(format!("[DECODE] Discontinuidad superada con Keyframe (SSRC {})", ssrc));
+                logger.info(format!(
+                    "[DECODE] Discontinuidad superada con Keyframe (SSRC {})",
+                    ssrc
+                ));
                 waiting_for_keyframe.insert(ssrc, false);
                 dropped_deltas_count.insert(ssrc, 0);
             } else {
                 if !*waiting_for_keyframe.get(&ssrc).unwrap_or(&false) {
-                    logger.info(format!("[DECODE] HUECO DETECTADO. Entrando en MODO PÁNICO (Congelando UI) SSRC {}", ssrc));
+                    logger.info(format!(
+                        "[DECODE] HUECO DETECTADO. Entrando en MODO PÁNICO (Congelando UI) SSRC {}",
+                        ssrc
+                    ));
                 }
                 waiting_for_keyframe.insert(ssrc, true);
-                continue; 
+                continue;
             }
         }
 
@@ -581,14 +640,20 @@ pub fn vp8_decoder_thread(
 
         if should_wait {
             if is_keyframe {
-                logger.info(format!("[DECODE] Keyframe recibido. Video restaurado SSRC {}", ssrc));
+                logger.info(format!(
+                    "[DECODE] Keyframe recibido. Video restaurado SSRC {}",
+                    ssrc
+                ));
                 waiting_for_keyframe.insert(ssrc, false);
                 dropped_deltas_count.insert(ssrc, 0);
             } else {
                 let count = dropped_deltas_count.entry(ssrc).or_insert(0);
                 *count += 1;
                 if *count % 60 == 0 {
-                    logger.info(format!("[DECODE STATUS] Esperando Keyframe... {} Deltas ignorados (SSRC {})", count, ssrc));
+                    logger.info(format!(
+                        "[DECODE STATUS] Esperando Keyframe... {} Deltas ignorados (SSRC {})",
+                        count, ssrc
+                    ));
                 }
                 continue;
             }
@@ -608,18 +673,22 @@ pub fn vp8_decoder_thread(
 
         let decoder = map.entry(ssrc).or_insert_with(|| {
             logger.info(format!("[DECODE] Decoder VP8 iniciado SSRC {}", ssrc));
-            Decoder::new(DecoderConfig::new(vpx_rs::dec::CodecId::VP8, cfg.width, cfg.height))
-                .expect("Fallo crítico creando decoder")
+            Decoder::new(DecoderConfig::new(
+                vpx_rs::dec::CodecId::VP8,
+                cfg.width,
+                cfg.height,
+            ))
+            .expect("Fallo crítico creando decoder")
         });
 
         match decoder.decode(&frame_data) {
             Ok(mut frames) => {
-                consecutive_errors.insert(ssrc, 0); 
+                consecutive_errors.insert(ssrc, 0);
                 if let Some(decoded) = frames.next() {
                     if decoded.width() != cfg.width || decoded.height() != cfg.height {
-                         logger.error(format!("[DECODE WARN] Dimensiones inválidas."));
-                         waiting_for_keyframe.insert(ssrc, true);
-                         continue;
+                        logger.error(format!("[DECODE WARN] Dimensiones inválidas."));
+                        waiting_for_keyframe.insert(ssrc, true);
+                        continue;
                     }
 
                     if let DecodedImageData::Data8b(data) = decoded.data() {
@@ -638,7 +707,10 @@ pub fn vp8_decoder_thread(
             Err(e) => {
                 let count = consecutive_errors.entry(ssrc).or_insert(0);
                 *count += 1;
-                logger.error(format!("[DECODE ERROR] Frame corrupto ({:?}). Congelando.", e));
+                logger.error(format!(
+                    "[DECODE ERROR] Frame corrupto ({:?}). Congelando.",
+                    e
+                ));
                 waiting_for_keyframe.insert(ssrc, true);
             }
         }

@@ -16,12 +16,18 @@ fn main() -> io::Result<()> {
 
     let server_addr = format!("0.0.0.0:{}", port_num);
 
-    logger.info(format!("Config cargada -> Puerto: {}, Max Users: {}, Log: {}", port_num, max_users, log_enabled));
-    logger.info(format!("Iniciando servidor en {}", server_addr));
+    logger.info(format!(
+        "Config cargada -> Puerto: {}, Max Users: {}, Log: {}",
+        port_num, max_users, log_enabled
+    ));
+    // logger.info(format!("Iniciando servidor en {}", server_addr));
 
     match local_ip_address::local_ip() {
         Ok(my_local_ip) => {
-            logger.info(format!("IP Local detectada: {:?}:{}", my_local_ip, port_num));
+            logger.info(format!(
+                "IP Local detectada: {:?}:{}",
+                my_local_ip, port_num
+            ));
         }
         Err(_) => {
             logger.error("No se pudo detectar la IP local automáticamente.".to_string());

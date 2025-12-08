@@ -84,6 +84,7 @@ pub struct RtcEngine {
     // --- Configuración (NUEVO) ---
     pub video_config: VideoConfig,
     pub jitter_delay_ms: u64,
+    pub force_keyframe: Arc<AtomicBool>,
 }
 
 impl RtcEngine {
@@ -138,6 +139,7 @@ impl RtcEngine {
             local_stats: Arc::new(Mutex::new(LocalRtcpStats::default())),
             video_config,    // Guardamos
             jitter_delay_ms, // Guardamos
+            force_keyframe: Arc::new(AtomicBool::new(false)),
         };
 
         let receivers = Receivers {
@@ -211,6 +213,7 @@ impl RtcEngine {
         // Extraemos configuración para los closures
         let video_config = self.video_config;
         let jitter_delay = self.jitter_delay_ms;
+        let force_keyframe = self.force_keyframe.clone();
 
         // --------- envío ----------
 
@@ -218,7 +221,8 @@ impl RtcEngine {
         {
             let tx = self.vp8_tx.clone();
             let l = logger.clone();
-            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config));
+            let fk = force_keyframe.clone();
+            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config, fk));
         }
 
         // Packetizer RTP (Pasamos config)
@@ -335,15 +339,29 @@ impl RtcEngine {
             let peer_state = self.peer_state.clone();
             let event_tx = event_tx.clone();
             let l = logger.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l));
+            let fk = force_keyframe.clone();
+            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk));
         }
 
         // Thread del jitter buffer (Pasamos delay parametrizado)
         {
             let running = running.clone();
             let l = logger.clone();
+            let peer_state = self.peer_state.clone();
+            let sender_tx = self.sender_tx.clone();
+            let local_ssrc = self.connection.rtp_session.ssrc();
+
             std::thread::spawn(move || {
-                jitter_buffer_thread(jitter_rx, frame_tx, running, l, jitter_delay);
+                jitter_buffer_thread(
+                    jitter_rx,
+                    frame_tx,
+                    running,
+                    l,
+                    jitter_delay,
+                    peer_state,
+                    sender_tx,
+                    local_ssrc,
+                );
             });
         }
 
