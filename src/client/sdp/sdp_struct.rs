@@ -51,10 +51,18 @@ pub struct Sdp {
     pub session_name: String,
     pub start_time: String,
     pub stop_time: String,
+
+    // VIDEO / DATA 
     pub media_type: String,
     pub media_port: u16,
     pub media_proto: String,
     pub media_fmt: String,
+    
+    // AUDIO
+    pub audio_port: u16,
+    pub audio_proto: String,
+    pub audio_fmt: String,
+
     pub connection_address: String,
     pub ice_ufrag: String,
     pub ice_pwd: String,
@@ -136,10 +144,15 @@ impl Sdp {
             start_time: "0".into(),
             stop_time: "0".into(),
 
-            media_type: "application".into(),
+            media_type: "video".into(),
             media_port: port,
-            media_proto: "UDP".into(),
-            media_fmt: "0".into(),
+            media_proto: "RTP/SAVP".into(),
+            media_fmt: "96".into(), // VP8
+
+            audio_port: port,
+            audio_proto: "RTP/SAVP".into(),
+            audio_fmt: "111".into(), // Opus
+
 
             connection_address: local_ip.to_string(),
 
@@ -171,6 +184,9 @@ impl Sdp {
             media_port: 0,
             media_proto: String::new(),
             media_fmt: String::new(),
+            audio_port: 0,
+            audio_proto: String::new(),
+            audio_fmt: String::new(),
             connection_address: String::new(),
             ice_ufrag: String::new(),
             ice_pwd: String::new(),
@@ -197,11 +213,25 @@ impl fmt::Display for Sdp {
         )?;
         writeln!(f, "s={}", self.session_name)?;
         writeln!(f, "t={} {}", self.start_time, self.stop_time)?;
+        // -------- VIDEO --------
         writeln!(
             f,
             "m={} {} {} {}",
             self.media_type, self.media_port, self.media_proto, self.media_fmt
         )?;
+        writeln!(f, "a=rtpmap:96 VP8/90000")?;
+        writeln!(f, "a=sendrecv")?;
+
+        // -------- AUDIO --------
+        writeln!(
+            f,
+            "m=audio {} {} {}",
+            self.audio_port, self.audio_proto, self.audio_fmt
+        )?;
+        writeln!(f, "a=rtpmap:111 opus/48000/2")?;
+        writeln!(f, "a=fmtp:111 minptime=10;useinbandfec=1")?;
+        writeln!(f, "a=sendrecv")?;
+
 
         writeln!(f, "a=fingerprint:SHA-256 {}\n", self.fingerprint)?;
         writeln!(f, "c=IN IP4 {}", self.connection_address)?;
