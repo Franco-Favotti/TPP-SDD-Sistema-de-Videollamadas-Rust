@@ -22,6 +22,8 @@ ctr = "0.9"
 tokio = "1.48.0"
 async-trait = "0.1"
 native-tls = "0.2"
+cpal = "0.15"
+opus = "0.3"
 
 [lib]
 name = "room_rtc"
