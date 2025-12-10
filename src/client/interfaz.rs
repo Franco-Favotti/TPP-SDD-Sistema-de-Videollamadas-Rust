@@ -107,6 +107,7 @@ impl GuiApp {
             ui_receivers.local_rx,
             ui_receivers.remote_rx,
             event_rx,
+            call.engine.clone(),
             self.logger.clone(),
         ));
 
