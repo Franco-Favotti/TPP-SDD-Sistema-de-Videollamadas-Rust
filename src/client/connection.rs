@@ -12,7 +12,10 @@ use crate::{client::sdp::Sdp, errors::Error};
 #[derive(Clone)]
 pub struct Connection {
     pub sdp_local: Sdp,
-    pub rtp_session: Arc<RtpSession>,
+
+    pub rtp_session_video: Arc<RtpSession>,
+    pub rtp_session_audio: Arc<RtpSession>,
+    
     pub socket: Arc<UdpSocket>,
     pub username: String,
     pub dtls_cert: DtlsCertificateWrapper,
@@ -112,23 +115,37 @@ impl Connection {
             sdp_local.add_candidate(pub_ip, pub_port, "srflx", &logger);
         }
 
-        let ssrc = RtpSession::generate_ssrc();
-        let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
+        // SSRC independiente para video y audio
+        let video_ssrc = RtpSession::generate_ssrc();
+        let audio_ssrc = RtpSession::generate_ssrc();
+
+        // Video usa clock 90kHz (estándar RTP video)
+        let rtp_session_video = Arc::new(RtpSession::new(video_ssrc, 90_000));
+
+        // Audio usa clock 48kHz (Opus)
+        let rtp_session_audio = Arc::new(RtpSession::new(audio_ssrc, 48_000));
+
+        logger.info(format!("[RTP] SSRC Video: {}", video_ssrc));
+        logger.info(format!("[RTP] SSRC Audio: {}", audio_ssrc));
+
 
         logger.info("\n╔═══════════════════════════════════════════════════════════╗".to_string());
         logger.info("║          TU SDP LOCAL (Generado automáticamente)          ║".to_string());
         logger.info("╚═══════════════════════════════════════════════════════════╝\n".to_string());
         logger.info(format!("\nSDP local generado:\n{}", sdp_local));
-        logger.info(format!("[RTP] SSRC generado: {}\n", ssrc));
+        logger.info(format!("[RTP] SSRC Video generado: {}\n", video_ssrc));
+        logger.info(format!("[RTP] SSRC Audio generado: {}\n", audio_ssrc));
 
         Ok(Connection {
             sdp_local,
-            rtp_session,
+            rtp_session_video,
+            rtp_session_audio,
             socket,
             username,
             dtls_cert,
             logger,
         })
+
     }
 
     pub fn set_username(&mut self, username: String) {
