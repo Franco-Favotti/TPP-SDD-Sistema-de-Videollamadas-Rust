@@ -1,4 +1,4 @@
-use crate::client::call::rtc_engine::{EngineEvent, RtcpSource, RtcpStats};
+use crate::client::call::rtc_engine::{EngineEvent, RtcEngine, RtcpSource, RtcpStats};
 use crate::client::camera::CameraController;
 use crate::client::camera::RgbFrame;
 use crate::client::peer::SharedPeerState;
@@ -23,6 +23,9 @@ pub struct VideoScreen {
     event_rx: Receiver<EngineEvent>,
     last_notification: Option<(String, Instant)>,
 
+    engine: Arc<RtcEngine>,
+    is_muted: bool,
+
     close_requested: bool,
     logger: Logger,
     sr_stats: Option<RtcpStats>,
@@ -36,6 +39,7 @@ impl VideoScreen {
         local_rx: Receiver<RgbFrame>,
         remote_rx: Receiver<RgbFrame>,
         event_rx: Receiver<EngineEvent>,
+        engine: Arc<RtcEngine>,
         logger: Logger,
     ) -> Self {
         Self {
@@ -50,6 +54,9 @@ impl VideoScreen {
 
             event_rx,
             last_notification: None,
+
+            engine,
+            is_muted: false,
 
             close_requested: false,
             logger,
@@ -133,13 +140,33 @@ impl VideoScreen {
 
     fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.horizontal(|ui| {
+            // -------- CAMARA ON / OFF --------
             if ui.button("Camara ON").clicked() {
                 self.camera_controller.start_camera();
                 self.status = "Camara: ON".to_string();
             }
+
             if ui.button("Camara OFF").clicked() {
                 self.camera_controller.stop_camera();
                 self.status = "Camara: OFF".to_string();
+            }
+
+            // -------- MUTE / UNMUTE --------
+            let mute_label = if self.is_muted {
+                "Unmute"
+            } else {
+                "Mute"
+            };
+
+            if ui.button(mute_label).clicked() {
+                self.is_muted = !self.is_muted;
+                self.engine.set_audio_mute(self.is_muted);
+
+                if self.is_muted {
+                    self.status = "Micrófono muteado".to_string();
+                } else {
+                    self.status = "Micrófono activo".to_string();
+                }
             }
 
             if ui.button("Finalizar llamada").clicked() {
@@ -147,6 +174,8 @@ impl VideoScreen {
             }
         });
     }
+
+
 
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
         // LOCAL
