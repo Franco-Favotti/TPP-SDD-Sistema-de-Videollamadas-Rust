@@ -2,15 +2,16 @@ use vpx_rs::{
     DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig, EncoderFrameFlags,
     EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
-
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use opus::{Application, Channels, Encoder as OpusEncoder, Decoder as OpusDecoder};
 use crate::{
     client::{
         call::{
             jitter_buffer::JitterBuffer,
-            rtc_engine::{EngineEvent, RtcpSource, RtcpStats},
+            rtc_engine::{EngineEvent, RtcpMediaKind, RtcpSource, RtcpStats},
         },
         camera::{
-            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VideoConfig,
+            CameraController, RgbFrame, VideoConfig, i420_to_rgb_vpx, rgb_to_i420, start_camera
         },
         packets::{
             network::NetworkPacket,
@@ -21,8 +22,7 @@ use crate::{
             pli::PliPacket,
             rr::{RemoteRtcpStats, RrPacket},
             rtcp::{
-                build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
-                RtcpPacketType,
+                RtcpHeader, RtcpPacket, RtcpPacketType, build_reception_reports, now_ntp, update_remote_rtcp_stats
             },
             sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
         },
@@ -218,13 +218,15 @@ pub fn socket_reader_thread(
 
 pub fn packet_router_thread(
     route_rx: Receiver<(SocketAddr, Vec<u8>)>,
-    rtp_tx: Sender<(SocketAddr, Vec<u8>)>,
+    rtp_video_tx: Sender<(SocketAddr, Vec<u8>)>,
+    rtp_audio_tx: Sender<(SocketAddr, Vec<u8>)>,
     rtcp_tx: Sender<(SocketAddr, Vec<u8>)>,
     stun_tx: Sender<(SocketAddr, Vec<u8>)>,
     peer_state: SharedPeerState,
     logger: Logger,
 ) {
     for (addr, data) in route_rx {
+        // ---------------- STUN ----------------
         if data.len() >= 20 {
             let c0 = data[0];
             let c1 = data[1];
@@ -233,6 +235,7 @@ pub fn packet_router_thread(
                 continue;
             }
         }
+        // ---------------- DTLS ----------------
         if !data.is_empty() && data[0] >= 20 && data[0] <= 63 {
             if let Ok(state) = peer_state.lock() {
                 if let Some(peer) = state.get_peer_by_addr(&addr) {
@@ -243,12 +246,28 @@ pub fn packet_router_thread(
             }
             continue;
         }
+        // ---------------- RTCP ----------------
         if RtcpPacket::is_rtcp(&data) {
             let _ = rtcp_tx.send((addr, data));
             continue;
         }
+        // ---------------- RTP (DEMUX AUDIO / VIDEO) ----------------
         if RtpPacket::is_rtp(&data) {
-            let _ = rtp_tx.send((addr, data));
+            if let Ok(rtp) = RtpPacket::from_bytes(&data){
+                match rtp.header.payload_type {
+                    111 => {
+                        // Opus → AUDIO
+                        let _ = rtp_audio_tx.send((addr, data));
+                    }
+                    _ => {
+                        // Todo lo demás → VIDEO
+                        let _ = rtp_video_tx.send((addr, data));
+                    }
+                }
+            } else {
+                // Si no se puede parsear, lo mandamos a video para no romper compatibilidad
+                let _ = rtp_video_tx.send((addr, data));
+            }
             continue;
         }
         logger.info(format!("[Router] Paquete desconocido de {}", addr));
@@ -277,12 +296,34 @@ pub fn rtcp_sender_thread(
         }
 
         let stats = local_stats.lock().unwrap();
-        let send_sr = stats.packets_sent > 0;
+        let _send_sr = stats.packets_sent > 0;
+
 
         for peer in peers {
             let report_blocks = build_reception_reports(&peer);
 
-            if send_sr {
+            // 1. SIEMPRE enviamos RR
+            if !report_blocks.is_empty() {
+                let rr = RrPacket {
+                    header: RtcpHeader {
+                        version: 2,
+                        padding: false,
+                        report_count: report_blocks.len() as u8,
+                        packet_type: RtcpPacketType::Rr,
+                        length: 0,
+                    },
+                    ssrc: local_ssrc,
+                    reports: report_blocks.clone(),
+                };
+
+                let _ = sender_tx.send((
+                    peer.remote_addr,
+                    NetworkPacket::Rtcp(RtcpPacket::Rr(rr)),
+                ));
+            }
+
+            // 2. SOLO enviamos SR si efectivamente somos sender
+            if stats.packets_sent > 0 {
                 let sr = SrPacket {
                     header: RtcpHeader {
                         version: 2,
@@ -300,23 +341,15 @@ pub fn rtcp_sender_thread(
                     },
                     reports: report_blocks,
                 };
-                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Sr(sr))));
-            } else {
-                let rr = RrPacket {
-                    header: RtcpHeader {
-                        version: 2,
-                        padding: false,
-                        report_count: report_blocks.len() as u8,
-                        packet_type: RtcpPacketType::Rr,
-                        length: 0,
-                    },
-                    ssrc: local_ssrc,
-                    reports: report_blocks,
-                };
-                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Rr(rr))));
+
+                let _ = sender_tx.send((
+                    peer.remote_addr,
+                    NetworkPacket::Rtcp(RtcpPacket::Sr(sr)),
+                ));
             }
-        }
+        }        
     }
+    
 }
 
 pub fn rtcp_handler_thread(
@@ -374,27 +407,50 @@ pub fn rtcp_handler_thread(
                                 highest_seq: stats.highest_seq,
                                 jitter_ms,
                                 source: RtcpSource::Sr,
+                                media: if stats.clock_rate == 48_000 {
+                                    RtcpMediaKind::Audio
+                                } else {
+                                    RtcpMediaKind::Video
+                                },
                             }));
+
                         }
                     }
                 }
             }
             RtcpPacket::Rr(rr) => {
                 if let Ok(mut state) = peer_state.lock() {
-                    if let Some(_peer) = state.get_peer_by_addr_mut(&addr) {
+                    if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+
+                        let clock_rate = peer
+                            .remote_stats
+                            .as_ref()
+                            .map(|s| s.clock_rate)
+                            .unwrap_or(90_000); // fallback seguro
+
                         for report in &rr.reports {
-                            let jitter_ms = (report.jitter as f64 / 90000.0) * 1000.0;
+                            let jitter_ms =
+                                (report.jitter as f64 / clock_rate as f64) * 1000.0;
+
                             let _ = event_tx.send(EngineEvent::RtcpStats(RtcpStats {
                                 fraction_lost: report.fraction_lost,
                                 cumulative_lost: report.cumulative_lost,
                                 highest_seq: report.highest_seq,
                                 jitter_ms,
                                 source: RtcpSource::Rr,
+                                media: if clock_rate == 48_000 {
+                                    RtcpMediaKind::Audio
+                                } else {
+                                    RtcpMediaKind::Video
+                                },
                             }));
+
                         }
                     }
                 }
             }
+
+
             RtcpPacket::Pli(pli) => {
                 logger.info(format!(
                     "[RTCP] PLI recibido de {:?} (Sender SSRC: {}, Media SSRC: {})",
@@ -453,17 +509,19 @@ pub fn rtp_handler_thread(
             Ok(p) => p,
             Err(_) => continue,
         };
+
         let ssrc = pkt.header.ssrc;
+        let seq = pkt.header.sequence_number;
+        let timestamp = pkt.header.timestamp;
+        let arrival = Instant::now();
+
         {
             let mut r = remote_ssrc.lock().unwrap();
             if r.is_none() {
                 *r = Some(ssrc);
-                logger.info(format!("[RTP] SSRC remoto asignado: {}", ssrc));
+                logger.info(format!("[RTP] SSRC remoto asignado (VIDEO): {}", ssrc));
             }
         }
-        let seq = pkt.header.sequence_number;
-        let timestamp = pkt.header.timestamp;
-        let arrival = Instant::now();
 
         {
             let mut state = peer_state.lock().unwrap();
@@ -471,6 +529,7 @@ pub fn rtp_handler_thread(
                 if peer.ssrc != Some(ssrc) {
                     peer.ssrc = Some(ssrc);
                 }
+
                 if peer.remote_stats.is_none() {
                     peer.remote_stats = Some(RemoteRtcpStats {
                         base_seq: seq as u32,
@@ -481,28 +540,32 @@ pub fn rtp_handler_thread(
                         transit: 0,
                         last_sr_ntp: 0,
                         last_sr_arrival: arrival,
-                        clock_rate: 90_000,
+                        clock_rate: 90_000, // ✅ VIDEO
                         first_arrival: arrival,
                         first_rtp_timestamp: timestamp,
                     });
                 }
+
                 if let Some(stats) = peer.remote_stats.as_mut() {
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
                 }
+
                 if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
                     if let Some(ctx) = ctx_opt.as_mut() {
                         let header_bytes = pkt.header.to_bytes();
-                        if let Err(e) = ctx.unprotect(&mut pkt.payload, &header_bytes) {
-                            logger.error(format!("[SRTP] ERROR: {}", e));
+                        if ctx.unprotect(&mut pkt.payload, &header_bytes).is_err() {
+                            logger.error("[SRTP] ERROR VIDEO".to_string());
                             continue;
                         }
                     }
                 }
             }
         }
+
         let _ = jitter_tx.send((ssrc, pkt));
     }
-    logger.info("[THREAD] El thread rtp_handler termino correctamente".to_string());
+
+    logger.info("[THREAD] El thread rtp_handler (VIDEO) terminó".to_string());
 }
 
 pub fn jitter_buffer_thread(
@@ -722,4 +785,272 @@ pub fn vp8_decoder_thread(
         }
     }
     logger.info("[THREAD] Decoder thread finalizado".to_string());
+}
+
+//* Audio */
+
+// Captura de micrófono → PCM i16
+pub fn audio_capture_thread(
+    running: Arc<AtomicBool>,
+    audio_muted: Arc<AtomicBool>, 
+    pcm_tx: Sender<Vec<i16>>,
+    logger: Logger,
+) {
+    std::thread::spawn(move || {
+        let host = cpal::default_host();
+        let device = match host.default_input_device() {
+            Some(d) => d,
+            None => {
+                logger.error("[AUDIO] No input device".to_string());
+                return;
+            }
+        };
+
+        let config = device
+            .default_input_config()
+            .expect("No se pudo obtener config de audio");
+
+        let running_cl = running.clone();
+
+        let stream = device
+            .build_input_stream(
+                &config.into(),
+                move |data: &[i16], _| {
+                    if running.load(Ordering::SeqCst) && !audio_muted.load(Ordering::SeqCst) {
+                        let _ = pcm_tx.send(data.to_vec());
+                    }
+                },
+                move |err| {
+                    eprintln!("[AUDIO] input error: {:?}", err);
+                },
+                None,
+            )
+            .expect("No se pudo crear stream de audio");
+
+        stream.play().unwrap();
+
+        while running_cl.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
+// Opus encoder thread
+pub fn opus_encoder_thread(
+    pcm_rx: Receiver<Vec<i16>>,
+    opus_tx: Sender<Vec<u8>>,
+    logger: Logger,
+) {
+    std::thread::spawn(move || {
+        let mut encoder =
+            OpusEncoder::new(48_000, Channels::Mono, Application::Voip)
+                .expect("No se pudo crear encoder Opus");
+
+        const FRAME_SIZE: usize = 960;
+
+        let mut pcm_buffer: Vec<i16> = Vec::new();
+
+        for pcm in pcm_rx {
+            pcm_buffer.extend_from_slice(&pcm);
+
+            while pcm_buffer.len() >= FRAME_SIZE {
+                let frame: Vec<i16> = pcm_buffer.drain(..FRAME_SIZE).collect();
+
+                let mut output = vec![0u8; 4000];
+                match encoder.encode(&frame, &mut output) {
+                    Ok(len) => {
+                        output.truncate(len);
+                        let _ = opus_tx.send(output);
+                    }
+                    Err(e) => {
+                        logger.error(format!("[OPUS] Error: {:?}", e));
+                    }
+                }
+            }
+        }
+    });
+}
+
+//  Packetizer RTP para AUDIO
+pub fn rtp_audio_packetizer_thread(
+    opus_rx: Receiver<Vec<u8>>,
+    rtp_tx: Sender<Vec<RtpPacket>>,
+    rtp_session: Arc<RtpSession>,
+    audio_muted: Arc<AtomicBool>, 
+    logger: Logger,
+) {
+    std::thread::spawn(move || {
+        const FRAME_SAMPLES: u32 = 960; // 20ms @ 48kHz
+
+        for opus in opus_rx {
+            
+            if audio_muted.load(Ordering::SeqCst) {
+                continue;
+            }
+
+            let mut pkt = rtp_session.create_packet(opus);
+
+            pkt.header.payload_type = 111; // Opus
+            pkt.header.marker = true;
+            pkt.header.timestamp = rtp_session.current_timestamp();
+
+            rtp_session.advance_timestamp(FRAME_SAMPLES);
+
+            let _ = rtp_tx.send(vec![pkt]);
+        }
+
+        logger.info("[AUDIO] RTP Audio packetizer detenido".to_string());
+    });
+}
+
+// RTP -> Opus
+pub fn rtp_handler_thread_audio(
+    rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    opus_tx: Sender<Vec<u8>>,
+    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    std::thread::spawn(move || {
+        for (addr, data) in rtp_rx {
+            let mut pkt = match RtpPacket::from_bytes(&data) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+
+            let _ssrc = pkt.header.ssrc;
+            let seq = pkt.header.sequence_number;
+            let timestamp = pkt.header.timestamp;
+            let arrival = Instant::now();
+
+            // EGISTRO DE STATS PARA AUDIO CON CLOCK 48k
+            if let Ok(mut state) = peer_state.lock() {
+                if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                    if peer.remote_stats.is_none() {
+                        peer.remote_stats = Some(RemoteRtcpStats {
+                            base_seq: seq as u32,
+                            highest_seq: seq as u32,
+                            packets_received: 0,
+                            cumulative_lost: 0,
+                            jitter: 0,
+                            transit: 0,
+                            last_sr_ntp: 0,
+                            last_sr_arrival: arrival,
+                            clock_rate: 48_000,
+                            first_arrival: arrival,
+                            first_rtp_timestamp: timestamp,
+                        });
+                    }
+
+                    if let Some(stats) = peer.remote_stats.as_mut() {
+                        update_remote_rtcp_stats(stats, seq, timestamp, arrival);
+                    }
+
+                    // SRTP unprotect
+                    if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                        if let Some(ctx) = ctx_opt.as_mut() {
+                            let header_bytes = pkt.header.to_bytes();
+                            if ctx.unprotect(&mut pkt.payload, &header_bytes).is_err() {
+                                logger.error("[AUDIO] Error SRTP unprotect".to_string());
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let _ = opus_tx.send(pkt.payload);
+        }
+
+        logger.info("[AUDIO] RTP audio handler detenido".to_string());
+    });
+}
+
+// Opus -> PCM
+pub fn opus_decoder_thread(
+    opus_rx: Receiver<Vec<u8>>,
+    pcm_tx: Sender<Vec<i16>>,
+    logger: Logger,
+) {
+    std::thread::spawn(move || {
+        let mut decoder =
+            OpusDecoder::new(48_000, Channels::Mono) // 44_100 hz para probar
+                .expect("No se pudo crear decoder Opus");
+
+        let mut output = vec![0i16; 1920];
+
+        for opus in opus_rx {
+            match decoder.decode(&opus, &mut output, false) {
+                Ok(len) => {
+                    let pcm = output[..len].to_vec();
+                    let _ = pcm_tx.send(pcm);
+                }
+                Err(e) => {
+                    logger.error(format!("[OPUS] Decode error: {:?}", e));
+                }
+            }
+        }
+
+        logger.info("[AUDIO] Opus decoder detenido".to_string());
+    });
+}
+
+// PCM -> Parlantes
+pub fn audio_playback_thread(
+    pcm_rx: Receiver<Vec<i16>>,
+    running: Arc<AtomicBool>,
+    logger: Logger,
+) {
+    std::thread::spawn(move || {
+        let host = cpal::default_host();
+        let device = match host.default_output_device() {
+            Some(d) => d,
+            None => {
+                logger.error("[AUDIO] No output device".to_string());
+                return;
+            }
+        };
+
+        let config = device
+            .default_output_config()
+            .expect("No se pudo obtener config salida");
+
+        let running_cl = running.clone();
+        let mut playback_buffer: Vec<i16> = Vec::new();
+
+        let stream = device.build_output_stream(
+            &config.into(),
+            move |data: &mut [i16], _| {
+                if !running_cl.load(Ordering::SeqCst) {
+                    for s in data.iter_mut() {
+                        *s = 0;
+                    }
+                    return;
+                }
+
+                while let Ok(pcm) = pcm_rx.try_recv() {
+                    playback_buffer.extend_from_slice(&pcm);
+                }
+
+                let n = data.len().min(playback_buffer.len());
+
+                data[..n].copy_from_slice(&playback_buffer[..n]);
+
+                for s in data[n..].iter_mut() {
+                    *s = 0;
+                }
+
+                playback_buffer.drain(..n);
+            },
+            move |err| {
+                eprintln!("[AUDIO] output error: {:?}", err);
+            },
+            None,
+        ).unwrap();
+
+        stream.play().unwrap();
+
+        while running.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
 }
