@@ -273,7 +273,7 @@ impl PeerState {
                         // 2. Recibir paquetes DTLS del canal (enviados por router)
                         // Calcular timeout para recv
                         let now = Instant::now();
-                        let timeout_duration = if let Some(timeout_instant) = next_timeout {
+                        let timeout_duration = if let Some(timeout_instant) = next_timeout{
                             if timeout_instant > now {
                                 timeout_instant - now
                             } else {

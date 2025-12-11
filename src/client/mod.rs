@@ -1,6 +1,5 @@
 pub mod call;
 pub mod camera;
-pub mod commands;
 pub mod connection;
 pub mod crypto;
 pub mod ice;
