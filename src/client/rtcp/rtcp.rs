@@ -226,22 +226,21 @@ pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
 pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
     let mut blocks = Vec::new();
 
-    if let Some(stats) = &peer.remote_stats {
-        if let Some(ssrc) = peer.ssrc {
-            blocks.push(ReceptionReportBlock {
-                ssrc,
-                fraction_lost: calc_fraction_lost(stats),
-                cumulative_lost: stats.cumulative_lost,
-                highest_seq: stats.highest_seq,
-                jitter: stats.jitter,
-                lsr: stats.last_sr_ntp,
-                dlsr: compute_dlsr(stats),
-            });
-        }
+    for (ssrc, stats) in &peer.remote_stats {
+        blocks.push(ReceptionReportBlock {
+            ssrc: *ssrc,
+            fraction_lost: calc_fraction_lost(stats),
+            cumulative_lost: stats.cumulative_lost,
+            highest_seq: stats.highest_seq,
+            jitter: stats.jitter,
+            lsr: stats.last_sr_ntp,
+            dlsr: compute_dlsr(stats),
+        });
     }
 
     blocks
 }
+
 
 // #[cfg(test)]
 // mod tests {

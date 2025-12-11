@@ -251,10 +251,9 @@ impl RtcEngine {
             self.logger
                 .info(format!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr));
 
-            if let Some(ssrc) = peer.ssrc {
-                self.logger
-                    .info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
-                let _ = self.event_tx.send(EngineEvent::Bye(ssrc));
+            for ssrc in &peer.ssrcs {
+                self.logger.info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
+                let _ = self.event_tx.send(EngineEvent::Bye(*ssrc));
             }
         }
     }

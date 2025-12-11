@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::{SocketAddr, UdpSocket},
     sync::{Arc, Mutex},
     thread,
@@ -19,6 +19,11 @@ pub struct PeerId(pub String);
 
 use crate::client::crypto::srtp::SrtpContext;
 
+/// **Cambios principales:**
+/// - `ssrc` (Option<u32>) => `ssrcs` (HashSet<u32>) para soportar múltiples SSRCs (audio + video).
+/// - `remote_stats` (Option<RemoteRtcpStats>) => `remote_stats` (HashMap<u32, RemoteRtcpStats>)
+///   para mantener estadísticas por SSRC.
+
 #[derive(Debug, Clone)]
 pub struct PeerInfo {
     pub id: PeerId,
@@ -26,9 +31,15 @@ pub struct PeerInfo {
     pub ice_ufrag: String,
     pub last_seen: Instant,
     pub is_active: bool,
-    pub ssrc: Option<u32>,
+
+    /// Conjunto de SSRCs que este peer está enviando (puede ser audio y video).
+    pub ssrcs: HashSet<u32>,
+
     pub ice_agent: Option<Arc<IceAgent>>,
-    pub remote_stats: Option<RemoteRtcpStats>,
+
+    /// Estadísticas remotas por SSRC (key = SSRC).
+    pub remote_stats: HashMap<u32, RemoteRtcpStats>,
+
     pub srtp_context: Arc<Mutex<Option<SrtpContext>>>,
     pub dtls_tx: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
 }
@@ -98,9 +109,9 @@ impl PeerState {
             ice_ufrag: remote_sdp.ice_ufrag.clone(),
             last_seen: Instant::now(),
             is_active: false,
-            ssrc: None,
+            ssrcs: HashSet::new(),
             ice_agent: Some(ice_agent.clone()),
-            remote_stats: None,
+            remote_stats: HashMap::new(),
             srtp_context,
             dtls_tx: Some(dtls_tx),
         };
@@ -280,20 +291,49 @@ impl PeerState {
         self.peers.values_mut().find(|p| p.remote_addr == *addr)
     }
 
+    /// Busca un peer que tenga registrado el SSRC especificado.
     pub fn get_peer_by_ssrc(&self, ssrc: u32) -> Option<&PeerInfo> {
-        self.peers.values().find(|p| {
-            if let Some(peer_ssrc) = p.ssrc {
-                peer_ssrc == ssrc
-            } else {
-                false
-            }
-        })
+        self.peers.values().find(|p| p.ssrcs.contains(&ssrc))
     }
 
+    /// Añade un SSRC al peer identificado por `peer_id`.
+    /// Si el SSRC no existía, inicializa una entrada vacía de RemoteRtcpStats para ese SSRC.
     pub fn set_peer_ssrc(&mut self, peer_id: &PeerId, ssrc: u32) {
         if let Some(peer) = self.peers.get_mut(peer_id) {
-            peer.ssrc = Some(ssrc);
+            if peer.ssrcs.insert(ssrc) {
+                // solo si fue insertado nuevo: inicializamos stats vacías para ese ssrc
+                peer.remote_stats.entry(ssrc).or_insert_with(|| RemoteRtcpStats {
+                    base_seq: 0,
+                    highest_seq: 0,
+                    packets_received: 0,
+                    cumulative_lost: 0,
+                    jitter: 0,
+                    transit: 0,
+                    last_sr_ntp: 0,
+                    last_sr_arrival: Instant::now(),
+                    clock_rate: 90_000, // por defecto video (puedes ajustar luego si es audio)
+                    first_arrival: Instant::now(),
+                    first_rtp_timestamp: 0,
+                });
+            }
         }
+    }
+
+    /// Obtiene mutable reference a las RemoteRtcpStats para un ssrc dado, si existe.
+    pub fn get_remote_stats_mut(&mut self, ssrc: u32) -> Option<&mut RemoteRtcpStats> {
+        // buscamos el peer que tenga ese ssrc
+        if let Some(peer) = self.peers.values_mut().find(|p| p.ssrcs.contains(&ssrc)) {
+            return peer.remote_stats.get_mut(&ssrc);
+        }
+        None
+    }
+
+    /// Obtiene referencia a RemoteRtcpStats para un ssrc dado, si existe.
+    pub fn get_remote_stats(&self, ssrc: u32) -> Option<&RemoteRtcpStats> {
+        if let Some(peer) = self.peers.values().find(|p| p.ssrcs.contains(&ssrc)) {
+            return peer.remote_stats.get(&ssrc);
+        }
+        None
     }
 
     pub fn get_active_peers(&self) -> Vec<&PeerInfo> {
