@@ -155,7 +155,7 @@ impl PeerState {
                     dtls.set_active(is_client);
 
                     let mut out_buf = vec![0u8; 2048];
-                    let mut next_timeout: Option<Instant> = None;
+                    let mut next_timeout: Option<Instant>;
 
                     logger_clone.info("[DTLS] Iniciando handshake".to_string());
 
@@ -295,7 +295,7 @@ impl PeerState {
                             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                                 // Timeout en recv - verificar si necesitamos manejar timeout de DTLS
                                 let now = Instant::now();
-                                if let Some(timeout_instant) = next_timeout {
+                                if let Some(timeout_instant) = next_timeout{
                                     if now >= timeout_instant {
                                         if let Err(e) = dtls.handle_timeout(now) {
                                             logger_clone
