@@ -336,8 +336,8 @@ impl UserListScreen {
                     });
 
                 ui.add_space(20.0);
-                if ui.button("Forzar Actualización").clicked() {
-                    self.request_initial_list();
+                if ui.button("Salir").clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
         });
