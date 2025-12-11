@@ -1,27 +1,25 @@
-use aes::cipher::{KeyIvInit, StreamCipher};
-use hmac::{Hmac, Mac};
-use sha1::Sha1;
+use aes_gcm::{
+    aead::{Aead, KeyInit, Payload},
+    Aes256Gcm, Nonce,
+};
 use std::collections::HashMap;
 
 use crate::logger::Logger;
 
-type Aes128Ctr128BE = ctr::Ctr128BE<aes::Aes128>;
-type HmacSha1 = Hmac<Sha1>;
-
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SrtpContext {
     pub local_master_key: Vec<u8>,
     pub local_master_salt: Vec<u8>,
     pub remote_master_key: Vec<u8>,
     pub remote_master_salt: Vec<u8>,
 
-    // Claves de sesión derivadas (RFC 3711)
-    pub local_cipher_key: Vec<u8>,
-    pub local_auth_key: Vec<u8>,
-    pub local_salt_key: Vec<u8>,
-    pub remote_cipher_key: Vec<u8>,
-    pub remote_auth_key: Vec<u8>,
-    pub remote_salt_key: Vec<u8>,
+    // Instancias de cifrado (AES-256-GCM)
+    local_cipher: Aes256Gcm,
+    remote_cipher: Aes256Gcm,
+
+    // Salts  (12 bytes para GCM)
+    local_salt_key: Vec<u8>,
+    remote_salt_key: Vec<u8>,
 
     // Contadores de ciclo (Rollover)
     pub local_roc: u32,
@@ -34,6 +32,15 @@ pub struct SrtpContext {
     pub logger: Logger,
 }
 
+impl std::fmt::Debug for SrtpContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SrtpContext")
+            .field("local_roc", &self.local_roc)
+            .field("local_last_seq", &self.local_last_seq)
+            .finish()
+    }
+}
+
 impl SrtpContext {
     pub fn new(
         local_master_key: Vec<u8>,
@@ -42,32 +49,28 @@ impl SrtpContext {
         remote_master_salt: Vec<u8>,
         logger: Logger,
     ) -> Self {
-        // Derivar claves de sesión (RFC 3711 Sec 4.3)
-        // AES_CM_128_HMAC_SHA1_80: Cipher(16), Auth(20), Salt(14)
+        // Para AES-GCM SRTP: usamos las master keys directamente (32 bytes)
+        // Y derivamos salts de 12 bytes para el nonce
 
-        let local_cipher_key = Self::derive_key(&local_master_key, &local_master_salt, 0x00, 0, 16);
-        let local_auth_key = Self::derive_key(&local_master_key, &local_master_salt, 0x01, 0, 20);
-        let local_salt_key = Self::derive_key(&local_master_key, &local_master_salt, 0x02, 0, 14);
+        let local_cipher =
+            Aes256Gcm::new_from_slice(&local_master_key).expect("Tamaño de clave local inválido");
+        let remote_cipher =
+            Aes256Gcm::new_from_slice(&remote_master_key).expect("Tamaño de clave remota inválido");
 
-        let remote_cipher_key =
-            Self::derive_key(&remote_master_key, &remote_master_salt, 0x00, 0, 16);
-        let remote_auth_key =
-            Self::derive_key(&remote_master_key, &remote_master_salt, 0x01, 0, 20);
-        let remote_salt_key =
-            Self::derive_key(&remote_master_key, &remote_master_salt, 0x02, 0, 14);
+        // Para el salt, tomamos los primeros 12 bytes del master salt
+        let local_salt_key = local_master_salt[..12].to_vec();
+        let remote_salt_key = remote_master_salt[..12].to_vec();
 
-        logger.info("[SRTP] Contexto inicializado. Claves derivadas correctamente.".to_string());
+        logger.info("[SRTP] Contexto inicializado con AES-256-GCM.".to_string());
 
         Self {
             local_master_key,
             local_master_salt,
             remote_master_key,
             remote_master_salt,
-            local_cipher_key,
-            local_auth_key,
+            local_cipher,
+            remote_cipher,
             local_salt_key,
-            remote_cipher_key,
-            remote_auth_key,
             remote_salt_key,
             local_roc: 0,
             local_last_seq: None,
@@ -75,38 +78,6 @@ impl SrtpContext {
             remote_max_seq: HashMap::new(),
             logger,
         }
-    }
-
-    /// Deriva clave de sesión usando PRF (AES-CTR)
-    fn derive_key(
-        master_key: &[u8],
-        master_salt: &[u8],
-        label: u8,
-        index_div_kdr: u64,
-        key_len: usize,
-    ) -> Vec<u8> {
-        // key_id = label || index_div_kdr (6 bytes)
-        let mut key_id = [0u8; 7];
-        key_id[0] = label;
-        let index_bytes = index_div_kdr.to_be_bytes();
-        key_id[1..7].copy_from_slice(&index_bytes[2..8]);
-
-        // Crear IV: key_id XOR master_salt
-        let mut iv = [0u8; 16];
-        iv[..7].copy_from_slice(&key_id[..7]);
-        for i in 0..master_salt.len().min(14) {
-            iv[i] ^= master_salt[i];
-        }
-
-        // Generar keystream con AES-CTR
-        let key = aes::cipher::generic_array::GenericArray::from_slice(master_key);
-        let iv_array = aes::cipher::generic_array::GenericArray::from_slice(&iv);
-
-        let mut cipher = Aes128Ctr128BE::new(key, iv_array);
-        let mut output = vec![0u8; key_len];
-        cipher.apply_keystream(&mut output);
-
-        output
     }
 
     pub fn protect(&mut self, payload: &mut Vec<u8>, header_bytes: &[u8]) -> Result<(), String> {
@@ -134,38 +105,33 @@ impl SrtpContext {
 
         let index = ((self.local_roc as u64) << 16) | (seq as u64);
 
-        // 1. Encriptar Payload
-        let iv = self.compute_iv(&self.local_salt_key, ssrc, index);
-        let key = aes::cipher::generic_array::GenericArray::from_slice(&self.local_cipher_key);
-        let iv_array = aes::cipher::generic_array::GenericArray::from_slice(&iv);
+        // Construir nonce (12 bytes para GCM)
+        let nonce = self.compute_nonce(&self.local_salt_key, ssrc, index);
+        let nonce_array = Nonce::from_slice(&nonce);
 
-        let mut cipher = Aes128Ctr128BE::new(key, iv_array);
-        cipher.apply_keystream(payload);
+        // AES-GCM con datos adicionales autenticados (AAD) = cabecera RTP
+        let aad_payload = Payload {
+            msg: payload.as_slice(),
+            aad: header_bytes,
+        };
 
-        // 2. Calcular Auth Tag (HMAC-SHA1)
-        let mut mac = HmacSha1::new_from_slice(&self.local_auth_key)
-            .map_err(|e| format!("Fallo HMAC init: {}", e))?;
+        // Encriptar + autenticar
+        let ciphertext = self
+            .local_cipher
+            .encrypt(nonce_array, aad_payload)
+            .map_err(|e| format!("Fallo de encriptación: {}", e))?;
 
-        mac.update(header_bytes);
-        mac.update(payload);
-
-        let result = mac.finalize();
-        let tag = result.into_bytes();
-        // Truncar a 10 bytes (80 bits)
-        payload.extend_from_slice(&tag[0..10]);
+        // Reemplazar payload con texto cifrado (incluye tag de autenticación)
+        *payload = ciphertext;
 
         Ok(())
     }
 
     pub fn unprotect(&mut self, payload: &mut Vec<u8>, header_bytes: &[u8]) -> Result<(), String> {
-        if payload.len() < 10 {
+        if payload.len() < 16 {
+            // El tag GCM es de 16 bytes
             return Err("Payload muy corto".to_string());
         }
-
-        // Separar tag
-        let tag_start = payload.len() - 10;
-        let received_tag = payload[tag_start..].to_vec();
-        payload.truncate(tag_start);
 
         let seq = u16::from_be_bytes([header_bytes[2], header_bytes[3]]);
         let ssrc = u32::from_be_bytes([
@@ -177,67 +143,65 @@ impl SrtpContext {
 
         // Estimar ROC
         let roc = self.estimate_roc(ssrc, seq);
-        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
         let index = ((roc as u64) << 16) | (seq as u64);
 
-        // 1. Verificar Auth Tag
-        let mut mac = HmacSha1::new_from_slice(&self.remote_auth_key)
-            .map_err(|e| format!("Fallo HMAC init: {}", e))?;
+        // Construir nonce
+        let nonce = self.compute_nonce(&self.remote_salt_key, ssrc, index);
+        let nonce_array = Nonce::from_slice(&nonce);
 
-        mac.update(header_bytes);
-        mac.update(payload);
+        // Desencriptar AES-GCM + verificar
+        let aad_payload = Payload {
+            msg: payload.as_slice(),
+            aad: header_bytes,
+        };
 
-        let result = mac.finalize();
-        let computed_tag = result.into_bytes();
+        let plaintext = self
+            .remote_cipher
+            .decrypt(nonce_array, aad_payload)
+            .map_err(|_| {
+                let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+                self.logger
+                    .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
+                self.logger
+                    .error("[SRTP] ERROR DE AUTENTICACIÓN".to_string());
+                self.logger.error(format!(
+                    "[SRTP]   Seq={} SSRC={} ROC={} Index={}",
+                    seq, ssrc, roc, index
+                ));
+                self.logger.error(format!("[SRTP]   max_seq={}", max_seq));
+                self.logger
+                    .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
+                "No coincide el tag de autenticación".to_string()
+            })?;
 
-        if received_tag != computed_tag[0..10] {
-            self.logger
-                .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
-            self.logger
-                .error("[SRTP] ERROR DE AUTENTICACIÓN".to_string());
-            self.logger.error(format!(
-                "[SRTP]   Seq={} SSRC={} ROC={} Index={}",
-                seq, ssrc, roc, index
-            ));
-            self.logger.error(format!("[SRTP]   max_seq={}", max_seq));
-            self.logger
-                .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
-            return Err("Auth tag mismatch".to_string());
-        }
-
-        // 2. Desencriptar
-        let iv = self.compute_iv(&self.remote_salt_key, ssrc, index);
-        let key = aes::cipher::generic_array::GenericArray::from_slice(&self.remote_cipher_key);
-        let iv_array = aes::cipher::generic_array::GenericArray::from_slice(&iv);
-
-        let mut cipher = Aes128Ctr128BE::new(key, iv_array);
-        cipher.apply_keystream(payload);
+        // Reemplazar payload con texto plano
+        *payload = plaintext;
 
         self.update_roc(ssrc, seq);
 
         Ok(())
     }
 
-    fn compute_iv(&self, salt: &[u8], ssrc: u32, index: u64) -> [u8; 16] {
-        let mut iv = [0u8; 16];
+    fn compute_nonce(&self, salt: &[u8], ssrc: u32, index: u64) -> [u8; 12] {
+        let mut nonce = [0u8; 12];
 
-        // Salt (14 bytes) -> IV
-        iv[0..14].copy_from_slice(salt);
+        // Salt (12 bytes) -> Base del Nonce
+        nonce.copy_from_slice(salt);
 
-        // XOR con SSRC y Index según RFC 3711
-        // IV = (Salt * 2^16) XOR (SSRC * 2^64) XOR (Index * 2^16)
+        // XOR con SSRC y Index según RFC 7714 (AEAD_AES_GCM)
+        // Nonce = Salt XOR (0x0000 || SSRC || index)
 
         let ssrc_bytes = ssrc.to_be_bytes();
         for i in 0..4 {
-            iv[4 + i] ^= ssrc_bytes[i];
+            nonce[2 + i] ^= ssrc_bytes[i];
         }
 
         let index_bytes = index.to_be_bytes();
         for i in 0..6 {
-            iv[8 + i] ^= index_bytes[2 + i];
+            nonce[6 + i] ^= index_bytes[2 + i];
         }
 
-        iv
+        nonce
     }
 
     fn estimate_roc(&self, ssrc: u32, seq: u16) -> u32 {

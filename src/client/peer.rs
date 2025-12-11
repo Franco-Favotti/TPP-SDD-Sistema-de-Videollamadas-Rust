@@ -41,7 +41,7 @@ pub struct PeerInfo {
     pub remote_stats: HashMap<u32, RemoteRtcpStats>,
 
     pub srtp_context: Arc<Mutex<Option<SrtpContext>>>,
-    pub dtls_tx: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    pub dtls_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
 }
 
 #[derive(Debug)]
@@ -101,7 +101,7 @@ impl PeerState {
         let srtp_context = Arc::new(Mutex::new(None));
         let srtp_context_clone = srtp_context.clone();
 
-        let (dtls_tx, dtls_rx) = tokio::sync::mpsc::channel(100);
+        let (dtls_tx, dtls_rx) = std::sync::mpsc::channel();
 
         let peer_info = PeerInfo {
             id: peer_id.clone(),
@@ -137,121 +137,182 @@ impl PeerState {
                 Ok(_) => {
                     logger_clone.info(format!("[ICE Background] Conectado con '{}'", remote_ufrag));
 
-                    let std_socket = socket.try_clone().expect("No se pudo clonar el socket");
-                    std_socket
-                        .set_nonblocking(true)
-                        .expect("No se pudo poner no bloqueante");
+                    // Socket solo para ENVIAR paquetes DTLS
+                    let dtls_socket = socket.try_clone().expect("No se pudo clonar el socket");
 
-                    let rt =
-                        tokio::runtime::Runtime::new().expect("No se pudo crear runtime Tokio");
+                    // Determinar rol DTLS (client/server basado en ice_ufrag)
+                    let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
+                    logger_clone.info(format!(
+                        "[DTLS] Role: {}",
+                        if is_client { "Client" } else { "Server" }
+                    ));
 
-                    rt.block_on(async move {
-                        use crate::client::crypto::srtp::SrtpContext;
-                        use crate::client::network::packet_conn::PacketConn;
-                        use std::sync::Arc;
-                        use tokio::net::UdpSocket as TokioUdpSocket;
-                        use webrtc_dtls::{
-                            config::{Config as DtlsConfig, ExtendedMasterSecretType},
-                            conn::DTLSConn,
-                        };
-                        use webrtc_util::KeyingMaterialExporter;
+                    // Configurar dimpl DTLS
+                    use dimpl::{Config, Dtls, Output, SrtpProfile};
 
-                        let tokio_socket =
-                            TokioUdpSocket::from_std(std_socket).expect("Tokio socket");
-                        let tokio_socket_arc = Arc::new(tokio_socket);
+                    let config = Arc::new(Config::default());
+                    let mut dtls = Dtls::new(config, cert_wrapper.cert);
+                    dtls.set_active(is_client);
 
-                        let packet_conn =
-                            PacketConn::new(tokio_socket_arc.clone(), remote_addr, dtls_rx);
+                    let mut out_buf = vec![0u8; 2048];
+                    let mut next_timeout: Option<Instant> = None;
 
-                        let conn = Arc::new(packet_conn);
+                    logger_clone.info("[DTLS] Iniciando handshake".to_string());
 
-                        let config = DtlsConfig {
-                            certificates: vec![cert_wrapper.cert.clone()],
-                            extended_master_secret: ExtendedMasterSecretType::Require,
-                            flight_interval: Duration::from_millis(100),
-                            insecure_skip_verify: true,
-                            ..Default::default()
-                        };
+                    // dimpl requiere handle_timeout antes del primer poll_output
+                    if let Err(e) = dtls.handle_timeout(Instant::now()) {
+                        logger_clone.error(format!("[DTLS] Error en inicialización: {:?}", e));
+                        return;
+                    }
 
-                        let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
-                        logger_clone.info(format!(
-                            "[DTLS] Role: {}",
-                            if is_client { "Client" } else { "Server" }
-                        ));
-
-                        match DTLSConn::new(conn.clone(), config, is_client, None).await {
-                            Ok(dtls_conn) => {
-                                logger_clone.info("[DTLS] Handshake completado".to_string());
-
-                                let state = dtls_conn.connection_state().await;
-                                let keying_material = state
-                                    .export_keying_material("EXTRACTOR-dtls_srtp", &[], 60)
-                                    .await;
-
-                                match keying_material {
-                                    Ok(keys) => {
-                                        logger_clone.info(format!(
-                                            "[DTLS] SRTP keys extraídas correctamente ({} bytes)",
-                                            keys.len()
-                                        ));
-
-                                        if keys.len() == 60 {
-                                            let client_key = keys[0..16].to_vec();
-                                            let server_key = keys[16..32].to_vec();
-                                            let client_salt = keys[32..46].to_vec();
-                                            let server_salt = keys[46..60].to_vec();
-
-                                            let (local_key, local_salt, remote_key, remote_salt) =
-                                                if is_client {
-                                                    (
-                                                        client_key,
-                                                        client_salt,
-                                                        server_key,
-                                                        server_salt,
-                                                    )
-                                                } else {
-                                                    (
-                                                        server_key,
-                                                        server_salt,
-                                                        client_key,
-                                                        client_salt,
-                                                    )
-                                                };
-
-                                            let context = SrtpContext::new(
-                                                local_key,
-                                                local_salt,
-                                                remote_key,
-                                                remote_salt,
-                                                logger_clone.clone(),
-                                            );
-
-                                            let mut ctx_lock = srtp_context_clone.lock().unwrap();
-                                            *ctx_lock = Some(context);
-                                            logger_clone.info(
-                                                "[DTLS] Contexto SRTP guardado en PeerInfo"
-                                                    .to_string(),
-                                            );
-                                        } else {
-                                            logger_clone.error(format!(
-                                                "[DTLS] Longitud de llaves inesperada: {}",
-                                                keys.len()
-                                            ));
-                                        }
+                    // Event loop Sans-IO
+                    loop {
+                        // 1. Poll DTLS engine para obtener output
+                        loop {
+                            match dtls.poll_output(&mut out_buf) {
+                                Output::Packet(bytes) => {
+                                    // Enviar paquete DTLS por UDP
+                                    if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
+                                        logger_clone
+                                            .error(format!("[DTLS] Error enviando: {:?}", e));
+                                        return;
                                     }
-                                    Err(e) => {
-                                        logger_clone.error(format!(
-                                            "[DTLS] Error extrayendo SRTP keys: {:?}",
-                                            e
-                                        ));
+                                }
+                                Output::Timeout(instant) => {
+                                    next_timeout = Some(instant);
+                                    break; // Salir del poll loop, esperar por I/O
+                                }
+                                Output::Connected => {
+                                    logger_clone.info(
+                                        "[DTLS] Handshake completado - Conexión establecida"
+                                            .to_string(),
+                                    );
+                                    // No retornamos aquí para permitir:
+                                    // 1. Procesar Output::KeyingMaterial (que puede venir después)
+                                    // 2. Mantener la conexión viva para retransmisiones del handshake final
+                                }
+                                Output::PeerCert(_der) => {
+                                    // Certificado del peer recibido - podríamos validar aquí
+                                    logger_clone
+                                        .info("[DTLS] Certificado del peer recibido".to_string());
+                                }
+                                Output::KeyingMaterial(km, profile) => {
+                                    logger_clone.info(format!(
+                                        "[DTLS] SRTP keys extraídas (profile: {:?})",
+                                        profile
+                                    ));
+
+                                    // Extraer claves según el profile negociado
+                                    // Layout RFC 5764: [client_key][server_key][client_salt][server_salt]
+                                    let (client_key, server_key, client_salt, server_salt) =
+                                        match profile {
+                                            SrtpProfile::Aes128CmSha1_80 => {
+                                                // Key: 16 bytes, Salt: 14 bytes (total: 60 bytes)
+                                                (&km[0..16], &km[16..32], &km[32..46], &km[46..60])
+                                            }
+                                            SrtpProfile::AeadAes128Gcm => {
+                                                // Key: 16 bytes, Salt: 12 bytes (total: 56 bytes)
+                                                (&km[0..16], &km[16..32], &km[32..44], &km[44..56])
+                                            }
+                                            SrtpProfile::AeadAes256Gcm => {
+                                                // Key: 32 bytes, Salt: 12 bytes (total: 88 bytes)
+                                                (&km[0..32], &km[32..64], &km[64..76], &km[76..88])
+                                            }
+                                        };
+
+                                    // Extraer claves SRTP según rol
+                                    let (local_key, local_salt, remote_key, remote_salt) =
+                                        if is_client {
+                                            (
+                                                client_key.to_vec(),
+                                                client_salt.to_vec(),
+                                                server_key.to_vec(),
+                                                server_salt.to_vec(),
+                                            )
+                                        } else {
+                                            (
+                                                server_key.to_vec(),
+                                                server_salt.to_vec(),
+                                                client_key.to_vec(),
+                                                client_salt.to_vec(),
+                                            )
+                                        };
+
+                                    logger_clone.info(format!(
+                                        "[DTLS] Claves: local_key={} bytes, remote_key={} bytes",
+                                        local_key.len(),
+                                        remote_key.len()
+                                    ));
+
+                                    // Crear contexto SRTP
+                                    let context = SrtpContext::new(
+                                        local_key,
+                                        local_salt,
+                                        remote_key,
+                                        remote_salt,
+                                        logger_clone.clone(),
+                                    );
+
+                                    // Guardar en el peer
+                                    let mut ctx_lock = srtp_context_clone.lock().unwrap();
+                                    *ctx_lock = Some(context);
+                                    logger_clone.info(
+                                        "[DTLS] Contexto SRTP guardado en PeerInfo".to_string(),
+                                    );
+                                    // Continuar - el handshake aún no está completo hasta Output::Connected
+                                }
+                                Output::ApplicationData(_data) => {
+                                    // WebRTC normalmente no usa DTLS application data
+                                    logger_clone.info(
+                                        "[DTLS] Application data recibido (inesperado)".to_string(),
+                                    );
+                                }
+                            }
+                        }
+
+                        // 2. Recibir paquetes DTLS del canal (enviados por router)
+                        // Calcular timeout para recv
+                        let now = Instant::now();
+                        let timeout_duration = if let Some(timeout_instant) = next_timeout {
+                            if timeout_instant > now {
+                                timeout_instant - now
+                            } else {
+                                Duration::from_millis(0) // Ya expiró, no esperar
+                            }
+                        } else {
+                            Duration::from_millis(100) // Default poll
+                        };
+
+                        match dtls_rx.recv_timeout(timeout_duration) {
+                            Ok(packet) => {
+                                // Alimentar paquete DTLS al motor
+                                if let Err(e) = dtls.handle_packet(&packet) {
+                                    logger_clone
+                                        .error(format!("[DTLS] Error procesando paquete: {:?}", e));
+                                    // No retornar - continuar intentando handshake
+                                }
+                            }
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                                // Timeout en recv - verificar si necesitamos manejar timeout de DTLS
+                                let now = Instant::now();
+                                if let Some(timeout_instant) = next_timeout {
+                                    if now >= timeout_instant {
+                                        if let Err(e) = dtls.handle_timeout(now) {
+                                            logger_clone
+                                                .error(format!("[DTLS] Error en timeout: {:?}", e));
+                                            return;
+                                        }
+                                        // next_timeout will be updated in next poll_output cycle
                                     }
                                 }
                             }
-                            Err(e) => {
-                                logger_clone.error(format!("[DTLS] Falló el handshake: {:?}", e));
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                                logger_clone
+                                    .error("[DTLS] Canal desconectado, finalizando".to_string());
+                                return;
                             }
                         }
-                    });
+                    }
                 }
 
                 Err(e) => {
@@ -302,19 +363,21 @@ impl PeerState {
         if let Some(peer) = self.peers.get_mut(peer_id) {
             if peer.ssrcs.insert(ssrc) {
                 // solo si fue insertado nuevo: inicializamos stats vacías para ese ssrc
-                peer.remote_stats.entry(ssrc).or_insert_with(|| RemoteRtcpStats {
-                    base_seq: 0,
-                    highest_seq: 0,
-                    packets_received: 0,
-                    cumulative_lost: 0,
-                    jitter: 0,
-                    transit: 0,
-                    last_sr_ntp: 0,
-                    last_sr_arrival: Instant::now(),
-                    clock_rate: 90_000, // por defecto video (puedes ajustar luego si es audio)
-                    first_arrival: Instant::now(),
-                    first_rtp_timestamp: 0,
-                });
+                peer.remote_stats
+                    .entry(ssrc)
+                    .or_insert_with(|| RemoteRtcpStats {
+                        base_seq: 0,
+                        highest_seq: 0,
+                        packets_received: 0,
+                        cumulative_lost: 0,
+                        jitter: 0,
+                        transit: 0,
+                        last_sr_ntp: 0,
+                        last_sr_arrival: Instant::now(),
+                        clock_rate: 90_000, // por defecto video (puedes ajustar luego si es audio)
+                        first_arrival: Instant::now(),
+                        first_rtp_timestamp: 0,
+                    });
             }
         }
     }

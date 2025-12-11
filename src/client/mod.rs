@@ -5,7 +5,6 @@ pub mod connection;
 pub mod crypto;
 pub mod ice;
 pub mod interfaz;
-pub mod network;
 pub mod packets;
 pub mod peer;
 pub mod rand;

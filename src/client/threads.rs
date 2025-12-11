@@ -1,17 +1,8 @@
-use vpx_rs::{
-    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig, EncoderFrameFlags,
-    EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
-};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use opus::{Application, Channels, Encoder as OpusEncoder, Decoder as OpusDecoder};
 use crate::{
     client::{
-        call::{
-            jitter_buffer::JitterBuffer,
-            rtc_engine::{EngineEvent},
-        },
+        call::{jitter_buffer::JitterBuffer, rtc_engine::EngineEvent},
         camera::{
-            CameraController, RgbFrame, VideoConfig, i420_to_rgb_vpx, rgb_to_i420, start_camera
+            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VideoConfig,
         },
         packets::{
             network::NetworkPacket,
@@ -22,13 +13,16 @@ use crate::{
             pli::PliPacket,
             rr::{RemoteRtcpStats, RrPacket},
             rtcp::{
-                RtcpHeader, RtcpPacket, RtcpPacketType, build_reception_reports, now_ntp, update_remote_rtcp_stats
+                build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
+                RtcpPacketType,
             },
             sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
         },
     },
     logger::Logger,
 };
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use opus::{Application, Channels, Decoder as OpusDecoder, Encoder as OpusEncoder};
 use std::{
     collections::HashMap,
     net::{SocketAddr, UdpSocket},
@@ -41,6 +35,10 @@ use std::{
     },
     thread,
     time::{Duration, Instant},
+};
+use vpx_rs::{
+    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig, EncoderFrameFlags,
+    EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
 
 pub struct JitterBufferConfig {
@@ -240,7 +238,7 @@ pub fn packet_router_thread(
             if let Ok(state) = peer_state.lock() {
                 if let Some(peer) = state.get_peer_by_addr(&addr) {
                     if let Some(tx) = &peer.dtls_tx {
-                        let _ = tx.blocking_send(data);
+                        let _ = tx.send(data);
                     }
                 }
             }
@@ -253,7 +251,7 @@ pub fn packet_router_thread(
         }
         // ---------------- RTP (DEMUX AUDIO / VIDEO) ----------------
         if RtpPacket::is_rtp(&data) {
-            if let Ok(rtp) = RtpPacket::from_bytes(&data){
+            if let Ok(rtp) = RtpPacket::from_bytes(&data) {
                 match rtp.header.payload_type {
                     111 => {
                         // Opus → AUDIO
@@ -298,7 +296,6 @@ pub fn rtcp_sender_thread(
         let stats = local_stats.lock().unwrap();
         let _send_sr = stats.packets_sent > 0;
 
-
         for peer in peers {
             let report_blocks = build_reception_reports(&peer);
 
@@ -316,10 +313,7 @@ pub fn rtcp_sender_thread(
                     reports: report_blocks.clone(),
                 };
 
-                let _ = sender_tx.send((
-                    peer.remote_addr,
-                    NetworkPacket::Rtcp(RtcpPacket::Rr(rr)),
-                ));
+                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Rr(rr))));
             }
 
             // 2. SOLO enviamos SR si efectivamente somos sender
@@ -342,16 +336,11 @@ pub fn rtcp_sender_thread(
                     reports: report_blocks,
                 };
 
-                let _ = sender_tx.send((
-                    peer.remote_addr,
-                    NetworkPacket::Rtcp(RtcpPacket::Sr(sr)),
-                ));
+                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Sr(sr))));
             }
-        }        
+        }
     }
-    
 }
-
 
 pub fn rtcp_handler_thread(
     rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
@@ -397,18 +386,20 @@ pub fn rtcp_handler_thread(
                         let sender_ssrc = sr.ssrc;
 
                         // Aseguramos que exista una entrada RemoteRtcpStats para este SSRC
-                        let stats = peer.remote_stats.entry(sender_ssrc).or_insert_with(|| RemoteRtcpStats {
-                            base_seq: 0,
-                            highest_seq: 0,
-                            packets_received: 0,
-                            cumulative_lost: 0,
-                            jitter: 0,
-                            transit: 0,
-                            last_sr_ntp: 0,
-                            last_sr_arrival: Instant::now(),
-                            clock_rate: 90_000, // por defecto video, si detecta audio ajustar a 48_000
-                            first_arrival: Instant::now(),
-                            first_rtp_timestamp: 0,
+                        let stats = peer.remote_stats.entry(sender_ssrc).or_insert_with(|| {
+                            RemoteRtcpStats {
+                                base_seq: 0,
+                                highest_seq: 0,
+                                packets_received: 0,
+                                cumulative_lost: 0,
+                                jitter: 0,
+                                transit: 0,
+                                last_sr_ntp: 0,
+                                last_sr_arrival: Instant::now(),
+                                clock_rate: 90_000, // por defecto video, si detecta audio ajustar a 48_000
+                                first_arrival: Instant::now(),
+                                first_rtp_timestamp: 0,
+                            }
                         });
 
                         // Actualizamos información del SR
@@ -431,14 +422,16 @@ pub fn rtcp_handler_thread(
                             crate::client::call::rtc_engine::RtcpMediaKind::Video
                         };
 
-                        let _ = event_tx.send(EngineEvent::RtcpStats(crate::client::call::rtc_engine::RtcpStats {
-                            fraction_lost: 0,
-                            cumulative_lost: stats.cumulative_lost,
-                            highest_seq: stats.highest_seq,
-                            jitter_ms,
-                            source: crate::client::call::rtc_engine::RtcpSource::Sr,
-                            media,
-                        }));
+                        let _ = event_tx.send(EngineEvent::RtcpStats(
+                            crate::client::call::rtc_engine::RtcpStats {
+                                fraction_lost: 0,
+                                cumulative_lost: stats.cumulative_lost,
+                                highest_seq: stats.highest_seq,
+                                jitter_ms,
+                                source: crate::client::call::rtc_engine::RtcpSource::Sr,
+                                media,
+                            },
+                        ));
                     }
                 }
             }
@@ -450,18 +443,20 @@ pub fn rtcp_handler_thread(
                             let report_ssrc = report.ssrc;
 
                             // Aseguramos que exista RemoteRtcpStats para el SSRC del reporte
-                            let stats = peer.remote_stats.entry(report_ssrc).or_insert_with(|| RemoteRtcpStats {
-                                base_seq: 0,
-                                highest_seq: report.highest_seq,
-                                packets_received: 0,
-                                cumulative_lost: report.cumulative_lost,
-                                jitter: report.jitter,
-                                transit: 0,
-                                last_sr_ntp: 0,
-                                last_sr_arrival: Instant::now(),
-                                clock_rate: 90_000, // fallback: video 90k, si detects audio ajustar a 48_000
-                                first_arrival: Instant::now(),
-                                first_rtp_timestamp: 0,
+                            let stats = peer.remote_stats.entry(report_ssrc).or_insert_with(|| {
+                                RemoteRtcpStats {
+                                    base_seq: 0,
+                                    highest_seq: report.highest_seq,
+                                    packets_received: 0,
+                                    cumulative_lost: report.cumulative_lost,
+                                    jitter: report.jitter,
+                                    transit: 0,
+                                    last_sr_ntp: 0,
+                                    last_sr_arrival: Instant::now(),
+                                    clock_rate: 90_000, // fallback: video 90k, si detects audio ajustar a 48_000
+                                    first_arrival: Instant::now(),
+                                    first_rtp_timestamp: 0,
+                                }
                             });
 
                             // Actualizamos campos a partir del RR
@@ -470,7 +465,8 @@ pub fn rtcp_handler_thread(
                             stats.highest_seq = report.highest_seq;
 
                             // Calculamos jitter en ms usando el clock_rate guardado
-                            let jitter_ms = (report.jitter as f64 / stats.clock_rate as f64) * 1000.0;
+                            let jitter_ms =
+                                (report.jitter as f64 / stats.clock_rate as f64) * 1000.0;
 
                             let media = if stats.clock_rate == 48_000 {
                                 crate::client::call::rtc_engine::RtcpMediaKind::Audio
@@ -478,14 +474,16 @@ pub fn rtcp_handler_thread(
                                 crate::client::call::rtc_engine::RtcpMediaKind::Video
                             };
 
-                            let _ = event_tx.send(EngineEvent::RtcpStats(crate::client::call::rtc_engine::RtcpStats {
-                                fraction_lost: report.fraction_lost,
-                                cumulative_lost: report.cumulative_lost,
-                                highest_seq: report.highest_seq,
-                                jitter_ms,
-                                source: crate::client::call::rtc_engine::RtcpSource::Rr,
-                                media,
-                            }));
+                            let _ = event_tx.send(EngineEvent::RtcpStats(
+                                crate::client::call::rtc_engine::RtcpStats {
+                                    fraction_lost: report.fraction_lost,
+                                    cumulative_lost: report.cumulative_lost,
+                                    highest_seq: report.highest_seq,
+                                    jitter_ms,
+                                    source: crate::client::call::rtc_engine::RtcpSource::Rr,
+                                    media,
+                                },
+                            ));
                         }
                     }
                 }
@@ -569,23 +567,25 @@ pub fn rtp_handler_thread(
             let mut state = peer_state.lock().unwrap();
 
             if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
-
                 peer.ssrcs.insert(ssrc);
 
                 // Asegurar entrada en remote_stats para este SSRC
-                let stats = peer.remote_stats.entry(ssrc).or_insert_with(|| RemoteRtcpStats {
-                    base_seq: seq as u32,
-                    highest_seq: seq as u32,
-                    packets_received: 0,
-                    cumulative_lost: 0,
-                    jitter: 0,
-                    transit: 0,
-                    last_sr_ntp: 0,
-                    last_sr_arrival: arrival,
-                    clock_rate: 90_000, // VIDEO
-                    first_arrival: arrival,
-                    first_rtp_timestamp: timestamp,
-                });
+                let stats = peer
+                    .remote_stats
+                    .entry(ssrc)
+                    .or_insert_with(|| RemoteRtcpStats {
+                        base_seq: seq as u32,
+                        highest_seq: seq as u32,
+                        packets_received: 0,
+                        cumulative_lost: 0,
+                        jitter: 0,
+                        transit: 0,
+                        last_sr_ntp: 0,
+                        last_sr_arrival: arrival,
+                        clock_rate: 90_000, // VIDEO
+                        first_arrival: arrival,
+                        first_rtp_timestamp: timestamp,
+                    });
 
                 // Actualizar estadísticas RTP → RTCP
                 update_remote_rtcp_stats(stats, seq, timestamp, arrival);
@@ -703,7 +703,6 @@ pub fn jitter_buffer_thread(
 
     logger.info("[THREAD] El thread jitter buffer terminó correctamente".to_string());
 }
-
 
 pub fn vp8_decoder_thread(
     frame_rx: Receiver<(u32, Vec<u8>, bool)>,
@@ -833,11 +832,10 @@ pub fn vp8_decoder_thread(
 }
 
 //* Audio */
-
 // Captura de micrófono → PCM i16
 pub fn audio_capture_thread(
     running: Arc<AtomicBool>,
-    audio_muted: Arc<AtomicBool>, 
+    audio_muted: Arc<AtomicBool>,
     pcm_tx: Sender<Vec<i16>>,
     logger: Logger,
 ) {
@@ -881,15 +879,10 @@ pub fn audio_capture_thread(
 }
 
 // Opus encoder thread
-pub fn opus_encoder_thread(
-    pcm_rx: Receiver<Vec<i16>>,
-    opus_tx: Sender<Vec<u8>>,
-    logger: Logger,
-) {
+pub fn opus_encoder_thread(pcm_rx: Receiver<Vec<i16>>, opus_tx: Sender<Vec<u8>>, logger: Logger) {
     std::thread::spawn(move || {
-        let mut encoder =
-            OpusEncoder::new(48_000, Channels::Mono, Application::Voip)
-                .expect("No se pudo crear encoder Opus");
+        let mut encoder = OpusEncoder::new(48_000, Channels::Mono, Application::Voip)
+            .expect("No se pudo crear encoder Opus");
 
         const FRAME_SIZE: usize = 960;
 
@@ -921,14 +914,13 @@ pub fn rtp_audio_packetizer_thread(
     opus_rx: Receiver<Vec<u8>>,
     rtp_tx: Sender<Vec<RtpPacket>>,
     rtp_session: Arc<RtpSession>,
-    audio_muted: Arc<AtomicBool>, 
+    audio_muted: Arc<AtomicBool>,
     logger: Logger,
 ) {
     std::thread::spawn(move || {
         const FRAME_SAMPLES: u32 = 960; // 20ms @ 48kHz
 
         for opus in opus_rx {
-            
             if audio_muted.load(Ordering::SeqCst) {
                 continue;
             }
@@ -974,19 +966,22 @@ pub fn rtp_handler_thread_audio(
                     peer.ssrcs.insert(ssrc);
 
                     // Inicializar/obtener stats para este SSRC (audio => 48k)
-                    let stats = peer.remote_stats.entry(ssrc).or_insert_with(|| RemoteRtcpStats {
-                        base_seq: seq as u32,
-                        highest_seq: seq as u32,
-                        packets_received: 0,
-                        cumulative_lost: 0,
-                        jitter: 0,
-                        transit: 0,
-                        last_sr_ntp: 0,
-                        last_sr_arrival: arrival,
-                        clock_rate: 48_000,
-                        first_arrival: arrival,
-                        first_rtp_timestamp: timestamp,
-                    });
+                    let stats = peer
+                        .remote_stats
+                        .entry(ssrc)
+                        .or_insert_with(|| RemoteRtcpStats {
+                            base_seq: seq as u32,
+                            highest_seq: seq as u32,
+                            packets_received: 0,
+                            cumulative_lost: 0,
+                            jitter: 0,
+                            transit: 0,
+                            last_sr_ntp: 0,
+                            last_sr_arrival: arrival,
+                            clock_rate: 48_000,
+                            first_arrival: arrival,
+                            first_rtp_timestamp: timestamp,
+                        });
 
                     // Actualizar stats
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
@@ -1015,17 +1010,11 @@ pub fn rtp_handler_thread_audio(
     });
 }
 
-
 // Opus -> PCM
-pub fn opus_decoder_thread(
-    opus_rx: Receiver<Vec<u8>>,
-    pcm_tx: Sender<Vec<i16>>,
-    logger: Logger,
-) {
+pub fn opus_decoder_thread(opus_rx: Receiver<Vec<u8>>, pcm_tx: Sender<Vec<i16>>, logger: Logger) {
     std::thread::spawn(move || {
-        let mut decoder =
-            OpusDecoder::new(48_000, Channels::Mono) // 44_100 hz para probar
-                .expect("No se pudo crear decoder Opus");
+        let mut decoder = OpusDecoder::new(48_000, Channels::Mono) // 44_100 hz para probar
+            .expect("No se pudo crear decoder Opus");
 
         let mut output = vec![0i16; 1920];
 
@@ -1046,11 +1035,7 @@ pub fn opus_decoder_thread(
 }
 
 // PCM -> Parlantes
-pub fn audio_playback_thread(
-    pcm_rx: Receiver<Vec<i16>>,
-    running: Arc<AtomicBool>,
-    logger: Logger,
-) {
+pub fn audio_playback_thread(pcm_rx: Receiver<Vec<i16>>, running: Arc<AtomicBool>, logger: Logger) {
     std::thread::spawn(move || {
         let host = cpal::default_host();
         let device = match host.default_output_device() {
@@ -1068,35 +1053,37 @@ pub fn audio_playback_thread(
         let running_cl = running.clone();
         let mut playback_buffer: Vec<i16> = Vec::new();
 
-        let stream = device.build_output_stream(
-            &config.into(),
-            move |data: &mut [i16], _| {
-                if !running_cl.load(Ordering::SeqCst) {
-                    for s in data.iter_mut() {
+        let stream = device
+            .build_output_stream(
+                &config.into(),
+                move |data: &mut [i16], _| {
+                    if !running_cl.load(Ordering::SeqCst) {
+                        for s in data.iter_mut() {
+                            *s = 0;
+                        }
+                        return;
+                    }
+
+                    while let Ok(pcm) = pcm_rx.try_recv() {
+                        playback_buffer.extend_from_slice(&pcm);
+                    }
+
+                    let n = data.len().min(playback_buffer.len());
+
+                    data[..n].copy_from_slice(&playback_buffer[..n]);
+
+                    for s in data[n..].iter_mut() {
                         *s = 0;
                     }
-                    return;
-                }
 
-                while let Ok(pcm) = pcm_rx.try_recv() {
-                    playback_buffer.extend_from_slice(&pcm);
-                }
-
-                let n = data.len().min(playback_buffer.len());
-
-                data[..n].copy_from_slice(&playback_buffer[..n]);
-
-                for s in data[n..].iter_mut() {
-                    *s = 0;
-                }
-
-                playback_buffer.drain(..n);
-            },
-            move |err| {
-                eprintln!("[AUDIO] output error: {:?}", err);
-            },
-            None,
-        ).unwrap();
+                    playback_buffer.drain(..n);
+                },
+                move |err| {
+                    eprintln!("[AUDIO] output error: {:?}", err);
+                },
+                None,
+            )
+            .unwrap();
 
         stream.play().unwrap();
 
