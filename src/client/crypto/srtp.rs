@@ -155,6 +155,8 @@ impl SrtpContext {
             aad: header_bytes,
         };
 
+        self.update_roc(ssrc, seq);
+
         let plaintext = self
             .remote_cipher
             .decrypt(nonce_array, aad_payload)
@@ -176,8 +178,6 @@ impl SrtpContext {
 
         // Reemplazar payload con texto plano
         *payload = plaintext;
-
-        self.update_roc(ssrc, seq);
 
         Ok(())
     }
