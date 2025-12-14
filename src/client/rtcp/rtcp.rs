@@ -208,9 +208,17 @@ pub fn now_ntp() -> u64 {
 }
 
 pub fn compute_dlsr(stats: &RemoteRtcpStats) -> u32 {
-    let delay = Instant::now() - stats.last_sr_arrival;
-    let ms = delay.as_millis() as u32;
-    (ms * 65536) / 1000
+    let delay = Instant::now()
+        .saturating_duration_since(stats.last_sr_arrival);
+
+    let secs = delay.as_secs() as u64;
+    let subsec = delay.subsec_nanos() as u64;
+
+    // delay en unidades de 1/65536 segundos
+    let dlsr = (secs * 65_536)
+        + ((subsec * 65_536) / 1_000_000_000);
+
+    dlsr.min(u32::MAX as u64) as u32
 }
 
 pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
