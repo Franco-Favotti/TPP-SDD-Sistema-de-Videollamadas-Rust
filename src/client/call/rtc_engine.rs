@@ -5,17 +5,31 @@ use crate::{
         packets::{network::NetworkPacket, rtp::RtpPacket},
         peer::PeerState,
         rtcp::{rtcp::RtcpPacket, sr::LocalRtcpStats},
-        threads::{
-            camera_thread, jitter_buffer_thread, packet_router_thread, rtcp_handler_thread,
-            rtcp_sender_thread, rtp_handler_thread, rtp_packetizer_thread, rtp_sender_thread,
-            socket_reader_thread, stun_handler_thread, vp8_decoder_thread, vp8_thread,
-            audio_capture_thread, opus_encoder_thread, rtp_audio_packetizer_thread,
-            opus_decoder_thread, audio_playback_thread, rtp_handler_thread_audio,
-        },
+        thread::{
+            packet_router_thread, rtcp_handler_thread, rtcp_sender_thread,
+            rtp_sender_thread, socket_reader_thread, stun_handler_thread,
+        }, threads::{audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread}, video_threads::rtp_handler_video_thread},
     },
     config_loader::Config,
     logger::Logger,
 };
+use crate::client::threads::video_threads::{
+    camera_thread,
+    vp8_thread,
+    rtp_packetizer_thread,
+    video_jitter_buffer_thread,
+    vp8_decoder_thread,
+};
+
+use crate::client::threads::audio_threads::{
+    audio_capture_thread,
+    opus_encoder_thread,
+    rtp_audio_packetizer_thread,
+    opus_decoder_thread,
+    audio_playback_thread,
+};
+
+
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -191,7 +205,7 @@ impl RtcEngine {
         let running = self.running.clone();
         let logger = self.logger.clone();
 
-        crate::client::threads::audio_capture_thread(
+        audio_capture_thread(
             running,
             self.audio_muted.clone(),
             tx,
@@ -273,9 +287,11 @@ impl RtcEngine {
         let jitter_delay = self.jitter_delay_ms;
         let force_keyframe = self.force_keyframe.clone();
 
-        // --------- envío ----------
+        // =========================================================
+        // ======================= ENVÍO ===========================
+        // =========================================================
 
-        // --------- AUDIO ---------
+        // ---------------------- AUDIO ----------------------------
 
         let (pcm_tx, pcm_rx) = mpsc::channel();
         let (opus_tx, opus_rx) = mpsc::channel();
@@ -289,13 +305,9 @@ impl RtcEngine {
         );
 
         // Encoder Opus
-        opus_encoder_thread(
-            pcm_rx,
-            opus_tx,
-            logger.clone(),
-        );
+        opus_encoder_thread(pcm_rx, opus_tx, logger.clone());
 
-        // Packetizer RTP Audio → MISMO sender que el video
+        // Packetizer RTP Audio
         {
             let tx = self.rtp_batch_tx.clone();
             let rtp_session = self.connection.rtp_session_audio.clone();
@@ -307,33 +319,34 @@ impl RtcEngine {
             });
         }
 
-        // --------- VIDEO ---------
+        // ---------------------- VIDEO ----------------------------
 
-        // Encode VP8 (Pasamos config)
         {
             let tx = self.vp8_tx.clone();
             let l = logger.clone();
             let fk = force_keyframe.clone();
-            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config, fk));
-        }
-
-        // Packetizer RTP (Pasamos config)
-        {
-            let tx = self.rtp_batch_tx.clone();
-            let rtp_session_clone = self.connection.rtp_session_video.clone();
-            let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session_clone, l, video_config)
+                vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config, fk)
             });
         }
 
-        // Routing RTP -> peers
         {
-            let rtp_video_rx = receivers.rtp_batch_rx;
+            let tx = self.rtp_batch_tx.clone();
+            let rtp_session = self.connection.rtp_session_video.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                rtp_packetizer_thread(receivers.vp8_rx, tx, rtp_session, l, video_config)
+            });
+        }
+
+        // Routing RTP → peers
+        {
+            let rtp_rx = receivers.rtp_batch_rx;
             let sender_tx = self.sender_tx.clone();
             let peer_state = peer_state.clone();
+
             std::thread::spawn(move || {
-                for batch in rtp_video_rx {
+                for batch in rtp_rx {
                     let peers: Vec<_> = {
                         let state = peer_state.lock().unwrap();
                         state.get_active_peers().into_iter().cloned().collect()
@@ -341,27 +354,26 @@ impl RtcEngine {
 
                     for peer in peers {
                         for pkt in &batch {
-                            let mut packet_to_send = pkt.clone();
-                            if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
-                                if let Some(ctx) = ctx_opt.as_mut() {
-                                    let header_bytes = packet_to_send.header.to_bytes();
-                                    if ctx
-                                        .protect(&mut packet_to_send.payload, &header_bytes)
-                                        .is_err()
-                                    {
+                            let mut pkt = pkt.clone();
+                            if let Ok(mut ctx) = peer.srtp_context.lock() {
+                                if let Some(ctx) = ctx.as_mut() {
+                                    let hdr = pkt.header.to_bytes();
+                                    if ctx.protect(&mut pkt.payload, &hdr).is_err() {
                                         continue;
                                     }
                                 }
                             }
-                            let _ = sender_tx
-                                .send((peer.remote_addr, NetworkPacket::Rtp(packet_to_send)));
+                            let _ = sender_tx.send((
+                                peer.remote_addr,
+                                NetworkPacket::Rtp(pkt),
+                            ));
                         }
                     }
                 }
             });
         }
 
-        // Thread de envio de paquetes RTCP SR/RR
+        // RTCP sender
         {
             let running = self.running.clone();
             let peer_state = self.peer_state.clone();
@@ -375,29 +387,33 @@ impl RtcEngine {
             });
         }
 
-        // Sender (RTP/RTCP al socket)
+        // Socket sender
         {
             let socket = socket.clone();
             let local_stats = self.local_stats.clone();
-            std::thread::spawn(move || rtp_sender_thread(receivers.sender_rx, socket, local_stats));
+            std::thread::spawn(move || {
+                rtp_sender_thread(receivers.sender_rx, socket, local_stats)
+            });
         }
 
-        // --------- recepción ----------
+        // =========================================================
+        // ===================== RECEPCIÓN =========================
+        // =========================================================
 
         let (route_tx, route_rx) = mpsc::channel();
-        
         let (rtp_video_tx, rtp_video_rx) = mpsc::channel();
         let (rtp_audio_tx, rtp_audio_rx) = mpsc::channel();
 
-        let (opus_rx_tx, opus_rx) = mpsc::channel();
+        let (audio_jitter_tx, audio_jitter_rx) = mpsc::channel::<(u32, RtpPacket)>();
+        let (opus_rx_tx, opus_rx) = mpsc::channel::<Vec<u8>>();
         let (pcm_out_tx, pcm_out_rx) = mpsc::channel();
-        
+
         let (rtcp_tx, rtcp_rx) = mpsc::channel();
         let (stun_tx, stun_rx) = mpsc::channel();
-        let (jitter_tx, jitter_rx) = mpsc::channel();
+        let (video_jitter_tx, video_jitter_rx) = mpsc::channel();
         let (frame_tx, frame_rx) = mpsc::sync_channel(3);
 
-        // Socket -> router
+        // Socket → router
         {
             let running = running.clone();
             let socket = socket.clone();
@@ -405,16 +421,24 @@ impl RtcEngine {
             std::thread::spawn(move || socket_reader_thread(running, socket, route_tx, l));
         }
 
-        // Router -> RTP / RTCP / STUN / DTLS
+        // Router → RTP / RTCP / STUN
         {
             let peer_state = peer_state.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                packet_router_thread(route_rx, rtp_video_tx, rtp_audio_tx, rtcp_tx, stun_tx, peer_state, l)
+                packet_router_thread(
+                    route_rx,
+                    rtp_video_tx,
+                    rtp_audio_tx,
+                    rtcp_tx,
+                    stun_tx,
+                    peer_state,
+                    l,
+                )
             });
         }
 
-        // STUN handler
+        // STUN
         {
             let socket = socket.clone();
             let peer_state = peer_state.clone();
@@ -422,41 +446,56 @@ impl RtcEngine {
             std::thread::spawn(move || stun_handler_thread(stun_rx, socket, peer_state, l));
         }
 
-        // RTP handler -> arma frames VP8 por SSRC
+        // RTP handler VIDEO
         {
             let peer_state = self.peer_state.clone();
             let remote_ssrc = remote_ssrc.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_handler_thread(rtp_video_rx, jitter_tx, peer_state, remote_ssrc, l)
+                rtp_handler_video_thread(
+                    rtp_video_rx,
+                    video_jitter_tx,
+                    peer_state,
+                    remote_ssrc,
+                    l,
+                )
             });
         }
 
-        // RTP handler AUDIO -> extrae Opus limpio
+        // RTP handler AUDIO
         {
             let peer_state = self.peer_state.clone();
             let l = logger.clone();
-
             std::thread::spawn(move || {
-                rtp_handler_thread_audio(
+                rtp_handler_audio_thread(
                     rtp_audio_rx,
-                    opus_rx_tx,
+                    audio_jitter_tx,
                     peer_state,
                     l,
                 )
             });
         }
 
-        // Opus decoder -> PCM
+        // Audio jitter buffer → Opus
+        {
+            let running = running.clone();
+            let l = logger.clone();
+            std::thread::spawn(move || {
+                audio_jitter_buffer_thread(
+                    audio_jitter_rx,
+                    opus_rx_tx,
+                    running,
+                    l,
+                    jitter_delay,
+                )
+            });
+        }
+
+        // Opus decoder → PCM
         {
             let l = logger.clone();
-
             std::thread::spawn(move || {
-                opus_decoder_thread(
-                    opus_rx,
-                    pcm_out_tx,
-                    l,
-                )
+                opus_decoder_thread(opus_rx, pcm_out_tx, l)
             });
         }
 
@@ -464,27 +503,23 @@ impl RtcEngine {
         {
             let running = running.clone();
             let l = logger.clone();
-
             std::thread::spawn(move || {
-                audio_playback_thread(
-                    pcm_out_rx,
-                    running,
-                    l,
-                )
+                audio_playback_thread(pcm_out_rx, running, l)
             });
         }
 
-
-        // RTCP handler (Bye + eventos)
+        // RTCP handler
         {
             let peer_state = self.peer_state.clone();
             let event_tx = event_tx.clone();
             let l = logger.clone();
             let fk = force_keyframe.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk));
+            std::thread::spawn(move || {
+                rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk)
+            });
         }
 
-        // Thread del jitter buffer (Pasamos delay parametrizado)
+        // Video jitter buffer
         {
             let running = running.clone();
             let l = logger.clone();
@@ -493,26 +528,23 @@ impl RtcEngine {
             let local_ssrc = self.connection.rtp_session_video.ssrc();
 
             std::thread::spawn(move || {
-                jitter_buffer_thread(
-                    jitter_rx,
+                video_jitter_buffer_thread(
+                    video_jitter_rx,
                     frame_tx,
                     running,
                     l,
-                    crate::client::threads::JitterBufferConfig {
+                    crate::client::thread::JitterBufferConfig {
                         jitter_delay_ms: jitter_delay,
                         local_ssrc,
                         peer_state,
                         sender_tx,
                     },
-                );
+                )
             });
         }
 
-        // VP8 decoder (Pasamos config)
+        // VP8 decoder
         {
-            let decoders = decoders.clone();
-            let ui_tx_remote = ui_tx_remote.clone();
-            let remote_ssrc = remote_ssrc.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
                 vp8_decoder_thread(
