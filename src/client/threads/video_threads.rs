@@ -1,0 +1,424 @@
+use crate::{
+    client::{
+        call::video_jitter_buffer::VideoJitterBuffer, camera::{
+            CameraController, RgbFrame, VideoConfig, i420_to_rgb_vpx, rgb_to_i420, start_camera
+        }, packets::{
+            network::NetworkPacket,
+            rtp::{RtpPacket, RtpSession},
+        }, peer::SharedPeerState, rtcp::{
+            pli::PliPacket, rr::RemoteRtcpStats, rtcp::RtcpPacket
+        }, thread::JitterBufferConfig,
+        rtcp::rtcp::update_remote_rtcp_stats
+    },
+    logger::Logger,
+};
+
+use std::{
+    collections::HashMap, net::SocketAddr, num::NonZero, sync::{
+        Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{
+            Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError
+        }
+    }, thread, time::{Duration, Instant}
+};
+
+use vpx_rs::{
+    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig,
+    EncoderFrameFlags, EncodingDeadline, ImageFormat, Packet,
+    RateControl, Timebase, YUVImageData,
+};
+
+//
+// =====================
+// Captura cámara
+// =====================
+//
+
+pub fn camera_thread(
+    call_running: Arc<AtomicBool>,
+    camera_controller: Arc<CameraController>,
+    rgb_tx_vp8: SyncSender<RgbFrame>,
+    rgb_tx_ui: SyncSender<RgbFrame>,
+    ssrc: u32,
+    video_config: VideoConfig,
+) {
+    thread::spawn(move || {
+        if let Err(e) = start_camera(
+            call_running,
+            camera_controller.clone(),
+            rgb_tx_vp8,
+            rgb_tx_ui,
+            ssrc,
+            video_config,
+        ) {
+            camera_controller
+                .logger
+                .error(format!("[Camera Error] {}", e));
+        }
+    });
+}
+
+//
+// =====================
+// Encode VP8
+// =====================
+//
+
+pub fn vp8_thread(
+    rgb_rx: Receiver<RgbFrame>,
+    vp8_tx: Sender<Vec<u8>>,
+    logger: Logger,
+    video_config: VideoConfig,
+    force_keyframe: Arc<AtomicBool>,
+) {
+    thread::spawn(move || {
+        let cfg = video_config;
+
+        let mut encoder = {
+            let mut config = EncoderConfig::<u8>::new(
+                vpx_rs::enc::CodecId::VP8,
+                cfg.width,
+                cfg.height,
+                Timebase {
+                    num: NonZero::new(1).unwrap(),
+                    den: NonZero::new(cfg.fps).unwrap(),
+                },
+                RateControl::ConstantBitRate(cfg.bitrate),
+            )
+            .unwrap();
+
+            config.lag_in_frames = 0;
+            config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
+                min_dist: 0,
+                max_dist: 5,
+            };
+
+            Encoder::<u8>::new(config).expect("encoder")
+        };
+
+        for (frame_index, rgb_frame) in (0_i64..).zip(rgb_rx) {
+            let yuv = rgb_to_i420(&rgb_frame);
+
+            let image = YUVImageData::<u8>::from_raw_data(
+                ImageFormat::I420,
+                cfg.width as usize,
+                cfg.height as usize,
+                &yuv,
+            )
+            .unwrap();
+
+            let packets = encoder
+                .encode(
+                    frame_index,
+                    1,
+                    image,
+                    EncodingDeadline::Realtime,
+                    if frame_index == 0 || force_keyframe.swap(false, Ordering::Relaxed) {
+                        logger.info("[VP8] Forzando Keyframe (PLI recibido)".to_string());
+                        EncoderFrameFlags::FORCE_KF
+                    } else {
+                        EncoderFrameFlags::empty()
+                    },
+                )
+                .unwrap();
+
+            for packet in packets {
+                if let Packet::CompressedFrame(f) = packet {
+                    let _ = vp8_tx.send(f.data.to_vec());
+                }
+            }
+        }
+
+        logger.info("[THREAD] Encoder VP8 detenido".to_string());
+    });
+}
+
+//
+// =====================
+// RTP packetizer
+// =====================
+//
+
+pub fn rtp_packetizer_thread(
+    vp8_rx: Receiver<Vec<u8>>,
+    rtp_batch_tx: Sender<Vec<RtpPacket>>,
+    rtp_session: Arc<RtpSession>,
+    logger: Logger,
+    video_config: VideoConfig,
+) {
+    thread::spawn(move || {
+        let cfg = video_config;
+
+        for encoded_frame in vp8_rx {
+            let chunks: Vec<&[u8]> =
+                encoded_frame.chunks(cfg.payload_size).collect();
+
+            let timestamp = rtp_session.current_timestamp();
+            let mut batch = Vec::with_capacity(chunks.len());
+
+            for (i, chunk) in chunks.into_iter().enumerate() {
+                let mut pkt =
+                    rtp_session.create_packet(chunk.to_vec());
+                pkt.header.timestamp = timestamp;
+                pkt.header.marker = i + 1 == batch.capacity();
+                batch.push(pkt);
+            }
+
+            rtp_session.advance_timestamp(cfg.rtp_timestamp_step());
+            let _ = rtp_batch_tx.send(batch);
+        }
+
+        logger.info("[THREAD] RTP packetizer video detenido".to_string());
+    });
+}
+
+
+pub fn rtp_handler_video_thread(
+    rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    rtp_jitter_tx: Sender<(u32, RtpPacket)>,
+    peer_state: SharedPeerState,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
+) {
+    thread::spawn(move || {
+        for (addr, data) in rtp_rx {
+            // -------- Parse RTP --------
+            let mut pkt = match RtpPacket::from_bytes(&data) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+
+            let ssrc = pkt.header.ssrc;
+            let seq = pkt.header.sequence_number;
+            let timestamp = pkt.header.timestamp;
+            let arrival = Instant::now();
+
+            // -------- Registrar SSRC remoto --------
+            {
+                let mut r = remote_ssrc.lock().unwrap();
+                if r.is_none() {
+                    *r = Some(ssrc);
+                    logger.info(format!(
+                        "[VIDEO] SSRC remoto asignado: {}",
+                        ssrc
+                    ));
+                }
+            }
+
+            // -------- Peer state + SRTP + RTCP --------
+            {
+                let mut state = peer_state.lock().unwrap();
+
+                if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                    peer.ssrcs.insert(ssrc);
+
+                    // ---- RTCP stats (VIDEO = 90kHz) ----
+                    let stats = peer.remote_stats.entry(ssrc).or_insert_with(|| {
+                        RemoteRtcpStats {
+                            base_seq: seq as u32,
+                            highest_seq: seq as u32,
+                            packets_received: 0,
+                            cumulative_lost: 0,
+                            jitter: 0,
+                            transit: 0,
+                            last_sr_ntp: 0,
+                            last_sr_arrival: arrival,
+                            clock_rate: 90_000, // VIDEO
+                            first_arrival: arrival,
+                            first_rtp_timestamp: timestamp,
+                        }
+                    });
+
+                    update_remote_rtcp_stats(
+                        stats,
+                        seq,
+                        timestamp,
+                        arrival,
+                    );
+
+                    // -------- SRTP (ANTES del jitter buffer) --------
+                    if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                        if let Some(ctx) = ctx_opt.as_mut() {
+                            let header_bytes = pkt.header.to_bytes();
+                            if ctx
+                                .unprotect(&mut pkt.payload, &header_bytes)
+                                .is_err()
+                            {
+                                logger.error(
+                                    "[VIDEO] SRTP unprotect failed".to_string(),
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -------- RTP → Video Jitter Buffer --------
+            if rtp_jitter_tx.send((ssrc, pkt)).is_err() {
+                logger.error(
+                    "[VIDEO] Video jitter buffer desconectado".to_string(),
+                );
+                break;
+            }
+        }
+
+        logger.info("[THREAD] rtp_handler_video_thread finalizado".to_string());
+    });
+}
+
+//
+// =====================
+// Jitter buffer VIDEO
+// =====================
+//
+
+pub fn video_jitter_buffer_thread(
+    rtp_in: Receiver<(u32, RtpPacket)>,
+    frame_tx: SyncSender<(u32, Vec<u8>, bool)>,
+    running: Arc<AtomicBool>,
+    logger: Logger,
+    config: JitterBufferConfig,
+) {
+    thread::spawn(move || {
+        let mut buffer =
+            VideoJitterBuffer::new(config.jitter_delay_ms);
+
+        let mut cleanup_counter = 0;
+        const CLEANUP_INTERVAL: u32 = 200;
+
+        logger.info(format!(
+            "[JITTER] Video jitter iniciado ({} ms)",
+            config.jitter_delay_ms
+        ));
+
+        while running.load(Ordering::SeqCst) {
+            match rtp_in.recv_timeout(Duration::from_millis(5)) {
+                Ok((ssrc, pkt)) => {
+                    buffer.insert(ssrc, pkt);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+
+            while let Some((ssrc, frame, discontinuity)) =
+                buffer.get_frame_ready()
+            {
+                if discontinuity {
+                    let mut addr = None;
+
+                    if let Ok(state) = config.peer_state.lock() {
+                        for peer in state.peers.values() {
+                            if peer.ssrcs.contains(&ssrc) {
+                                addr = Some(peer.remote_addr);
+                                break;
+                            }
+                        }
+                    }
+
+                    if let Some(addr) = addr {
+                        let pli =
+                            PliPacket::new(config.local_ssrc, ssrc);
+                        let _ = config.sender_tx.send((
+                            addr,
+                            NetworkPacket::Rtcp(RtcpPacket::Pli(pli)),
+                        ));
+                    }
+                }
+
+                match frame_tx.try_send((ssrc, frame, discontinuity)) {
+                    Ok(_) => {}
+                    Err(TrySendError::Full(_)) => {
+                        logger.info("[JITTER] Decoder lleno, frame descartado".to_string());
+                    }
+                    Err(TrySendError::Disconnected(_)) => return,
+                }
+            }
+
+            cleanup_counter += 1;
+            if cleanup_counter >= CLEANUP_INTERVAL {
+                cleanup_counter = 0;
+                buffer.cleanup_old_frames();
+            }
+        }
+
+        logger.info("[THREAD] Video jitter detenido".to_string());
+    });
+}
+
+//
+// =====================
+// Decode VP8
+// =====================
+//
+
+pub fn vp8_decoder_thread(
+    frame_rx: Receiver<(u32, Vec<u8>, bool)>,
+    decoders: Arc<Mutex<HashMap<u32, Decoder>>>,
+    ui_tx_remote: SyncSender<RgbFrame>,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
+    video_config: VideoConfig,
+) {
+    thread::spawn(move || {
+        let cfg = video_config;
+
+        let mut consecutive_errors = HashMap::<u32, u32>::new();
+        let mut waiting_for_keyframe = HashMap::<u32, bool>::new();
+
+        const MAX_ERRORS: u32 = 10;
+
+        for (ssrc, frame_data, discontinuity) in frame_rx {
+            if Some(ssrc) != *remote_ssrc.lock().unwrap() {
+                continue;
+            }
+
+            let is_keyframe =
+                !frame_data.is_empty() && (frame_data[0] & 1) == 0;
+
+            if discontinuity && !is_keyframe {
+                waiting_for_keyframe.insert(ssrc, true);
+                continue;
+            }
+
+            if *waiting_for_keyframe.get(&ssrc).unwrap_or(&false) {
+                if !is_keyframe {
+                    continue;
+                }
+                waiting_for_keyframe.insert(ssrc, false);
+            }
+
+            let mut map = decoders.lock().unwrap();
+            let decoder = map.entry(ssrc).or_insert_with(|| {
+                Decoder::new(DecoderConfig::new(
+                    vpx_rs::dec::CodecId::VP8,
+                    cfg.width,
+                    cfg.height,
+                ))
+                .expect("decoder")
+            });
+
+            match decoder.decode(&frame_data) {
+                Ok(mut frames) => {
+                    consecutive_errors.insert(ssrc, 0);
+                    if let Some(decoded) = frames.next() {
+                        if let DecodedImageData::Data8b(data) = decoded.data() {
+                            let rgb =
+                                i420_to_rgb_vpx(&data, ssrc);
+                            let _ = ui_tx_remote.try_send(rgb);
+                        }
+                    }
+                }
+                Err(_) => {
+                    let e = consecutive_errors.entry(ssrc).or_insert(0);
+                    *e += 1;
+                    if *e >= MAX_ERRORS {
+                        map.remove(&ssrc);
+                        waiting_for_keyframe.insert(ssrc, true);
+                    }
+                }
+            }
+        }
+
+        logger.info("[THREAD] Decoder VP8 detenido".to_string());
+    });
+}
