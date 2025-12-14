@@ -1,0 +1,482 @@
+use crate::{
+    client::{
+        call::rtc_engine::EngineEvent,
+        packets::{
+            network::NetworkPacket,
+            rtp::{RtpPacket, RtpSession},
+        },
+        peer::{PeerInfo, PeerState, SharedPeerState},
+        rtcp::{
+            rr::{RemoteRtcpStats, RrPacket},
+            rtcp::{
+                build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
+                RtcpPacketType,
+            },
+            sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
+        },
+    },
+    logger::Logger,
+};
+use std::{
+    net::{SocketAddr, UdpSocket},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, Sender},
+        Arc,
+        Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+
+pub struct JitterBufferConfig {
+    pub jitter_delay_ms: u64,
+    pub local_ssrc: u32,
+    pub peer_state: SharedPeerState,
+    pub sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+}
+
+fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
+    if let Some(peer) = state.get_peer_by_addr(addr) {
+        let peer_id = peer.id.clone();
+        let was_active = peer.is_active;
+        let ice_ufrag = peer.ice_ufrag.clone();
+
+        state.mark_active(&peer_id);
+
+        if !was_active {
+            state.logger.info(format!(
+                "[ICE] Conexión establecida con '{}' ({})",
+                ice_ufrag, addr
+            ));
+        }
+    }
+}
+
+pub fn rtp_sender_thread(
+    receiver: Receiver<(SocketAddr, NetworkPacket)>,
+    socket: Arc<UdpSocket>,
+    local_stats: Arc<Mutex<LocalRtcpStats>>,
+) {
+    for (addr, packet) in receiver {
+        if let NetworkPacket::Rtp(ref rtp_pkt) = packet {
+            if let Ok(mut stats) = local_stats.lock() {
+                stats.packets_sent = stats.packets_sent.wrapping_add(1);
+                stats.bytes_sent = stats.bytes_sent.wrapping_add(rtp_pkt.payload.len() as u32);
+                stats.last_rtp_timestamp = rtp_pkt.header.timestamp;
+            }
+        }
+        let bytes = packet.to_bytes();
+        let _ = socket.send_to(&bytes, addr);
+    }
+}
+
+pub fn socket_reader_thread(
+    running: Arc<AtomicBool>,
+    socket: Arc<UdpSocket>,
+    route_tx: Sender<(SocketAddr, Vec<u8>)>,
+    logger: Logger,
+) {
+    let mut buf = [0u8; 2048];
+    while running.load(Ordering::SeqCst) {
+        if let Ok((n, addr)) = socket.recv_from(&mut buf) {
+            let _ = route_tx.send((addr, buf[..n].to_vec()));
+        }
+    }
+    logger.info("[THREAD] Thread de lectura del socket finalizado correctamente".to_string());
+}
+
+pub fn packet_router_thread(
+    route_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    rtp_video_tx: Sender<(SocketAddr, Vec<u8>)>,
+    rtp_audio_tx: Sender<(SocketAddr, Vec<u8>)>,
+    rtcp_tx: Sender<(SocketAddr, Vec<u8>)>,
+    stun_tx: Sender<(SocketAddr, Vec<u8>)>,
+    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    for (addr, data) in route_rx {
+        // ---------------- STUN ----------------
+        if data.len() >= 20 {
+            let c0 = data[0];
+            let c1 = data[1];
+            if (c0 == 0x01 || c0 == 0x00) && c1 == 0x01 {
+                let _ = stun_tx.send((addr, data));
+                continue;
+            }
+        }
+        // ---------------- DTLS ----------------
+        if !data.is_empty() && data[0] >= 20 && data[0] <= 63 {
+            if let Ok(state) = peer_state.lock() {
+                if let Some(peer) = state.get_peer_by_addr(&addr) {
+                    if let Some(tx) = &peer.dtls_tx {
+                        let _ = tx.send(data);
+                    }
+                }
+            }
+            continue;
+        }
+        // ---------------- RTCP ----------------
+        if RtcpPacket::is_rtcp(&data) {
+            let _ = rtcp_tx.send((addr, data));
+            continue;
+        }
+        // ---------------- RTP (DEMUX AUDIO / VIDEO) ----------------
+        if RtpPacket::is_rtp(&data) {
+            if let Ok(rtp) = RtpPacket::from_bytes(&data) {
+                match rtp.header.payload_type {
+                    111 => {
+                        // Opus → AUDIO
+                        let _ = rtp_audio_tx.send((addr, data));
+                    }
+                    _ => {
+                        // Todo lo demás → VIDEO
+                        let _ = rtp_video_tx.send((addr, data));
+                    }
+                }
+            } else {
+                // Si no se puede parsear, lo mandamos a video para no romper compatibilidad
+                let _ = rtp_video_tx.send((addr, data));
+            }
+            continue;
+        }
+        logger.info(format!("[Router] Paquete desconocido de {}", addr));
+    }
+    logger.info("[THREAD] Thread del router finalizado correctamente".to_string());
+}
+
+pub fn rtcp_sender_thread(
+    running: Arc<AtomicBool>,
+    peer_state: SharedPeerState,
+    local_stats: Arc<Mutex<LocalRtcpStats>>,
+    sender_tx: Sender<(SocketAddr, NetworkPacket)>,
+    rtp_session: Arc<RtpSession>,
+    _logger: Logger,
+) {
+    while running.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(1000));
+        let local_ssrc = rtp_session.ssrc();
+        let peers: Vec<PeerInfo> = {
+            let state = peer_state.lock().unwrap();
+            state.get_active_peers().into_iter().cloned().collect()
+        };
+
+        if peers.is_empty() {
+            continue;
+        }
+
+        let stats = local_stats.lock().unwrap();
+        let _send_sr = stats.packets_sent > 0;
+
+        for peer in peers {
+            let report_blocks = build_reception_reports(&peer);
+
+            // 1. SIEMPRE enviamos RR
+            if !report_blocks.is_empty() {
+                let rr = RrPacket {
+                    header: RtcpHeader {
+                        version: 2,
+                        padding: false,
+                        report_count: report_blocks.len() as u8,
+                        packet_type: RtcpPacketType::Rr,
+                        length: 0,
+                    },
+                    ssrc: local_ssrc,
+                    reports: report_blocks.clone(),
+                };
+
+                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Rr(rr))));
+            }
+
+            // 2. SOLO enviamos SR si efectivamente somos sender
+            if stats.packets_sent > 0 {
+                let sr = SrPacket {
+                    header: RtcpHeader {
+                        version: 2,
+                        padding: false,
+                        report_count: report_blocks.len() as u8,
+                        packet_type: RtcpPacketType::Sr,
+                        length: 0,
+                    },
+                    ssrc: local_ssrc,
+                    sender_info: RtcpSenderInfo {
+                        ntp_timestamp: now_ntp(),
+                        rtp_timestamp: stats.last_rtp_timestamp,
+                        packet_count: stats.packets_sent,
+                        octet_count: stats.bytes_sent,
+                    },
+                    reports: report_blocks,
+                };
+
+                let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtcp(RtcpPacket::Sr(sr))));
+            }
+        }
+    }
+}
+
+pub fn rtcp_handler_thread(
+    rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    peer_state: SharedPeerState,
+    event_tx: Sender<EngineEvent>,
+    logger: Logger,
+    force_keyframe: Arc<AtomicBool>,
+) {
+    for (addr, data) in rtcp_rx {
+        let packet = RtcpPacket::from_bytes(&data, &logger);
+        match packet {
+            RtcpPacket::Bye(bye) => {
+                let ssrc = bye.ssrc;
+                logger.info(format!(
+                    "[RTCP] BYE recibido desde {:?} (ssrc {})",
+                    addr, ssrc
+                ));
+
+                if let Ok(mut state) = peer_state.lock() {
+                    // 1) intentamos por SSRC primero
+                    if let Some(peer) = state.peers.values_mut().find(|p| p.ssrcs.contains(&ssrc)) {
+                        peer.is_active = false;
+                        peer.last_seen = Instant::now();
+                        let _ = event_tx.send(EngineEvent::Bye(ssrc));
+                        continue;
+                    }
+
+                    // 2) fallback por dirección
+                    if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                        peer.is_active = false;
+                        peer.last_seen = Instant::now();
+                        // si tenía algún ssrc conocido, avisamos el primero (si existe)
+                        if let Some(&some_ssrc) = peer.ssrcs.iter().next() {
+                            let _ = event_tx.send(EngineEvent::Bye(some_ssrc));
+                        }
+                    }
+                }
+            }
+
+            RtcpPacket::Sr(sr) => {
+                if let Ok(mut state) = peer_state.lock() {
+                    if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                        let sender_ssrc = sr.ssrc;
+
+                        // Aseguramos que exista una entrada RemoteRtcpStats para este SSRC
+                        let stats = peer.remote_stats.entry(sender_ssrc).or_insert_with(|| {
+                            RemoteRtcpStats {
+                                base_seq: 0,
+                                highest_seq: 0,
+                                packets_received: 0,
+                                cumulative_lost: 0,
+                                jitter: 0,
+                                transit: 0,
+                                last_sr_ntp: 0,
+                                last_sr_arrival: Instant::now(),
+                                clock_rate: 90_000, // por defecto video, si detecta audio ajustar a 48_000
+                                first_arrival: Instant::now(),
+                                first_rtp_timestamp: 0,
+                            }
+                        });
+
+                        // Actualizamos información del SR
+                        stats.last_sr_ntp = (sr.sender_info.ntp_timestamp >> 16) as u32;
+                        stats.last_sr_arrival = Instant::now();
+
+                        logger.info(format!(
+                            "[RTCP] SR recibido de {}: jitter ~ {:.2} ms, lost={}, highest_seq={}",
+                            addr,
+                            (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0,
+                            stats.cumulative_lost,
+                            stats.highest_seq,
+                        ));
+
+                        let jitter_ms = (stats.jitter as f64 / stats.clock_rate as f64) * 1000.0;
+
+                        let media = if stats.clock_rate == 48_000 {
+                            crate::client::call::rtc_engine::RtcpMediaKind::Audio
+                        } else {
+                            crate::client::call::rtc_engine::RtcpMediaKind::Video
+                        };
+
+                        let _ = event_tx.send(EngineEvent::RtcpStats(
+                            crate::client::call::rtc_engine::RtcpStats {
+                                fraction_lost: 0,
+                                cumulative_lost: stats.cumulative_lost,
+                                highest_seq: stats.highest_seq,
+                                jitter_ms,
+                                source: crate::client::call::rtc_engine::RtcpSource::Sr,
+                                media,
+                            },
+                        ));
+                    }
+                }
+            }
+
+            RtcpPacket::Rr(rr) => {
+                if let Ok(mut state) = peer_state.lock() {
+                    if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                        for report in &rr.reports {
+                            let report_ssrc = report.ssrc;
+
+                            // Aseguramos que exista RemoteRtcpStats para el SSRC del reporte
+                            let stats = peer.remote_stats.entry(report_ssrc).or_insert_with(|| {
+                                RemoteRtcpStats {
+                                    base_seq: 0,
+                                    highest_seq: report.highest_seq,
+                                    packets_received: 0,
+                                    cumulative_lost: report.cumulative_lost,
+                                    jitter: report.jitter,
+                                    transit: 0,
+                                    last_sr_ntp: 0,
+                                    last_sr_arrival: Instant::now(),
+                                    clock_rate: 90_000, // fallback: video 90k, si detects audio ajustar a 48_000
+                                    first_arrival: Instant::now(),
+                                    first_rtp_timestamp: 0,
+                                }
+                            });
+
+                            // Actualizamos campos a partir del RR
+                            stats.jitter = report.jitter;
+                            stats.cumulative_lost = report.cumulative_lost;
+                            stats.highest_seq = report.highest_seq;
+
+                            // Calculamos jitter en ms usando el clock_rate guardado
+                            let jitter_ms =
+                                (report.jitter as f64 / stats.clock_rate as f64) * 1000.0;
+
+                            let media = if stats.clock_rate == 48_000 {
+                                crate::client::call::rtc_engine::RtcpMediaKind::Audio
+                            } else {
+                                crate::client::call::rtc_engine::RtcpMediaKind::Video
+                            };
+
+                            let _ = event_tx.send(EngineEvent::RtcpStats(
+                                crate::client::call::rtc_engine::RtcpStats {
+                                    fraction_lost: report.fraction_lost,
+                                    cumulative_lost: report.cumulative_lost,
+                                    highest_seq: report.highest_seq,
+                                    jitter_ms,
+                                    source: crate::client::call::rtc_engine::RtcpSource::Rr,
+                                    media,
+                                },
+                            ));
+                        }
+                    }
+                }
+            }
+
+            RtcpPacket::Pli(pli) => {
+                logger.info(format!(
+                    "[RTCP] PLI recibido de {:?} (Sender SSRC: {}, Media SSRC: {})",
+                    addr, pli.sender_ssrc, pli.media_ssrc
+                ));
+                // Avisamos al encoder que genere un Keyframe pronto
+                force_keyframe.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    logger.info("[THREAD] Thread de rtcp_handler finalizado correctamente".to_string());
+}
+
+pub fn stun_handler_thread(
+    stun_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    socket: Arc<UdpSocket>,
+    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    for (addr, data) in stun_rx {
+        if data.len() >= 20 && data[0] == 0x00 && data[1] == 0x01 {
+            let mut response = Vec::new();
+            response.extend_from_slice(&[0x01, 0x01, 0x00, 0x00]);
+            response.extend_from_slice(&data[4..20]);
+            if socket.send_to(&response, addr).is_ok() {
+                if let Ok(mut state) = peer_state.lock() {
+                    activate_peer(&mut state, &addr);
+                }
+            }
+            continue;
+        } else if data.len() >= 20 && data[0] == 0x01 && data[1] == 0x01 {
+            let state_result = peer_state.lock();
+            if let Ok(state) = state_result {
+                if let Some(ref stun_tx) = state.stun_tx {
+                    let _ = stun_tx.send(data.clone());
+                }
+            }
+            if let Ok(mut state) = peer_state.lock() {
+                activate_peer(&mut state, &addr);
+            }
+            continue;
+        }
+    }
+    logger.info("[THREAD] thread del stun finalizado correctamente".to_string());
+}
+
+pub fn rtp_handler_thread(
+    rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    jitter_tx: Sender<(u32, RtpPacket)>,
+    peer_state: SharedPeerState,
+    remote_ssrc: Arc<Mutex<Option<u32>>>,
+    logger: Logger,
+) {
+    for (addr, data) in rtp_rx {
+        // --- Parse RTP ---
+        let mut pkt = match RtpPacket::from_bytes(&data) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+
+        let ssrc = pkt.header.ssrc;
+        let seq = pkt.header.sequence_number;
+        let timestamp = pkt.header.timestamp;
+        let arrival = Instant::now();
+
+        {
+            let mut r = remote_ssrc.lock().unwrap();
+            if r.is_none() {
+                *r = Some(ssrc);
+                logger.info(format!("[RTP] SSRC remoto asignado: {}", ssrc));
+            }
+        }
+
+        // --- Actualizar estado del peer ---
+        {
+            let mut state = peer_state.lock().unwrap();
+
+            if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                peer.ssrcs.insert(ssrc);
+
+                // Asegurar entrada en remote_stats para este SSRC
+                let stats = peer
+                    .remote_stats
+                    .entry(ssrc)
+                    .or_insert_with(|| RemoteRtcpStats {
+                        base_seq: seq as u32,
+                        highest_seq: seq as u32,
+                        packets_received: 0,
+                        cumulative_lost: 0,
+                        jitter: 0,
+                        transit: 0,
+                        last_sr_ntp: 0,
+                        last_sr_arrival: arrival,
+                        clock_rate: 90_000, // VIDEO
+                        first_arrival: arrival,
+                        first_rtp_timestamp: timestamp,
+                    });
+
+                // Actualizar estadísticas RTP → RTCP
+                update_remote_rtcp_stats(stats, seq, timestamp, arrival);
+
+                // --- SRTP ---
+                if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                    if let Some(ctx) = ctx_opt.as_mut() {
+                        let header_bytes = pkt.header.to_bytes();
+                        if ctx.unprotect(&mut pkt.payload, &header_bytes).is_err() {
+                            logger.error("[SRTP] ERROR al desencriptar paquete RTP".to_string());
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = jitter_tx.send((ssrc, pkt));
+    }
+
+    logger.info("[THREAD] Thread rtp_handler finalizado".to_string());
+}
