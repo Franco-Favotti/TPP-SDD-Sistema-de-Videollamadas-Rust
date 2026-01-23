@@ -204,11 +204,10 @@ pub fn rtp_handler_audio_thread(
                         arrival,
                     );
 
-                    if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                    if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
                             let header_bytes = pkt.header.to_bytes();
-                            if ctx
-                                .unprotect(&mut pkt.payload, &header_bytes)
+                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes)
                                 .is_err()
                             {
                                 logger.error(
@@ -243,7 +242,7 @@ pub fn audio_jitter_buffer_thread(
     jitter_delay_ms: u64,
 ) {
     thread::spawn(move || {
-        let mut buffer = AudioJitterBuffer::new(jitter_delay_ms);
+        let mut buffer = AudioJitterBuffer::new(80, 200);
 
         logger.info(format!(
             "[AUDIO] Jitter buffer iniciado ({} ms)",
