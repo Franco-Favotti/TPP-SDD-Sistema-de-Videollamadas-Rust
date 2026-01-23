@@ -157,11 +157,15 @@ impl VideoJitterBuffer {
                 }
 
                 let expected_packets = seq_span(first, last) as usize;
-                if bucket.packets.len() != expected_packets {
+
+                let is_complete = bucket.packets.len() == expected_packets;
+                let timed_out = bucket.first_arrival.elapsed() > self.timeout;
+
+                if !is_complete && !timed_out {
                     continue;
                 }
 
-                if !has_continuous_sequence(bucket) {
+                if !has_continuous_sequence(bucket) && !timed_out {
                     continue;
                 }
 
