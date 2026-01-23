@@ -236,11 +236,10 @@ pub fn rtp_handler_video_thread(
                     );
 
                     // -------- SRTP (ANTES del jitter buffer) --------
-                    if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                    if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
                             let header_bytes = pkt.header.to_bytes();
-                            if ctx
-                                .unprotect(&mut pkt.payload, &header_bytes)
+                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes)
                                 .is_err()
                             {
                                 logger.error(
