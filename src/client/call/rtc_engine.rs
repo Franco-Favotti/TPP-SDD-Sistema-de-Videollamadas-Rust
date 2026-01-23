@@ -355,14 +355,15 @@ impl RtcEngine {
                     for peer in peers {
                         for pkt in &batch {
                             let mut pkt = pkt.clone();
-                            if let Ok(mut ctx) = peer.srtp_context.lock() {
+                            if let Ok(mut ctx) = peer.srtp_send.lock() {
                                 if let Some(ctx) = ctx.as_mut() {
                                     let hdr = pkt.header.to_bytes();
-                                    if ctx.protect(&mut pkt.payload, &hdr).is_err() {
+                                    if ctx.protect_rtp(&mut pkt.payload, &hdr).is_err() {
                                         continue;
                                     }
                                 }
                             }
+
                             let _ = sender_tx.send((
                                 peer.remote_addr,
                                 NetworkPacket::Rtp(pkt),

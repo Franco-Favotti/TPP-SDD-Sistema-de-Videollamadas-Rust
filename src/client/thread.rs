@@ -463,10 +463,10 @@ pub fn rtp_handler_thread(
                 update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
                 // --- SRTP ---
-                if let Ok(mut ctx_opt) = peer.srtp_context.lock() {
+                if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                     if let Some(ctx) = ctx_opt.as_mut() {
                         let header_bytes = pkt.header.to_bytes();
-                        if ctx.unprotect(&mut pkt.payload, &header_bytes).is_err() {
+                        if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes).is_err() {
                             logger.error("[SRTP] ERROR al desencriptar paquete RTP".to_string());
                             continue;
                         }
