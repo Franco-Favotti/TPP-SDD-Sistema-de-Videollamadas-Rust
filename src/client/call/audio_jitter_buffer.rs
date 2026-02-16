@@ -83,10 +83,13 @@ impl AudioJitterBuffer {
         let now = Instant::now();
 
         // Tiempo del paquete más viejo
-        let oldest_age = now
-            .duration_since(self.buffer.iter().next().unwrap().1.arrival);
+        let oldest_age = if let Some(oldest) = self.buffer.iter().next() {
+            now.duration_since(oldest.1.arrival)
+        } else {
+            return;
+        };
 
-        // 🚨 Hard limit: cortar sin piedad
+        // Hard limit: cortar sin piedad
         if oldest_age > self.max_delay {
             // saltar hacia el paquete más reciente
             if let Some((&seq, _)) = self.buffer.iter().next_back() {
@@ -96,7 +99,7 @@ impl AudioJitterBuffer {
             return;
         }
 
-        // 🧹 Soft limit: buffer demasiado grande → avanzar
+        // Soft limit: buffer demasiado grande → avanzar
         if oldest_age > self.target_delay * 2 {
             self.expected_seq = self.expected_seq.wrapping_add(1);
         }

@@ -146,7 +146,9 @@ impl UserListScreen {
 
                             if let Ok(mut client_guard) = self.server_client.lock() {
                                 if let Some(ref mut client) = *client_guard {
-                                    let _ = client.end_call(&self.current_username, &call.from);
+                                    if let Err(e) = client.end_call(&self.current_username, &call.from) {
+                                        self.logger.error(format!("[UI] Error terminando llamada cancelada: {}", e));
+                                    }
                                 }
                             }
                         }
@@ -163,7 +165,9 @@ impl UserListScreen {
                         self.show_call_dialog = true;
                     } else if let Ok(mut client_guard) = self.server_client.lock() {
                         if let Some(ref mut client) = *client_guard {
-                            let _ = client.reject_call(&from, &self.current_username);
+                            if let Err(e) = client.reject_call(&from, &self.current_username) {
+                                self.logger.error(format!("[UI] Error rechazando llamada automáticamente: {}", e));
+                            }
                         }
                     }
                 }
@@ -431,7 +435,9 @@ impl UserListScreen {
         if let Some(ref call) = self.incoming_call {
             if let Ok(mut client_guard) = self.server_client.lock() {
                 if let Some(ref mut client) = *client_guard {
-                    let _ = client.reject_call(&call.from, &self.current_username);
+                    if let Err(e) = client.reject_call(&call.from, &self.current_username) {
+                        self.logger.error(format!("[UI] Error rechazando llamada: {}", e));
+                    }
                 }
             }
             self.incoming_call = None;
@@ -448,7 +454,9 @@ impl UserListScreen {
 
         if let Ok(mut client_guard) = self.server_client.lock() {
             if let Some(ref mut client) = *client_guard {
-                let _ = client.end_call(&self.current_username, &target);
+                if let Err(e) = client.end_call(&self.current_username, &target) {
+                    self.logger.error(format!("[UI] Error cancelando llamada saliente: {}", e));
+                }
             }
         }
     }

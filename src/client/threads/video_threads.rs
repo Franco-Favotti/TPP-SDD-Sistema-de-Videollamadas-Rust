@@ -11,6 +11,7 @@ use crate::{
         rtcp::rtcp::update_remote_rtcp_stats
     },
     logger::Logger,
+    sync_utils::secure_lock,
 };
 
 use std::{
@@ -73,41 +74,65 @@ pub fn vp8_thread(
     thread::spawn(move || {
         let cfg = video_config;
 
+        let fps_value = if cfg.fps == 0 { 30 } else { cfg.fps };
+
         let mut encoder = {
-            let mut config = EncoderConfig::<u8>::new(
+            let config = match EncoderConfig::<u8>::new(
                 vpx_rs::enc::CodecId::VP8,
                 cfg.width,
                 cfg.height,
                 Timebase {
-                    num: NonZero::new(1).unwrap(),
-                    den: NonZero::new(cfg.fps).unwrap(),
+                    num: NonZero::new(1).expect("1 siempre es no-cero"),
+                    den: NonZero::new(fps_value).expect("fps_value validado > 0"),
                 },
                 RateControl::ConstantBitRate(cfg.bitrate),
-            )
-            .unwrap();
-
-            config.lag_in_frames = 0;
-            config.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
-                min_dist: 0,
-                max_dist: 5,
+            ) {
+                Ok(mut c) => {
+                    c.lag_in_frames = 0;
+                    c.kf_mode = vpx_rs::enc::KeyFrameMode::Auto {
+                        min_dist: 0,
+                        max_dist: 5,
+                    };
+                    c
+                }
+                Err(e) => {
+                    logger.error(format!("[VP8] Error creando config del encoder: {:?}", e));
+                    return;
+                }
             };
 
-            Encoder::<u8>::new(config).expect("encoder")
+            match Encoder::<u8>::new(config) {
+                Ok(enc) => enc,
+                Err(e) => {
+                    logger.error(format!("[VP8] Error creando encoder: {:?}", e));
+                    return;
+                }
+            }
         };
 
         for (frame_index, rgb_frame) in (0_i64..).zip(rgb_rx) {
-            let yuv = rgb_to_i420(&rgb_frame);
+            let yuv = match rgb_to_i420(&rgb_frame) {
+                Ok(data) => data,
+                Err(e) => {
+                    logger.error(format!("[VP8] Error convirtiendo RGB a I420: {}", e));
+                    continue;
+                }
+            };
 
-            let image = YUVImageData::<u8>::from_raw_data(
+            let image = match YUVImageData::<u8>::from_raw_data(
                 ImageFormat::I420,
                 cfg.width as usize,
                 cfg.height as usize,
                 &yuv,
-            )
-            .unwrap();
+            ) {
+                Ok(img) => img,
+                Err(e) => {
+                    logger.error(format!("[VP8] Error creando imagen YUV: {:?}", e));
+                    continue;
+                }
+            };
 
-            let packets = encoder
-                .encode(
+            let packets = match encoder.encode(
                     frame_index,
                     1,
                     image,
@@ -118,8 +143,13 @@ pub fn vp8_thread(
                     } else {
                         EncoderFrameFlags::empty()
                     },
-                )
-                .unwrap();
+                ) {
+                Ok(pkts) => pkts,
+                Err(e) => {
+                    logger.error(format!("[VP8] Error encoding frame: {:?}", e));
+                    continue;
+                }
+            };
 
             for packet in packets {
                 if let Packet::CompressedFrame(f) = packet {
@@ -194,7 +224,7 @@ pub fn rtp_handler_video_thread(
 
             // -------- Registrar SSRC remoto --------
             {
-                let mut r = remote_ssrc.lock().unwrap();
+                let mut r = secure_lock(&remote_ssrc);
                 if r.is_none() {
                     *r = Some(ssrc);
                     logger.info(format!(
@@ -206,7 +236,7 @@ pub fn rtp_handler_video_thread(
 
             // -------- Peer state + SRTP + RTCP --------
             {
-                let mut state = peer_state.lock().unwrap();
+                let mut state = secure_lock(&peer_state);
 
                 if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                     peer.ssrcs.insert(ssrc);
@@ -367,7 +397,7 @@ pub fn vp8_decoder_thread(
         const MAX_ERRORS: u32 = 10;
 
         for (ssrc, frame_data, discontinuity) in frame_rx {
-            if Some(ssrc) != *remote_ssrc.lock().unwrap() {
+            if Some(ssrc) != *secure_lock(&remote_ssrc) {
                 continue;
             }
 
@@ -386,24 +416,43 @@ pub fn vp8_decoder_thread(
                 waiting_for_keyframe.insert(ssrc, false);
             }
 
-            let mut map = decoders.lock().unwrap();
-            let decoder = map.entry(ssrc).or_insert_with(|| {
-                Decoder::new(DecoderConfig::new(
-                    vpx_rs::dec::CodecId::VP8,
-                    cfg.width,
-                    cfg.height,
-                ))
-                .expect("decoder")
-            });
+            let mut map = match decoders.lock() {
+                Ok(m) => m,
+                Err(e) => {
+                    logger.error(format!("[VP8] Mutex decoders envenenado: {}", e));
+                    break;
+                }
+            };
+            let decoder = match map.entry(ssrc) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    match Decoder::new(DecoderConfig::new(
+                        vpx_rs::dec::CodecId::VP8,
+                        cfg.width,
+                        cfg.height,
+                    )) {
+                        Ok(dec) => entry.insert(dec),
+                        Err(e) => {
+                            logger.error(format!("[VP8] Error creando decoder para SSRC {}: {:?}", ssrc, e));
+                            continue;
+                        }
+                    }
+                }
+            };
 
             match decoder.decode(&frame_data) {
                 Ok(mut frames) => {
                     consecutive_errors.insert(ssrc, 0);
                     if let Some(decoded) = frames.next() {
                         if let DecodedImageData::Data8b(data) = decoded.data() {
-                            let rgb =
-                                i420_to_rgb_vpx(&data, ssrc);
-                            let _ = ui_tx_remote.try_send(rgb);
+                            match i420_to_rgb_vpx(&data, ssrc) {
+                                Ok(rgb) => {
+                                    let _ = ui_tx_remote.try_send(rgb);
+                                }
+                                Err(e) => {
+                                    logger.error(format!("[VP8] Error convirtiendo I420 a RGB: {}", e));
+                                }
+                            }
                         }
                     }
                 }

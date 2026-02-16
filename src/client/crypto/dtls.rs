@@ -9,10 +9,10 @@ pub struct DtlsCertificateWrapper {
 }
 
 impl DtlsCertificateWrapper {
-    pub fn generate() -> Self {
+    pub fn generate() -> Result<Self, String> {
         // Genera par de claves + certificado X.509 auto-firmado usando dimpl
         let cert = generate_self_signed_certificate()
-            .expect("FALLO CRÍTICO: No se pudo generar certificado DTLS");
+            .map_err(|e| format!("No se pudo generar certificado DTLS: {}", e))?;
 
         // Obtener certificado en DER para fingerprint
         let der = &cert.certificate;
@@ -25,6 +25,6 @@ impl DtlsCertificateWrapper {
             .collect::<Vec<_>>()
             .join(":");
 
-        Self { cert, fingerprint }
+        Ok(Self { cert, fingerprint })
     }
 }

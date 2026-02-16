@@ -282,7 +282,9 @@ impl eframe::App for GuiApp {
                                         if let Some(ref mut client) = *client_guard {
                                             if let Some(username) = &self.username {
                                                 if let Some(remote) = &self.remote_username {
-                                                    let _ = client.end_call(username, remote);
+                                                    if let Err(e) = client.end_call(username, remote) {
+                                                        self.logger.error(format!("[UI] Error finalizando llamada: {}", e));
+                                                    }
                                                 }
                                             }
                                         }

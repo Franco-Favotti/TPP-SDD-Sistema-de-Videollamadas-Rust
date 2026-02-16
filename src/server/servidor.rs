@@ -4,7 +4,7 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Sender},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex,
     },
     thread,
     time::Duration,
@@ -14,6 +14,7 @@ use native_tls::{TlsAcceptor, TlsStream};
 
 use crate::server::storage;
 use crate::server::tls_config;
+use crate::sync_utils::secure_lock;
 use crate::{
     logger::Logger,
     server::protocol::{ServerMessage, UserInfo, UserStatus},
@@ -101,12 +102,7 @@ impl Server {
     }
 }
 
-fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    match mutex.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    }
-}
+
 
 fn handle_client(
     mut stream: TlsStream<TcpStream>,
@@ -350,7 +346,9 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                             from: from.clone(),
                             sdp: caller_sdp,
                         };
-                        let _ = target_sender.send(notification);
+                        if let Err(e) = target_sender.send(notification) {
+                            ctx.logger.error(format!("[Servidor] Error notificando llamada a {}: {}", to, e));
+                        }
                     }
                     drop(conn_guard);
 
@@ -382,7 +380,9 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                     from: to.clone(),
                     sdp,
                 };
-                let _ = caller_sender.send(notification);
+                if let Err(e) = caller_sender.send(notification) {
+                    ctx.logger.error(format!("[Servidor] Error notificando aceptación a {}: {}", from, e));
+                }
             }
             Some(ServerMessage::Success {
                 message: "Llamada aceptada".to_string(),
@@ -401,7 +401,9 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             let conn_guard = secure_lock(ctx.connections);
             if let Some(caller_sender) = conn_guard.get(&from) {
-                let _ = caller_sender.send(ServerMessage::CallRejected { from: to.clone() });
+                if let Err(e) = caller_sender.send(ServerMessage::CallRejected { from: to.clone() }) {
+                    ctx.logger.error(format!("[Servidor] Error notificando rechazo a {}: {}", from, e));
+                }
             }
             drop(conn_guard);
 
@@ -427,9 +429,11 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             let conn_guard = secure_lock(ctx.connections);
             if let Some(other_sender) = conn_guard.get(&other_user) {
-                let _ = other_sender.send(ServerMessage::CallEnded {
+                if let Err(e) = other_sender.send(ServerMessage::CallEnded {
                     from: username.clone(),
-                });
+                }) {
+                    ctx.logger.error(format!("[Servidor] Error notificando fin de llamada a {}: {}", other_user, e));
+                }
             }
             drop(conn_guard);
 

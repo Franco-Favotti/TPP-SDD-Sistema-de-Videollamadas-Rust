@@ -31,6 +31,8 @@ pub fn spawn_server_listener(
             }
         }
 
+        let mut empty_count: u32 = 0;
+
         loop {
             let message_result = {
                 let mut client_guard = match server_client.lock() {
@@ -51,15 +53,21 @@ pub fn spawn_server_listener(
 
             match message_result {
                 Ok(Some(message)) => {
+                    empty_count = 0;
                     if tx.send(message).is_err() {
                         logger.info("[Listener] Receiver cerrado, finalizando thread".to_string());
                         break;
                     }
                 }
                 Ok(None) => {
+                    empty_count += 1;
+                    if empty_count == 600 {
+                        logger.error("[Listener] 600 iteraciones sin mensajes (~30s), posible conexión muerta".to_string());
+                    }
                     thread::sleep(std::time::Duration::from_millis(50));
                 }
                 Err(e) => {
+                    empty_count = 0;
                     logger.error(format!("[Listener] Error recibiendo mensaje: {}", e));
                     thread::sleep(std::time::Duration::from_millis(100));
                 }

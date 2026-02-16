@@ -12,6 +12,7 @@ use crate::{
     },
     config_loader::Config,
     logger::Logger,
+    sync_utils::secure_lock,
 };
 use crate::client::threads::video_threads::{
     camera_thread,
@@ -69,7 +70,7 @@ pub struct Receivers {
     pub vp8_rx: Receiver<Vec<u8>>,
     pub rtp_batch_rx: Receiver<Vec<RtpPacket>>,
     pub sender_rx: Receiver<(SocketAddr, NetworkPacket)>,
-    pub audio_pcm_rx: Receiver<Vec<i16>>,
+
 }
 
 pub struct UiReceivers {
@@ -93,7 +94,7 @@ pub struct RtcEngine {
 
     // --- Audio ---
     pub audio_muted: Arc<AtomicBool>,
-    audio_pcm_tx: Sender<Vec<i16>>,
+
 
     // --- Media ---
     pub decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
@@ -137,7 +138,7 @@ impl RtcEngine {
         let (event_tx, event_rx) = mpsc::channel();
 
         // Audio PCM channel
-        let (audio_pcm_tx, audio_pcm_rx) = mpsc::channel();
+
 
         // UI: local
         let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(10);
@@ -161,14 +162,14 @@ impl RtcEngine {
             sender_tx,
             event_tx,
             audio_muted: Arc::new(AtomicBool::new(false)),
-            audio_pcm_tx,
+
             decoders: Arc::new(Mutex::new(HashMap::new())),
             ui_tx_local,
             ui_tx_remote,
             remote_ssrc: Arc::new(Mutex::new(None)),
             local_stats: Arc::new(Mutex::new(LocalRtcpStats::default())),
-            video_config,    // Guardamos
-            jitter_delay_ms, // Guardamos
+            video_config,
+            jitter_delay_ms,
             force_keyframe: Arc::new(AtomicBool::new(false)),
         };
 
@@ -177,7 +178,7 @@ impl RtcEngine {
             vp8_rx,
             rtp_batch_rx,
             sender_rx,
-            audio_pcm_rx,
+
         };
 
         (engine, receivers, ui_receivers, event_rx)
@@ -200,18 +201,7 @@ impl RtcEngine {
         );
     }
 
-    pub fn start_audio(&self) {
-        let tx = self.audio_pcm_tx.clone();
-        let running = self.running.clone();
-        let logger = self.logger.clone();
 
-        audio_capture_thread(
-            running,
-            self.audio_muted.clone(),
-            tx,
-            logger,
-        );
-    }
 
     pub fn set_audio_mute(&self, muted: bool) {
         self.audio_muted.store(muted, Ordering::SeqCst);
@@ -244,7 +234,7 @@ impl RtcEngine {
 
     pub fn send_bye(&self) {
         let peers = {
-            let state = self.peer_state.lock().unwrap();
+            let state = secure_lock(&self.peer_state);
             state
                 .get_active_peers()
                 .into_iter()
@@ -348,7 +338,7 @@ impl RtcEngine {
             std::thread::spawn(move || {
                 for batch in rtp_rx {
                     let peers: Vec<_> = {
-                        let state = peer_state.lock().unwrap();
+                        let state = secure_lock(&peer_state);
                         state.get_active_peers().into_iter().cloned().collect()
                     };
 
@@ -392,8 +382,9 @@ impl RtcEngine {
         {
             let socket = socket.clone();
             let local_stats = self.local_stats.clone();
+            let logger = self.logger.clone();
             std::thread::spawn(move || {
-                rtp_sender_thread(receivers.sender_rx, socket, local_stats)
+                rtp_sender_thread(receivers.sender_rx, socket, local_stats, logger)
             });
         }
 

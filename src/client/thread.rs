@@ -16,6 +16,7 @@ use crate::{
         },
     },
     logger::Logger,
+    sync_utils::secure_lock,
 };
 use std::{
     net::{SocketAddr, UdpSocket},
@@ -57,6 +58,7 @@ pub fn rtp_sender_thread(
     receiver: Receiver<(SocketAddr, NetworkPacket)>,
     socket: Arc<UdpSocket>,
     local_stats: Arc<Mutex<LocalRtcpStats>>,
+    logger: Logger,
 ) {
     for (addr, packet) in receiver {
         if let NetworkPacket::Rtp(ref rtp_pkt) = packet {
@@ -67,7 +69,9 @@ pub fn rtp_sender_thread(
             }
         }
         let bytes = packet.to_bytes();
-        let _ = socket.send_to(&bytes, addr);
+        if let Err(e) = socket.send_to(&bytes, addr) {
+            logger.error(format!("[UDP] Error enviando {} bytes a {}: {}", bytes.len(), addr, e));
+        }
     }
 }
 
@@ -157,7 +161,7 @@ pub fn rtcp_sender_thread(
         std::thread::sleep(Duration::from_millis(1000));
         let local_ssrc = rtp_session.ssrc();
         let peers: Vec<PeerInfo> = {
-            let state = peer_state.lock().unwrap();
+            let state = secure_lock(&peer_state);
             state.get_active_peers().into_iter().cloned().collect()
         };
 
@@ -165,7 +169,7 @@ pub fn rtcp_sender_thread(
             continue;
         }
 
-        let stats = local_stats.lock().unwrap();
+        let stats = secure_lock(&local_stats);
         let _send_sr = stats.packets_sent > 0;
 
         for peer in peers {
@@ -427,7 +431,7 @@ pub fn rtp_handler_thread(
         let arrival = Instant::now();
 
         {
-            let mut r = remote_ssrc.lock().unwrap();
+            let mut r = secure_lock(&remote_ssrc);
             if r.is_none() {
                 *r = Some(ssrc);
                 logger.info(format!("[RTP] SSRC remoto asignado: {}", ssrc));
@@ -436,7 +440,7 @@ pub fn rtp_handler_thread(
 
         // --- Actualizar estado del peer ---
         {
-            let mut state = peer_state.lock().unwrap();
+            let mut state = secure_lock(&peer_state);
 
             if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                 peer.ssrcs.insert(ssrc);

@@ -78,21 +78,25 @@ impl std::fmt::Debug for SrtpContext {
 }
 
 impl SrtpContext {
-    pub fn new(master_key: Vec<u8>, master_salt: Vec<u8>, logger: Logger) -> Self {
+    pub fn new(master_key: Vec<u8>, master_salt: Vec<u8>, logger: Logger) -> Result<Self, String> {
         let cipher =
-            Aes256Gcm::new_from_slice(&master_key).expect("SRTP key inválida");
+            Aes256Gcm::new_from_slice(&master_key)
+                .map_err(|e| format!("SRTP key inválida: {}", e))?;
 
         let mut salt_key = [0u8; 12];
+        if master_salt.len() < 12 {
+            return Err(format!("SRTP salt demasiado corta: {} bytes (mínimo 12)", master_salt.len()));
+        }
         salt_key.copy_from_slice(&master_salt[..12]);
 
         logger.info("[SRTP] Contexto SRTP creado".to_string());
 
-        Self {
+        Ok(Self {
             cipher,
             salt_key,
             streams: HashMap::new(),
             logger,
-        }
+        })
     }
 
     // =====================================================

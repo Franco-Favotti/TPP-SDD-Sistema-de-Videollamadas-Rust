@@ -7,6 +7,7 @@ use std::{
 };
 
 use crate::errors::Error;
+use crate::sync_utils::secure_lock;
 use crate::{
     client::{
         crypto::dtls::DtlsCertificateWrapper, ice::IceAgent, rtcp::rr::RemoteRtcpStats, sdp::Sdp,
@@ -19,10 +20,6 @@ pub struct PeerId(pub String);
 
 use crate::client::crypto::srtp::SrtpContext;
 
-/// **Cambios principales:**
-/// - `ssrc` (Option<u32>) => `ssrcs` (HashSet<u32>) para soportar múltiples SSRCs (audio + video).
-/// - `remote_stats` (Option<RemoteRtcpStats>) => `remote_stats` (HashMap<u32, RemoteRtcpStats>)
-///   para mantener estadísticas por SSRC.
 
 #[derive(Debug, Clone)]
 pub struct PeerInfo {
@@ -144,7 +141,13 @@ impl PeerState {
                     logger_clone.info(format!("[ICE Background] Conectado con '{}'", remote_ufrag));
 
                     // Socket solo para ENVIAR paquetes DTLS
-                    let dtls_socket = socket.try_clone().expect("No se pudo clonar el socket");
+                    let dtls_socket = match socket.try_clone() {
+                        Ok(s) => s,
+                        Err(e) => {
+                            logger_clone.error(format!("[DTLS] No se pudo clonar el socket: {}", e));
+                            return;
+                        }
+                    };
 
                     // Determinar rol DTLS (client/server basado en ice_ufrag)
                     let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
@@ -251,20 +254,32 @@ impl PeerState {
                                     ));
 
                                     // Crear contexto SRTP
-                                    let send_ctx = SrtpContext::new(
+                                    let send_ctx = match SrtpContext::new(
                                         local_key,
                                         local_salt,
                                         logger_clone.clone(),
-                                    );
+                                    ) {
+                                        Ok(ctx) => ctx,
+                                        Err(e) => {
+                                            logger_clone.error(format!("[SRTP] Error creando contexto send: {}", e));
+                                            return;
+                                        }
+                                    };
 
-                                    let recv_ctx = SrtpContext::new(
+                                    let recv_ctx = match SrtpContext::new(
                                         remote_key,
                                         remote_salt,
                                         logger_clone.clone(),
-                                    );
+                                    ) {
+                                        Ok(ctx) => ctx,
+                                        Err(e) => {
+                                            logger_clone.error(format!("[SRTP] Error creando contexto recv: {}", e));
+                                            return;
+                                        }
+                                    };
 
-                                    *srtp_send_clone.lock().unwrap() = Some(send_ctx);
-                                    *srtp_recv_clone.lock().unwrap() = Some(recv_ctx);
+                                    *secure_lock(&srtp_send_clone) = Some(send_ctx);
+                                    *secure_lock(&srtp_recv_clone) = Some(recv_ctx);
 
                                     logger_clone.info("[DTLS] Contextos SRTP send/recv inicializados".to_string());
 

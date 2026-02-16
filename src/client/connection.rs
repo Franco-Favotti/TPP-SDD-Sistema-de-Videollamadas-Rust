@@ -83,10 +83,11 @@ impl Connection {
         let socket_timeout = config.get_int("socket_timeout_ms", 200) as u64;
         socket
             .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
-            .expect("No se pudo setear el timeout al socket");
+            .map_err(|e| Error::BindFailed(format!("No se pudo setear timeout al socket: {}", e)))?;
 
         let socket = Arc::new(socket);
-        let dtls_cert = DtlsCertificateWrapper::generate();
+        let dtls_cert = DtlsCertificateWrapper::generate()
+            .map_err(|e| Error::CriticalIO(e))?;
 
         let mut sdp_local = Sdp::generate(
             local_ip,
@@ -152,10 +153,16 @@ impl Connection {
         self.username = username.clone();
         let old_candidates = self.sdp_local.candidates.clone();
 
-        let local_addr = self
-            .socket
-            .local_addr()
-            .expect("Socket debe tener dirección local");
+        let local_addr = match self.socket.local_addr() {
+            Ok(a) => a,
+            Err(e) => {
+                self.logger.error(format!(
+                    "[SDP] No se pudo obtener dirección local del socket: {}",
+                    e
+                ));
+                return;
+            }
+        };
 
         self.sdp_local = Sdp::generate(
             local_addr.ip(),

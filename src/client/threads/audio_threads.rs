@@ -10,6 +10,8 @@ use std::{
 };
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::SampleFormat;
+use crate::sync_utils::secure_lock;
 
 use opus::{
     Application,
@@ -50,31 +52,77 @@ pub fn audio_capture_thread(
             }
         };
 
-        let config = device
-            .default_input_config()
-            .expect("No se pudo obtener config de audio");
+        let config = match device.default_input_config() {
+            Ok(c) => c,
+            Err(e) => {
+                logger.error(format!("[AUDIO] No se pudo obtener config de entrada: {}", e));
+                return;
+            }
+        };
 
-        let stream = device
-            .build_input_stream(
-                &config.into(),
+        let sample_format = config.sample_format();
+        let config: cpal::StreamConfig = config.into();
+
+        let err_fn = |err| eprintln!("[AUDIO] input error: {:?}", err);
+        
+        logger.info(format!("[AUDIO] Input dev: {:?}, Format: {:?}", device.name().unwrap_or_default(), sample_format));
+
+        let stream = match sample_format {
+            SampleFormat::I16 => device.build_input_stream(
+                &config,
                 move |data: &[i16], _| {
-                    if running_cb.load(Ordering::SeqCst)
-                        && !muted_cb.load(Ordering::SeqCst)
-                    {
-                        let _ = pcm_tx.send(data.to_vec());
+                    if running_cb.load(Ordering::SeqCst) {
+                        if !muted_cb.load(Ordering::SeqCst) {
+                            let _ = pcm_tx.send(data.to_vec());
+                        } else {
+                            // Send silence to keep pipeline alive
+                            let _ = pcm_tx.send(vec![0i16; data.len()]);
+                        }
                     }
                 },
-                move |err| {
-                    eprintln!("[AUDIO] input error: {:?}", err);
-                },
+                err_fn,
                 None,
-            )
-            .expect("No se pudo crear stream de audio");
+            ),
+            SampleFormat::F32 => device.build_input_stream(
+                &config,
+                move |data: &[f32], _| {
+                    if running_cb.load(Ordering::SeqCst) {
+                        if !muted_cb.load(Ordering::SeqCst) {
+                            let samples: Vec<i16> = data
+                                .iter()
+                                .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+                                .collect();
+                            let _ = pcm_tx.send(samples);
+                        } else {
+                            // Send silence
+                            let _ = pcm_tx.send(vec![0i16; data.len()]);
+                        }
+                    }
+                },
+                err_fn,
+                None,
+            ),
+            _ => {
+                logger.error("[AUDIO] Formato de sample no soportado".to_string());
+                return;
+            }
+        };
 
-        stream.play().unwrap();
+        let stream = match stream {
+            Ok(s) => s,
+            Err(e) => {
+                logger.error(format!("[AUDIO] No se pudo crear stream de entrada: {}", e));
+                return;
+            }
+        };
+
+        if let Err(e) = stream.play() {
+            logger.error(format!("[AUDIO] No se pudo iniciar stream de entrada: {}", e));
+            return;
+        }
 
         while running.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(100));
         }
     });
 }
@@ -86,12 +134,17 @@ pub fn opus_encoder_thread(
     logger: Logger,
 ) {
     thread::spawn(move || {
-        let mut encoder = OpusEncoder::new(
+        let mut encoder = match OpusEncoder::new(
             48_000,
             Channels::Mono,
             Application::Voip,
-        )
-        .expect("No se pudo crear encoder Opus");
+        ) {
+            Ok(e) => e,
+            Err(e) => {
+                logger.error(format!("[OPUS] No se pudo crear encoder: {:?}", e));
+                return;
+            }
+        };
 
         const FRAME_SIZE: usize = 960;
         let mut pcm_buffer = Vec::new();
@@ -176,7 +229,7 @@ pub fn rtp_handler_audio_thread(
             let arrival = Instant::now();
 
             {
-                let mut state = peer_state.lock().unwrap();
+                let mut state = secure_lock(&peer_state);
 
                 if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                     peer.ssrcs.insert(ssrc);
@@ -282,9 +335,13 @@ pub fn opus_decoder_thread(
     logger: Logger,
 ) {
     thread::spawn(move || {
-        let mut decoder =
-            OpusDecoder::new(48_000, Channels::Mono)
-                .expect("No se pudo crear decoder Opus");
+        let mut decoder = match OpusDecoder::new(48_000, Channels::Mono) {
+            Ok(d) => d,
+            Err(e) => {
+                logger.error(format!("[OPUS] No se pudo crear decoder: {:?}", e));
+                return;
+            }
+        };
 
         let mut output = vec![0i16; 1920];
 
@@ -320,14 +377,17 @@ pub fn audio_playback_thread(
             }
         };
 
-        let config = device
-            .default_output_config()
-            .expect("No se pudo obtener config salida");
+        let config = match device.default_output_config() {
+            Ok(c) => c,
+            Err(e) => {
+                logger.error(format!("[AUDIO] No se pudo obtener config de salida: {}", e));
+                return;
+            }
+        };
 
         let mut playback_buffer = Vec::new();
 
-        let stream = device
-            .build_output_stream(
+        let stream = match device.build_output_stream(
                 &config.into(),
                 move |data: &mut [i16], _| {
                     while let Ok(pcm) = pcm_rx.try_recv() {
@@ -353,10 +413,18 @@ pub fn audio_playback_thread(
                     );
                 },
                 None,
-            )
-            .unwrap();
+            ) {
+            Ok(s) => s,
+            Err(e) => {
+                logger.error(format!("[AUDIO] No se pudo crear stream de salida: {}", e));
+                return;
+            }
+        };
 
-        stream.play().unwrap();
+        if let Err(e) = stream.play() {
+            logger.error(format!("[AUDIO] No se pudo iniciar stream de salida: {}", e));
+            return;
+        }
 
         while running.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(50));

@@ -215,7 +215,7 @@ impl ServerMessage {
 
             ServerMessage::UserListResponse { users } => {
                 buffer.push(MessageType::UserListResponse.to_u8());
-                let count = users.len() as u16;
+                let count: u16 = users.len().min(u16::MAX as usize) as u16;
                 buffer.extend_from_slice(&count.to_be_bytes());
                 for (username, status) in users {
                     write_string(&mut buffer, username);
@@ -395,9 +395,9 @@ impl ServerMessage {
 
 fn write_string(buffer: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
-    let len = bytes.len() as u16;
+    let len: u16 = bytes.len().min(u16::MAX as usize) as u16;
     buffer.extend_from_slice(&len.to_be_bytes());
-    buffer.extend_from_slice(bytes);
+    buffer.extend_from_slice(&bytes[..len as usize]);
 }
 
 fn read_string(data: &[u8], cursor: &mut usize) -> io::Result<String> {
