@@ -92,7 +92,7 @@ impl GuiApp {
 
         self.remote_username = Some(remote_user);
 
-        let (call, ui_receivers, event_rx) = CallSession::new(
+        let (call, ui_receivers, event_rx, sctp_event_rx) = CallSession::new(
             self.connection.clone(),
             self.camera_controller.clone(),
             self.sdp_local.clone(),
@@ -107,7 +107,9 @@ impl GuiApp {
             ui_receivers.local_rx,
             ui_receivers.remote_rx,
             event_rx,
+            sctp_event_rx,
             call.engine.clone(),
+            call.engine.get_sctp_manager(),
             self.logger.clone(),
         ));
 
@@ -306,6 +308,13 @@ impl eframe::App for GuiApp {
             });
         });
 
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        let repaint_interval = if self.screen == ScreenState::Video {
+            // Durante video: 50ms (20 FPS) es suficiente para UI
+            std::time::Duration::from_millis(50)
+        } else {
+            // Otras pantallas: 100ms (10 FPS)
+            std::time::Duration::from_millis(100)
+        };
+        ctx.request_repaint_after(repaint_interval);
     }
 }

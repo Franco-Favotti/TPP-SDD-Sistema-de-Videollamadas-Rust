@@ -26,6 +26,8 @@ use crate::{
     }, logger::Logger
 };
 
+use crate::client::packets::network::NetworkPacket;
+
 //
 // =====================
 // Captura y encode
@@ -429,5 +431,137 @@ pub fn audio_playback_thread(
         while running.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(50));
         }
+    });
+}
+
+
+pub fn rtp_handler_thread_audio(
+    rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    opus_tx: Sender<Vec<u8>>,
+    peer_state: SharedPeerState,
+    logger: Logger,
+) {
+    thread::spawn(move || {
+        for (addr, data) in rtp_rx {
+            if NetworkPacket::is_data_channel(&data) {
+                logger.info("[WARN] Data Channel mal ruteado a audio handler!".to_string());
+                continue;
+            }
+
+            let mut pkt = match RtpPacket::from_bytes(&data) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+
+            let ssrc = pkt.header.ssrc;
+            let seq = pkt.header.sequence_number;
+            let timestamp = pkt.header.timestamp;
+            let arrival = Instant::now();
+
+            if let Ok(mut state) = peer_state.lock() {
+                if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
+                    peer.ssrcs.insert(ssrc);
+
+                    let stats = peer
+                        .remote_stats
+                        .entry(ssrc)
+                        .or_insert_with(|| RemoteRtcpStats {
+                            base_seq: seq as u32,
+                            highest_seq: seq as u32,
+                            packets_received: 0,
+                            cumulative_lost: 0,
+                            jitter: 0,
+                            transit: 0,
+                            last_sr_ntp: 0,
+                            last_sr_arrival: arrival,
+                            clock_rate: 48_000,
+                            first_arrival: arrival,
+                            first_rtp_timestamp: timestamp,
+                        });
+
+                    update_remote_rtcp_stats(stats, seq, timestamp, arrival);
+
+                    // ✅ OBTENER max_seq ANTES de lockear srtp_context
+                    let max_seq_16bit = (stats.highest_seq & 0xFFFF) as u16;
+
+                    // ✅ SRTP unprotect con manejo de errores mejorado
+                    if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
+                        if let Some(ctx) = ctx_opt.as_mut() {
+                            let current_roc = ctx.get_roc(ssrc);
+                            
+                            // ✅ DETECTAR ROLLOVER
+                            let rollover_detected = max_seq_16bit > 60000 && seq < 5000;
+                            
+                            if rollover_detected {
+                                let new_roc = ctx.increment_roc(ssrc);
+                                logger.info(format!(
+                                    "[SRTP AUDIO] 🔄 ROLLOVER: max_seq={} → seq={} | ROC {} → {}",
+                                    max_seq_16bit, seq, current_roc, new_roc
+                                ));
+                            }
+                            
+                            let header_bytes = pkt.header.to_bytes();
+                            match ctx.unprotect_rtp(&mut pkt.payload, &header_bytes) {
+                                Ok(_) => {
+                                    peer.srtp_auth_failures = 0;
+                                }
+                                Err(_) => {
+                                    peer.srtp_auth_failures += 1;
+                                    
+                                    // ✅ RECOVERY en audio
+                                    if peer.srtp_auth_failures == 50 {
+                                        logger.error(
+                                            "[SRTP AUDIO RECOVERY] 50 fallos - intentando ROC+1".to_string()
+                                        );
+                                        
+                                        let new_roc = ctx.increment_roc(ssrc);
+                                        
+                                        logger.info(format!(
+                                            "[SRTP AUDIO] Recovery: ROC={} | {}",
+                                            new_roc,
+                                            ctx.debug_info(ssrc)
+                                        ));
+                                        
+                                        // ✅ Reintentar
+                                        let mut retry_pkt = pkt.clone();
+                                        let header_bytes_retry = retry_pkt.header.to_bytes();
+                                        
+                                        if ctx.unprotect_rtp(&mut retry_pkt.payload, &header_bytes_retry).is_ok() {
+                                            logger.info("[SRTP AUDIO] ✓ Recovery exitoso".to_string());
+                                            peer.srtp_auth_failures = 0;
+                                            
+                                            // Enviar el payload recuperado
+                                            if opus_tx.send(retry_pkt.payload).is_err() {
+                                                logger.error("[AUDIO] Decoder desconectado".to_string());
+                                                return;
+                                            }
+                                            continue;
+                                        }
+                                    }
+                                    
+                                    if peer.srtp_auth_failures % 100 == 0 {
+                                        logger.error(format!(
+                                            "[SRTP AUDIO] {} fallos | Seq={} | {}",
+                                            peer.srtp_auth_failures, 
+                                            seq,
+                                            ctx.debug_info(ssrc)
+                                        ));
+                                    }
+                                    
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if opus_tx.send(pkt.payload).is_err() {
+                logger.error("[AUDIO] Decoder desconectado, saliendo del thread".to_string());
+                break;
+            }
+        }
+
+        logger.info("[AUDIO] RTP audio handler detenido".to_string());
     });
 }

@@ -13,11 +13,11 @@ use crate::{
         connection::Connection,
         peer::{create_peer_state, SharedPeerState},
         sdp::Sdp,
+        sctp_channel::{SctpEvent, SctpChannelManager},
     },
     config_loader::Config,
     logger::Logger,
 };
-
 pub struct CallSession {
     pub engine: Arc<RtcEngine>,
     pub peer_state: SharedPeerState,
@@ -31,7 +31,7 @@ impl CallSession {
         remote_sdp: Sdp,
         logger: Logger,
         config: Arc<Config>,
-    ) -> (Self, UiReceivers, Receiver<EngineEvent>) {
+    ) -> (Self, UiReceivers, Receiver<EngineEvent>, Receiver<SctpEvent>) {
         let peer_state = create_peer_state(
             local_sdp.clone(),
             connection.socket.clone(),
@@ -41,22 +41,70 @@ impl CallSession {
 
         let running = Arc::new(AtomicBool::new(true));
 
+        // ✅ PASO 1: Crear UN SOLO SctpChannelManager
+        let (sctp_event_tx, sctp_event_rx) = std::sync::mpsc::channel();
+        let sctp_manager = Arc::new(SctpChannelManager::new(
+            sctp_event_tx,
+            peer_state.clone(),
+            logger.clone(),
+        ));
+
+        logger.info(format!(
+            "[CallSession] SctpChannelManager creado en dirección: {:p}",
+            Arc::as_ptr(&sctp_manager)
+        ));
+
+        // ✅ PASO 2: Crear canal para datos SCTP
+        let (sctp_rx_tx, sctp_rx) = std::sync::mpsc::channel();
+
+        // ✅ PASO 3: Agregar peer con el MISMO manager
+
         {
             let mut ps = secure_lock(&peer_state);
-            ps.add_peer(&remote_sdp).unwrap_or_else(|e| {
+
+            ps.add_peer(
+                &remote_sdp,
+                sctp_rx_tx,
+                sctp_manager.clone(),  // ← MISMO manager
+                peer_state.clone(),
+            )
+            .unwrap_or_else(|e| {
                 logger.error(format!("[CallSession] Error agregando peer inicial: {}", e));
                 crate::client::peer::PeerId("error".to_string())
             });
+            
         }
 
-        let (engine, receivers, ui, event_rx) = RtcEngine::new(
+        logger.info(format!(
+            "[CallSession] Peer agregado con manager en dirección: {:p}",
+            Arc::as_ptr(&sctp_manager)
+        ));
+
+        // ✅ PASO 4: Crear RtcEngine pasándole el MISMO manager y receiver
+        let (engine, receivers, ui, event_rx, sctp_event_rx_out) = RtcEngine::new(
             connection.clone(),
             camera.clone(),
             running.clone(),
             peer_state.clone(),
             logger.clone(),
             config,
+            sctp_manager.clone(),  // ← MISMO manager
+            sctp_event_rx,         // ← MISMO receiver
         );
+
+        logger.info(format!(
+            "[CallSession] RtcEngine creado con manager en dirección: {:p}",
+            Arc::as_ptr(&engine.sctp_manager)
+        ));
+
+        // ✅ PASO 5: Iniciar thread receptor SCTP con el MISMO manager
+        logger.info("[CallSession] Iniciando SCTP receiver thread ÚNICO...".to_string());
+        crate::client::thread::sctp_receiver_thread(
+            sctp_rx,
+            sctp_manager.clone(),  // ← MISMO manager
+            logger.clone(),
+        );
+        logger.info("[CallSession] SCTP receiver thread iniciado".to_string());
 
         logger.info("Spawneando threads del motor RTC...".to_string());
         engine.spawn_threads(receivers);
@@ -67,16 +115,18 @@ impl CallSession {
             peer_state,
         };
 
-        (session, ui, event_rx)
+        (session, ui, event_rx, sctp_event_rx_out)
     }
 
     pub fn hangup(self) {
-        // ... (Sin cambios aquí) ...
         self.engine.send_bye();
         self.engine.camera_control.stop_camera();
         self.engine.running.store(false, Ordering::SeqCst);
-        secure_lock(&self.peer_state).disconnect_from_all_peers();
-        secure_lock(&self.engine.decoders).clear();
-        *secure_lock(&self.engine.remote_ssrc) = None;
+        self.peer_state
+            .lock()
+            .unwrap()
+            .disconnect_from_all_peers();
+        self.engine.decoders.lock().unwrap().clear();
+        *self.engine.remote_ssrc.lock().unwrap() = None;
     }
 }

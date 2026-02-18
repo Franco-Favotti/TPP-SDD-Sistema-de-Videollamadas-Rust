@@ -2,12 +2,13 @@ use crate::{
     client::{
         camera::{CameraController, RgbFrame, VideoConfig}, 
         connection::Connection,
+        sctp_channel::{SctpChannelManager, SctpEvent},
         packets::{network::NetworkPacket, rtp::RtpPacket},
         peer::PeerState,
         rtcp::{rtcp::RtcpPacket, sr::LocalRtcpStats},
         thread::{
             packet_router_thread, rtcp_handler_thread, rtcp_sender_thread,
-            rtp_sender_thread, socket_reader_thread, stun_handler_thread,
+            rtp_sender_thread, socket_reader_thread, stun_handler_thread, rtp_handler_thread, sctp_receiver_thread,
         }, threads::{audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread}, video_threads::rtp_handler_video_thread},
     },
     config_loader::Config,
@@ -28,6 +29,7 @@ use crate::client::threads::audio_threads::{
     rtp_audio_packetizer_thread,
     opus_decoder_thread,
     audio_playback_thread,
+    rtp_handler_thread_audio
 };
 
 
@@ -70,7 +72,7 @@ pub struct Receivers {
     pub vp8_rx: Receiver<Vec<u8>>,
     pub rtp_batch_rx: Receiver<Vec<RtpPacket>>,
     pub sender_rx: Receiver<(SocketAddr, NetworkPacket)>,
-
+    pub audio_pcm_rx: Receiver<Vec<i16>>,
 }
 
 pub struct UiReceivers {
@@ -94,6 +96,9 @@ pub struct RtcEngine {
 
     // --- Audio ---
     pub audio_muted: Arc<AtomicBool>,
+    audio_pcm_tx: Sender<Vec<i16>>,
+
+    pub sctp_manager: Arc<SctpChannelManager>,
 
 
     // --- Media ---
@@ -121,7 +126,9 @@ impl RtcEngine {
         peer_state: Arc<Mutex<PeerState>>,
         logger: Logger,
         config: Arc<Config>, // Recibimos la configuración
-    ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>) {
+        sctp_manager: Arc<SctpChannelManager>,     // ← RECIBIR como parámetro
+        sctp_event_rx: Receiver<SctpEvent>,        // ← RECIBIR el receiver
+    ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>, Receiver<SctpEvent>) {
         // Cargar parámetros
         let video_config = VideoConfig::from_config(&config);
         let jitter_delay_ms = config.get_int("jitter_buffer_ms", 500) as u64;
@@ -131,19 +138,26 @@ impl RtcEngine {
             video_config.width, video_config.height, video_config.fps
         ));
 
-        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(10);
+        // Log dirección del manager recibido
+        logger.info(format!(
+            "[ENGINE] Usando SctpChannelManager en dirección: {:p}",
+            Arc::as_ptr(&sctp_manager)
+        ));
+
+        let (rgb_tx_to_vp8, rgb_rx_vp8) = mpsc::sync_channel(5);
         let (vp8_tx, vp8_rx) = mpsc::channel();
         let (rtp_batch_tx, rtp_batch_rx) = mpsc::channel();
         let (sender_tx, sender_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
+        let (audio_pcm_tx, audio_pcm_rx) = mpsc::channel();
 
         // Audio PCM channel
 
 
         // UI: local
-        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(10);
+        let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3 /*10 antes */);
         // UI: remoto
-        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(10);
+        let (ui_tx_remote, ui_rx_remote_raw) = mpsc::sync_channel(3);
 
         let ui_receivers = UiReceivers {
             local_rx: ui_rx_local_raw,
@@ -155,14 +169,15 @@ impl RtcEngine {
             camera_control,
             running,
             peer_state,
-            logger,
+            logger: logger.clone(),
             rgb_tx_to_vp8,
             vp8_tx,
             rtp_batch_tx,
-            sender_tx,
+            sender_tx: sender_tx.clone(),
             event_tx,
             audio_muted: Arc::new(AtomicBool::new(false)),
-
+            audio_pcm_tx,
+            sctp_manager,  // USAR el manager que nos pasaron
             decoders: Arc::new(Mutex::new(HashMap::new())),
             ui_tx_local,
             ui_tx_remote,
@@ -178,10 +193,14 @@ impl RtcEngine {
             vp8_rx,
             rtp_batch_rx,
             sender_rx,
-
+            audio_pcm_rx,
         };
 
-        (engine, receivers, ui_receivers, event_rx)
+        (engine, receivers, ui_receivers, event_rx, sctp_event_rx)
+    }
+
+    pub fn get_sctp_manager(&self) -> Arc<SctpChannelManager> {
+        self.sctp_manager.clone()
     }
 
     pub fn start_camera(&self) {
@@ -201,7 +220,13 @@ impl RtcEngine {
         );
     }
 
+    pub fn start_audio(&self) {
+        let tx = self.audio_pcm_tx.clone();
+        let running = self.running.clone();
+        let logger = self.logger.clone();
 
+        audio_capture_thread(running, self.audio_muted.clone(), tx, logger);
+    }
 
     pub fn set_audio_mute(&self, muted: bool) {
         self.audio_muted.store(muted, Ordering::SeqCst);
@@ -549,5 +574,7 @@ impl RtcEngine {
                 )
             });
         }
+
+        logger.info("[ENGINE] Todos los threads iniciados correctamente".to_string());
     }
 }

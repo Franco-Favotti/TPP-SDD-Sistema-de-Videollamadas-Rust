@@ -63,10 +63,30 @@ impl SrtpStream {
 
 #[derive(Clone)]
 pub struct SrtpContext {
-    cipher: Aes256Gcm,
-    salt_key: [u8; 12],
+    pub local_master_key: Vec<u8>,
+    pub local_master_salt: Vec<u8>,
+    pub remote_master_key: Vec<u8>,
+    pub remote_master_salt: Vec<u8>,
+
+    // Instancias de cifrado (AES-256-GCM)
+    local_cipher: Aes256Gcm,
+    remote_cipher: Aes256Gcm,
+
+    // Salts  (12 bytes para GCM)
+    local_salt_key: Vec<u8>,
+    remote_salt_key: Vec<u8>,
+
+    // Contadores de ciclo (Rollover)
+    pub local_roc: u32,
+    pub local_last_seq: Option<u16>,
+    pub remote_rocs: HashMap<u32, u32>, // SSRC -> ROC
+
+    // Protección contra replay (max seq visto)
+    pub remote_max_seq: HashMap<u32, u16>,
+
     streams: HashMap<u32, SrtpStream>,
-    logger: Logger,
+
+    pub logger: Logger,
 }
 
 impl std::fmt::Debug for SrtpContext {
@@ -78,22 +98,40 @@ impl std::fmt::Debug for SrtpContext {
 }
 
 impl SrtpContext {
-    pub fn new(master_key: Vec<u8>, master_salt: Vec<u8>, logger: Logger) -> Result<Self, String> {
-        let cipher =
-            Aes256Gcm::new_from_slice(&master_key)
-                .map_err(|e| format!("SRTP key inválida: {}", e))?;
+    pub fn new(
+        local_master_key: Vec<u8>,
+        local_master_salt: Vec<u8>,
+        remote_master_key: Vec<u8>,
+        remote_master_salt: Vec<u8>,
+        logger: Logger,
+    ) -> Result<Self, String> {
+        // Para AES-GCM SRTP: usamos las master keys directamente (32 bytes)
+        // Y derivamos salts de 12 bytes para el nonce
 
-        let mut salt_key = [0u8; 12];
-        if master_salt.len() < 12 {
-            return Err(format!("SRTP salt demasiado corta: {} bytes (mínimo 12)", master_salt.len()));
-        }
-        salt_key.copy_from_slice(&master_salt[..12]);
+        let local_cipher =
+            Aes256Gcm::new_from_slice(&local_master_key).expect("Tamaño de clave local inválido");
+        let remote_cipher =
+            Aes256Gcm::new_from_slice(&remote_master_key).expect("Tamaño de clave remota inválido");
+
+        // Para el salt, tomamos los primeros 12 bytes del master salt
+        let local_salt_key = local_master_salt[..12].to_vec();
+        let remote_salt_key = remote_master_salt[..12].to_vec();
 
         logger.info("[SRTP] Contexto SRTP creado".to_string());
 
         Ok(Self {
-            cipher,
-            salt_key,
+            local_master_key,
+            local_master_salt,
+            remote_master_key,
+            remote_master_salt,
+            local_cipher,
+            remote_cipher,
+            local_salt_key,
+            remote_salt_key,
+            local_roc: 0,
+            local_last_seq: None,
+            remote_rocs: HashMap::new(),
+            remote_max_seq: HashMap::new(),
             streams: HashMap::new(),
             logger,
         })
@@ -106,119 +144,206 @@ impl SrtpContext {
     pub fn protect_rtp(
         &mut self,
         payload: &mut Vec<u8>,
-        header: &[u8],
+        header_bytes: &[u8],
     ) -> Result<(), String> {
-        let seq = u16::from_be_bytes([header[2], header[3]]);
+        if header_bytes.len() < 12 {
+            return Err("Header muy corto".to_string());
+        }
+
+        let seq = u16::from_be_bytes([header_bytes[2], header_bytes[3]]);
         let ssrc = u32::from_be_bytes([
-            header[8], header[9], header[10], header[11],
+            header_bytes[8],
+            header_bytes[9],
+            header_bytes[10],
+            header_bytes[11],
         ]);
 
-        let roc = {
-            let stream = self
-                .streams
-                .entry(ssrc)
-                .or_insert_with(SrtpStream::new);
-            stream.roc
+        // Actualizar ROC local
+        if let Some(last_seq) = self.local_last_seq {
+            if last_seq > 60000 && seq < 5000 {
+                self.local_roc = self.local_roc.wrapping_add(1);
+                self.logger
+                    .info(format!("[SRTP] Rollover local a {}", self.local_roc));
+            }
+        }
+        self.local_last_seq = Some(seq);
+
+        let index = ((self.local_roc as u64) << 16) | (seq as u64);
+
+        // Construir nonce (12 bytes para GCM)
+        let nonce = self.compute_nonce(&self.local_salt_key, ssrc, index);
+        let nonce_array = Nonce::from_slice(&nonce);
+
+        // AES-GCM con datos adicionales autenticados (AAD) = cabecera RTP
+        let aad_payload = Payload {
+            msg: payload.as_slice(),
+            aad: header_bytes,
         };
-        let index = ((roc as u64) << 16) | seq as u64;
 
-        let nonce = self.compute_nonce(ssrc, index);
-
-        let stream = self
-            .streams
-            .get_mut(&ssrc)
-            .unwrap();
-
+        // Encriptar + autenticar
         let ciphertext = self
-            .cipher
-            .encrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: payload.as_slice(),
-                    aad: header,
-                },
-            )
-            .map_err(|e| format!("SRTP encrypt error: {:?}", e))?;
+            .local_cipher
+            .encrypt(nonce_array, aad_payload)
+            .map_err(|e| format!("Fallo de encriptación: {}", e))?;
 
-        stream.commit(seq, roc);
-
+        // Reemplazar payload con texto cifrado (incluye tag de autenticación)
         *payload = ciphertext;
+
         Ok(())
     }
 
     pub fn unprotect_rtp(
         &mut self,
         payload: &mut Vec<u8>,
-        header: &[u8],
+        header_bytes: &[u8],
     ) -> Result<(), String> {
-        let seq = u16::from_be_bytes([header[2], header[3]]);
-        let ssrc = u32::from_be_bytes([
-            header[8], header[9], header[10], header[11],
-        ]);
-
-        let roc_candidates = {
-            let stream = self
-                .streams
-                .entry(ssrc)
-                .or_insert_with(SrtpStream::new);
-            stream.roc_candidates()
-        };
-
-        for roc in roc_candidates {
-            let index = ((roc as u64) << 16) | seq as u64;
-            let nonce = self.compute_nonce(ssrc, index);
-
-            let result = self.cipher.decrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: payload.as_slice(),
-                    aad: header,
-                },
-            );
-
-            if let Ok(plaintext) = result {
-                self.streams
-                    .get_mut(&ssrc)
-                    .unwrap()
-                    .commit(seq, roc);
-                *payload = plaintext;
-                return Ok(());
-            }
+        if payload.len() < 16 {
+            // El tag GCM es de 16 bytes
+            return Err("Payload muy corto".to_string());
         }
 
-        let stream = self.streams.get(&ssrc).unwrap();
-        self.logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
-        self.logger.error("[SRTP] AUTH FAIL (RTP)".to_string());
-        self.logger.error(format!(
-            "SSRC={} Seq={} ROC={} max_seq={}",
-            ssrc, seq, stream.roc, stream.max_seq
-        ));
-        self.logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
+        let seq = u16::from_be_bytes([header_bytes[2], header_bytes[3]]);
+        let ssrc = u32::from_be_bytes([
+            header_bytes[8],
+            header_bytes[9],
+            header_bytes[10],
+            header_bytes[11],
+        ]);
 
-        Err("SRTP auth failed".to_string())
+        // Estimar ROC
+        let roc = self.estimate_roc(ssrc, seq);
+        let index = ((roc as u64) << 16) | (seq as u64);
+
+        // Construir nonce
+        let nonce = self.compute_nonce(&self.remote_salt_key, ssrc, index);
+        let nonce_array = Nonce::from_slice(&nonce);
+
+        // Desencriptar AES-GCM + verificar
+        let aad_payload = Payload {
+            msg: payload.as_slice(),
+            aad: header_bytes,
+        };
+
+        let plaintext = self
+            .remote_cipher
+            .decrypt(nonce_array, aad_payload)
+            .map_err(|_| {
+                let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+                self.logger
+                    .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
+                self.logger
+                    .error("[SRTP] ERROR DE AUTENTICACIÓN".to_string());
+                self.logger.error(format!(
+                    "[SRTP]   Seq={} SSRC={} ROC={} Index={}",
+                    seq, ssrc, roc, index
+                ));
+                self.logger.error(format!("[SRTP]   max_seq={}", max_seq));
+                self.logger
+                    .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
+                "No coincide el tag de autenticación".to_string()
+            })?;
+
+        // Reemplazar payload con texto plano
+        *payload = plaintext;
+
+        self.update_roc(ssrc, seq);
+
+        Ok(())
     }
 
     // =====================================================
     // ===================== HELPERS =======================
     // =====================================================
 
-    fn compute_nonce(&self, ssrc: u32, index: u64) -> [u8; 12] {
-        let mut nonce = self.salt_key;
+    fn compute_nonce(&self, salt: &[u8], ssrc: u32, index: u64) -> [u8; 12] {
+        let mut nonce = [0u8; 12];
+
+        // Salt (12 bytes) -> Base del Nonce
+        nonce.copy_from_slice(salt);
+
+        // XOR con SSRC y Index según RFC 7714 (AEAD_AES_GCM)
+        // Nonce = Salt XOR (0x0000 || SSRC || index)
 
         let ssrc_bytes = ssrc.to_be_bytes();
-        nonce[2] ^= ssrc_bytes[0];
-        nonce[3] ^= ssrc_bytes[1];
-        nonce[4] ^= ssrc_bytes[2];
-        nonce[5] ^= ssrc_bytes[3];
+        for i in 0..4 {
+            nonce[2 + i] ^= ssrc_bytes[i];
+        }
 
         let index_bytes = index.to_be_bytes();
-        nonce[6] ^= index_bytes[2];
-        nonce[7] ^= index_bytes[3];
-        nonce[8] ^= index_bytes[4];
-        nonce[9] ^= index_bytes[5];
-        nonce[10] ^= index_bytes[6];
-        nonce[11] ^= index_bytes[7];
+        for i in 0..6 {
+            nonce[6 + i] ^= index_bytes[2 + i];
+        }
 
         nonce
+    }
+
+    fn estimate_roc(&self, ssrc: u32, seq: u16) -> u32 {
+        let roc = *self.remote_rocs.get(&ssrc).unwrap_or(&0);
+        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+
+        if max_seq < 32768 {
+            if seq > 32768 + max_seq && roc > 0 {
+                return roc - 1;
+            }
+        } else if seq < max_seq - 32768 {
+            return roc + 1;
+        }
+
+        roc
+    }
+
+    fn update_roc(&mut self, ssrc: u32, seq: u16) {
+        let roc = *self.remote_rocs.get(&ssrc).unwrap_or(&0);
+        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+
+        if max_seq > 32768 && seq < max_seq - 32768 {
+            self.remote_rocs.insert(ssrc, roc + 1);
+        }
+
+        if seq > max_seq || (max_seq > 60000 && seq < 1000) {
+            self.remote_max_seq.insert(ssrc, seq);
+        }
+    }
+
+    // ✅ NUEVO: Establecer ROC manualmente para un SSRC específico (recepción)
+    pub fn set_roc(&mut self, ssrc: u32, roc: u32) {
+        self.remote_rocs.insert(ssrc, roc);
+        self.logger.info(format!(
+            "[SRTP] ROC remoto actualizado: SSRC={} ROC={}",
+            ssrc, roc
+        ));
+    }
+
+    // ✅ NUEVO: Obtener ROC actual de un SSRC
+    pub fn get_roc(&self, ssrc: u32) -> u32 {
+        *self.remote_rocs.get(&ssrc).unwrap_or(&0)
+    }
+
+    // ✅ NUEVO: Forzar incremento de ROC (para recovery)
+    pub fn increment_roc(&mut self, ssrc: u32) -> u32 {
+        let current_roc = self.get_roc(ssrc);
+        let new_roc = current_roc.wrapping_add(1);
+        self.set_roc(ssrc, new_roc);
+        new_roc
+    }
+
+    // ✅ NUEVO: Reset de estado SRTP para un SSRC (útil en renegociación)
+    pub fn reset_ssrc(&mut self, ssrc: u32) {
+        self.remote_rocs.remove(&ssrc);
+        self.remote_max_seq.remove(&ssrc);
+        self.logger.info(format!(
+            "[SRTP] Estado reseteado para SSRC={}",
+            ssrc
+        ));
+    }
+
+    // ✅ NUEVO: Obtener información de debug
+    pub fn debug_info(&self, ssrc: u32) -> String {
+        let roc = self.get_roc(ssrc);
+        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+        format!(
+            "SSRC={} ROC={} max_seq={}",
+            ssrc, roc, max_seq
+        )
     }
 }

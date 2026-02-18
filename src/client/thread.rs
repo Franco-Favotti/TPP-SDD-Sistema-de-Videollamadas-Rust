@@ -27,8 +27,11 @@ use std::{
         Mutex,
     },
     time::{Duration, Instant},
+    thread,
 };
 
+use crate::client::sctp_channel::SctpChannelManager;
+use crate::client::sctp_channel::SctpMessage;
 
 pub struct JitterBufferConfig {
     pub jitter_delay_ms: u64,
@@ -483,4 +486,92 @@ pub fn rtp_handler_thread(
     }
 
     logger.info("[THREAD] Thread rtp_handler finalizado".to_string());
+}
+
+// ============================================
+// SCTP RECEIVER THREAD
+// ============================================
+
+pub fn sctp_receiver_thread(
+    sctp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    sctp_manager: Arc<SctpChannelManager>,
+    logger: Logger,
+) {
+    thread::spawn(move || {
+        logger.info("[SCTP RX] Thread iniciado - esperando mensajes".to_string());
+        
+        let mut message_count = 0;
+        
+        for (addr, payload) in sctp_rx {
+            message_count += 1;
+            
+            logger.info(format!(
+                "[SCTP RX] Mensaje #{}: {} bytes desde {}",
+                message_count,
+                payload.len(),
+                addr
+            ));
+            
+            // ✅ Debug: Mostrar tipo de mensaje
+            let type_hint = if payload.len() >= 8 {
+                match &payload[0..4] {
+                    b"File" => "Probablemente FileOffer/FileData",
+                    b"Text" => "Probablemente TextMessage",
+                    _ => "Binario desconocido"
+                }
+            } else {
+                "Payload muy corto"
+            };
+            
+            logger.info(format!("[SCTP RX] Tipo detectado: {}", type_hint));
+            
+            // ✅ Deserializar directamente
+            match bincode::deserialize::<SctpMessage>(&payload) {
+                Ok(msg) => {
+                    logger.info(format!(
+                        "[SCTP RX] ✓ Deserialización exitosa: {:?}",
+                        std::mem::discriminant(&msg)
+                    ));
+                    
+                    // ✅ FIX: Agregar los 2 parámetros faltantes
+                    SctpChannelManager::handle_incoming_message(
+                        msg,
+                        sctp_manager.event_tx.clone(),
+                        logger.clone(),
+                        sctp_manager.active_receives.clone(),
+                        sctp_manager.pending_sends.clone(),  // ✅ NUEVO
+                        sctp_manager.clone(),                // ✅ NUEVO
+                    );
+                }
+                Err(e) => {
+                    logger.error(format!(
+                        "[SCTP RX] ❌ Error deserializando mensaje #{}: {}",
+                        message_count,
+                        e
+                    ));
+                    
+                    // Debug: Mostrar primeros bytes en hexadecimal
+                    let preview: Vec<String> = payload.iter()
+                        .take(32)
+                        .map(|b| format!("{:02X}", b))
+                        .collect();
+                    
+                    logger.error(format!(
+                        "[SCTP RX] Primeros bytes: {}",
+                        preview.join(" ")
+                    ));
+                    
+                    // ✅ Intentar detectar si es un paquete fragmentado o corrupto
+                    if payload.len() < 10 {
+                        logger.error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
+                    }
+                }
+            }
+        }
+        
+        logger.info(format!(
+            "[SCTP RX] Thread finalizado - procesados {} mensajes",
+            message_count
+        ));
+    });
 }

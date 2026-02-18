@@ -40,6 +40,23 @@ impl VideoConfig {
         }
     }
 
+    /*
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            // ✅ REDUCIR RESOLUCIÓN DRÁSTICAMENTE
+            width: config.get_int("video_width", 320) as u32,   // ← 640 -> 320
+            height: config.get_int("video_height", 240) as u32, // ← 480 -> 240
+            fps: config.get_int("video_fps", 15) as u32,        // ← 25 -> 15
+            bitrate: config.get_int("video_bitrate", 200_000) as u32, // ← 500k -> 200k
+            payload_size: config.get_int("payload_size", 1200) as usize,
+        }
+    }
+     */
+
+    pub fn capture_frame(&self) -> Result<RgbFrame, String> {
+        Err("No implementado".to_string())
+    }
+
     #[inline]
     pub fn rtp_timestamp_step(&self) -> u32 {
         Self::CLOCK_RATE / self.fps

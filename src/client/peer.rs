@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     net::{SocketAddr, UdpSocket},
-    sync::{Arc, Mutex},
+    sync::{mpsc::Sender, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -10,15 +10,21 @@ use crate::errors::Error;
 use crate::sync_utils::secure_lock;
 use crate::{
     client::{
-        crypto::dtls::DtlsCertificateWrapper, ice::IceAgent, rtcp::rr::RemoteRtcpStats, sdp::Sdp,
+        crypto::dtls::DtlsCertificateWrapper, 
+        ice::IceAgent, 
+        rtcp::rr::RemoteRtcpStats, 
+        sdp::Sdp, 
+        crypto::srtp::SrtpContext,
     },
     logger::Logger,
 };
+use crate::client::sctp_channel::SctpChannelManager;
+use crate::client::sctp_channel::SctpEvent;
+use crate::client::sctp_transport::SctpTransport;
+use dimpl::SrtpProfile;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PeerId(pub String);
-
-use crate::client::crypto::srtp::SrtpContext;
 
 
 #[derive(Debug, Clone)]
@@ -41,6 +47,19 @@ pub struct PeerInfo {
     pub srtp_recv: Arc<Mutex<Option<SrtpContext>>>,
 
     pub dtls_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+
+     /// ✅ Canal para enviar datos SCTP desencriptados al manager
+    pub sctp_tx: Option<Sender<(SocketAddr, Vec<u8>)>>,
+    
+    /// ✅ Canal para enviar datos de aplicación (SCTP cifrado) al contexto DTLS
+    pub dtls_app_tx: Option<Sender<Vec<u8>>>,
+
+    pub sctp_manager: Option<Arc<SctpChannelManager>>,
+
+    pub srtp_auth_failures: u32,  // ✅ NUEVO: contador de fallos SRTP
+    pub srtp_roc: u32,
+
+    pub sctp_transport: Option<Arc<SctpTransport>>,
 }
 
 #[derive(Debug)]
@@ -72,7 +91,13 @@ impl PeerState {
         }
     }
 
-    pub fn add_peer(&mut self, remote_sdp: &Sdp) -> Result<PeerId, Error> {
+    pub fn add_peer(
+        &mut self, 
+        remote_sdp: &Sdp,
+        sctp_rx: Sender<(SocketAddr, Vec<u8>)>,
+        sctp_manager: Arc<SctpChannelManager>,
+        peer_state_ref: Arc<Mutex<PeerState>>,
+    ) -> Result<PeerId, Error> {
         let peer_id = PeerId(remote_sdp.ice_ufrag.clone());
 
         let (stun_tx, stun_rx) = std::sync::mpsc::channel();
@@ -103,7 +128,13 @@ impl PeerState {
         let srtp_send_clone = srtp_send.clone();
         let srtp_recv_clone = srtp_recv.clone();
 
+        //let srtp_context = Arc::new(Mutex::new(None));
+        //let srtp_context_clone = srtp_context.clone();
+
         let (dtls_tx, dtls_rx) = std::sync::mpsc::channel();
+        let (dtls_app_tx, dtls_app_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        
+        let sctp_tx_for_peer = Some(sctp_rx.clone());
 
         let peer_info = PeerInfo {
             id: peer_id.clone(),
@@ -117,6 +148,12 @@ impl PeerState {
             srtp_send,
             srtp_recv,
             dtls_tx: Some(dtls_tx),
+            sctp_tx: sctp_tx_for_peer,
+            dtls_app_tx: Some(dtls_app_tx),
+            srtp_auth_failures: 0,
+            srtp_roc: 0,
+            sctp_manager: Some(sctp_manager.clone()),
+            sctp_transport: None,
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
@@ -129,224 +166,526 @@ impl PeerState {
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
         let cert_wrapper = self.dtls_cert.clone();
         let logger_clone = self.logger.clone();
+        let sctp_tx_clone = sctp_rx.clone();
+        let peer_state_clone = peer_state_ref.clone();
+        let sctp_manager_clone = sctp_manager.clone();
 
-        thread::spawn(move || {
-            logger_clone.info(format!(
-                "[ICE Background] Iniciando connectivity checks con '{}'",
-                remote_ufrag
-            ));
-
-            match ice_agent_clone.start_connectivity_checks() {
-                Ok(_) => {
-                    logger_clone.info(format!("[ICE Background] Conectado con '{}'", remote_ufrag));
-
-                    // Socket solo para ENVIAR paquetes DTLS
-                    let dtls_socket = match socket.try_clone() {
-                        Ok(s) => s,
-                        Err(e) => {
-                            logger_clone.error(format!("[DTLS] No se pudo clonar el socket: {}", e));
-                            return;
-                        }
-                    };
-
-                    // Determinar rol DTLS (client/server basado en ice_ufrag)
-                    let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
+        let dtls_thread = thread::Builder::new()
+            .name(format!("dtls-{}", remote_ufrag))
+            .spawn(move || {
+                // ✅ WRAPPER de pánico
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     logger_clone.info(format!(
-                        "[DTLS] Role: {}",
-                        if is_client { "Client" } else { "Server" }
+                        "[ICE Background] Iniciando connectivity checks con '{}'",
+                        remote_ufrag
                     ));
 
-                    // Configurar dimpl DTLS
-                    use dimpl::{Config, Dtls, Output, SrtpProfile};
+                    match ice_agent_clone.start_connectivity_checks() {
+                        Ok(_) => {
+                            logger_clone.info(format!(
+                                "[ICE Background] Conectado con '{}'", 
+                                remote_ufrag
+                            ));
 
-                    let config = Arc::new(Config::default());
-                    let mut dtls = Dtls::new(config, cert_wrapper.cert);
-                    dtls.set_active(is_client);
+                            let dtls_socket = socket.try_clone()
+                                .expect("No se pudo clonar el socket");
+                            
+                            let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
+                            
+                            logger_clone.info(format!(
+                                "[DTLS] Role: {}",
+                                if is_client { "Client" } else { "Server" }
+                            ));
 
-                    let mut out_buf = vec![0u8; 2048];
-                    let mut next_timeout: Option<Instant>;
+                            use dimpl::{Config, Dtls, Output};
 
-                    logger_clone.info("[DTLS] Iniciando handshake".to_string());
+                            let config = Arc::new(Config::default());
+                            let mut dtls = Dtls::new(config, cert_wrapper.cert);
+                            dtls.set_active(is_client);
 
-                    // dimpl requiere handle_timeout antes del primer poll_output
-                    if let Err(e) = dtls.handle_timeout(Instant::now()) {
-                        logger_clone.error(format!("[DTLS] Error en inicialización: {:?}", e));
-                        return;
-                    }
+                            // ✅ FIX #1: Buffer de 64KB (NO 2KB)
+                            let mut out_buf = vec![0u8; 65536];
+                            
+                            // Crear transport SCTP
+                            let sctp_transport = Arc::new(SctpTransport::new(
+                                logger_clone.clone()
+                            ));
+                            
+                            logger_clone.info(format!(
+                                "[DTLS] SctpTransport creado para peer '{}'",
+                                remote_ufrag
+                            ));
 
-                    // Event loop Sans-IO
-                    loop {
-                        // 1. Poll DTLS engine para obtener output
-                        loop {
-                            match dtls.poll_output(&mut out_buf) {
-                                Output::Packet(bytes) => {
-                                    // Enviar paquete DTLS por UDP
-                                    if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
-                                        logger_clone
-                                            .error(format!("[DTLS] Error enviando: {:?}", e));
+                            // Guardar referencia en PeerInfo
+                            if let Ok(mut state) = peer_state_clone.lock() {
+                                if let Some(peer) = state.peers.values_mut()
+                                    .find(|p| p.ice_ufrag == remote_ufrag) 
+                                {
+                                    peer.sctp_transport = Some(sctp_transport.clone());
+                                    
+                                    logger_clone.info(format!(
+                                        "[DTLS] ✓ sctp_transport guardado en peer '{}' (active={})",
+                                        peer.ice_ufrag,
+                                        peer.is_active
+                                    ));
+                                }
+                            }
+
+                            logger_clone.info("[DTLS] Iniciando handshake".to_string());
+
+                            if let Err(e) = dtls.handle_timeout(Instant::now()) {
+                                logger_clone.error(format!("[DTLS] Error en inicialización: {:?}", e));
+                                return;
+                            }
+
+                            let mut fragment_buffer: Vec<u8> = Vec::new();
+                            let mut fragment_timeout = Instant::now();
+                            const FRAGMENT_TIMEOUT: Duration = Duration::from_millis(500);
+                            let mut last_sctp_check = Instant::now();
+                            const SCTP_POLL_INTERVAL: Duration = Duration::from_millis(2);
+
+
+                            loop {
+                                // ============================================================
+                                // FASE 1: Procesar outputs de DTLS
+                                // ============================================================
+                                let mut next_timeout: Option<Instant> = None;
+                                
+                                loop {
+                                    match dtls.poll_output(&mut out_buf) {
+                                        Output::Packet(bytes) => {
+                                            logger_clone.info(format!(
+                                                "[DTLS] → Enviando {} bytes DTLS",
+                                                bytes.len()
+                                            ));
+                                            
+                                            if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
+                                                logger_clone.error(format!(
+                                                    "[DTLS] Error enviando: {:?}", 
+                                                    e
+                                                ));
+                                                return;
+                                            }
+                                        }
+                                        
+                                        Output::Timeout(instant) => {
+                                            next_timeout = Some(instant);
+                                            break;
+                                        }
+                                        
+                                        Output::Connected => {
+                                            logger_clone.info(
+                                                "[DTLS] ✓ Handshake completado".to_string()
+                                            );
+                                            
+                                            sctp_transport.mark_ready();
+                                            
+                                            logger_clone.info(format!(
+                                                "[DTLS] Notificando al manager (dirección: {:p})",
+                                                Arc::as_ptr(&sctp_manager_clone)
+                                            ));
+                                            
+                                            if let Err(e) = sctp_manager_clone.on_channel_ready() {
+                                                logger_clone.error(format!(
+                                                    "[SCTP] Error notificando ready: {}",
+                                                    e
+                                                ));
+                                            } else {
+                                                logger_clone.info(
+                                                    "[DTLS] ✓ Manager notificado exitosamente".to_string()
+                                                );
+                                            }
+                                        }
+
+                                        Output::ApplicationData(data) => {
+                                            logger_clone.info(format!(
+                                                "[DTLS] ✅ Application data recibido: {} bytes",
+                                                data.len()
+                                            ));
+                                            
+                                            if let Err(e) = sctp_tx_clone.send((remote_addr, data.to_vec())) {
+                                                logger_clone.error(format!(
+                                                    "[DTLS] ❌ Error enviando a SCTP channel: {:?}",
+                                                    e
+                                                ));
+                                            } else {
+                                                logger_clone.info(
+                                                    "[DTLS] ✓ Datos enviados a SCTP manager exitosamente".to_string()
+                                                );
+                                            }
+                                        }
+                                        
+                                        Output::PeerCert(_) => {
+                                            logger_clone.info(
+                                                "[DTLS] Certificado del peer recibido".to_string()
+                                            );
+                                        }
+                                        
+                                        Output::KeyingMaterial(km, profile) => {
+                                            logger_clone.info(format!(
+                                                "[DTLS] SRTP keys extraídas (profile: {:?})",
+                                                profile
+                                            ));
+
+                                            let (client_key, server_key, client_salt, server_salt) =
+                                                match profile {
+                                                    SrtpProfile::Aes128CmSha1_80 => {
+                                                        (&km[0..16], &km[16..32], &km[32..46], &km[46..60])
+                                                    }
+                                                    SrtpProfile::AeadAes128Gcm => {
+                                                        (&km[0..16], &km[16..32], &km[32..44], &km[44..56])
+                                                    }
+                                                    SrtpProfile::AeadAes256Gcm => {
+                                                        (&km[0..32], &km[32..64], &km[64..76], &km[76..88])
+                                                    }
+                                                };
+
+                                            let (local_key, local_salt, remote_key, remote_salt) =
+                                                if is_client {
+                                                    (
+                                                        client_key.to_vec(),
+                                                        client_salt.to_vec(),
+                                                        server_key.to_vec(),
+                                                        server_salt.to_vec(),
+                                                    )
+                                                } else {
+                                                    (
+                                                        server_key.to_vec(),
+                                                        server_salt.to_vec(),
+                                                        client_key.to_vec(),
+                                                        client_salt.to_vec(),
+                                                    )
+                                                };
+
+                                            // Crear contexto SRTP
+                                            let send_ctx = match SrtpContext::new(
+                                                local_key.clone(),
+                                                local_salt.clone(),
+                                                remote_key.clone(),
+                                            remote_salt.clone(),
+                                                logger_clone.clone(),
+                                            ) {
+                                                Ok(ctx) => ctx,
+                                                Err(e) => {
+                                                    logger_clone.error(format!("[SRTP] Error creando contexto send: {}", e));
+                                                    return;
+                                                }
+                                            };
+
+                                            let recv_ctx = match SrtpContext::new(
+                                                local_key.clone(),
+                                                local_salt.clone(),
+                                                remote_key.clone(),
+                                                remote_salt.clone(),
+                                                logger_clone.clone(),
+                                            ) {
+                                                Ok(ctx) => ctx,
+                                                Err(e) => {
+                                                    logger_clone.error(format!("[SRTP] Error creando contexto recv: {}", e));
+                                                    return;
+                                                }
+                                            };
+
+                                            *secure_lock(&srtp_send_clone) = Some(send_ctx);
+                                            *secure_lock(&srtp_recv_clone) = Some(recv_ctx);
+
+                                            logger_clone.info("[DTLS] Contextos SRTP send/recv inicializados".to_string());
+
+                                            /*let mut ctx_lock = srtp_context_clone.lock().unwrap();
+                                            *ctx_lock = Some(context);*/
+                                            
+                                            /*logger_clone.info(
+                                                "[DTLS] Contexto SRTP guardado en PeerInfo".to_string(),
+                                            );*/
+                                        }
+                                    }
+                                }
+                                
+                                // ============================================================
+                                // FASE 2: ✅ Enviar datos SCTP con fragmentación manual
+                                // ============================================================
+
+                                if sctp_transport.has_pending_data() || 
+                                    last_sctp_check.elapsed() >= SCTP_POLL_INTERVAL 
+                                    {
+                                        last_sctp_check = Instant::now();
+                                        
+                                        let mut sent_count = 0;
+                                        let mut total_bytes = 0;
+                                        
+                                        // ✅ REDUCIR límite para evitar saturación
+                                        const MAX_PACKETS_PER_ROUND: usize = 20; // Antes: 100
+                                        
+                                        while sent_count < MAX_PACKETS_PER_ROUND {
+                                            match sctp_transport.poll_outgoing() {
+                                                Some(sctp_data) => {
+                                                    total_bytes += sctp_data.len();
+                                                    
+                                                    // ✅ CRÍTICO: Manejar TransmitQueueFull con retry
+                                                    let mut retry_count = 0;
+                                                    const MAX_RETRIES: usize = 10;
+                                                    
+                                                    loop {
+                                                        match dtls.send_application_data(&sctp_data) {
+                                                            Ok(_) => {
+                                                                // ✅ Enviado exitosamente
+                                                                break;
+                                                            }
+                                                            
+                                                            Err(dimpl::Error::TransmitQueueFull) => {
+                                                                retry_count += 1;
+                                                                
+                                                                if retry_count > MAX_RETRIES {
+                                                                    logger_clone.error(format!(
+                                                                        "[DTLS] ❌ TransmitQueueFull persistente después de {} intentos",
+                                                                        MAX_RETRIES
+                                                                    ));
+                                                                    
+                                                                    // ✅ DEVOLVER el paquete a la cola SCTP
+                                                                    sctp_transport.push_front(sctp_data);
+                                                                    
+                                                                    // ✅ Salir del loop de polling
+                                                                    sent_count = MAX_PACKETS_PER_ROUND;
+                                                                    break;
+                                                                }
+                                                                
+                                                                // ✅ Flush agresivo para vaciar la cola DTLS
+                                                                let mut flushed = 0;
+                                                                while let Output::Packet(bytes) = dtls.poll_output(&mut out_buf) {
+                                                                    if dtls_socket.send_to(bytes, remote_addr).is_err() {
+                                                                        break;
+                                                                    }
+                                                                    flushed += 1;
+                                                                }
+                                                                
+                                                                if flushed > 0 && retry_count % 3 == 0 {
+                                                                    logger_clone.info(format!(
+                                                                        "[DTLS] Queue full, flushed {} packets (retry {})",
+                                                                        flushed, retry_count
+                                                                    ));
+                                                                }
+                                                                
+                                                                // ✅ Espera creciente
+                                                                std::thread::sleep(Duration::from_millis(retry_count as u64 * 2));
+                                                            }
+                                                            
+                                                            Err(e) => {
+                                                                logger_clone.error(format!(
+                                                                    "[DTLS] ❌ Error fatal enviando: {:?}",
+                                                                    e
+                                                                ));
+                                                                break;
+                                                            }
+                                                        }
+                                                    }
+                                                    
+                                                    sent_count += 1;
+                                                }
+                                                None => break,
+                                            }
+                                        }
+                                        
+                                        if sent_count > 0 {
+                                            // ✅ Flush OBLIGATORIO después de enviar
+                                            let mut flushed = 0;
+                                            
+                                            loop {
+                                                match dtls.poll_output(&mut out_buf) {
+                                                    Output::Packet(bytes) => {
+                                                        if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
+                                                            logger_clone.error(format!(
+                                                                "[DTLS] Error flushing: {:?}",
+                                                                e
+                                                            ));
+                                                            break;
+                                                        }
+                                                        flushed += 1;
+                                                    }
+                                                    _ => break,
+                                                }
+                                            }
+                                            
+                                            // ✅ Logging solo si hay mucha actividad
+                                            if sent_count >= 10 || total_bytes > 10_000 {
+                                                logger_clone.info(format!(
+                                                    "[DTLS] ✓ {} paquetes SCTP ({} KB, {} DTLS)",
+                                                    sent_count,
+                                                    total_bytes / 1024,
+                                                    flushed
+                                                ));
+                                            }
+                                        }
+                                    }
+
+                                // ============================================================
+                                // FASE 3: ✅ Esperar paquetes DTLS (timeout máx 10ms)
+                                // ============================================================
+                                
+                                let now = Instant::now();
+                                
+                                // ✅ FIX #5: Timeout máximo de 10ms para no bloquear SCTP
+                                let timeout_duration = if let Some(timeout_instant) = next_timeout {
+                                    let dtls_timeout = if timeout_instant > now {
+                                        timeout_instant - now
+                                    } else {
+                                        Duration::from_millis(0)
+                                    };
+                                    dtls_timeout.min(Duration::from_millis(10))
+                                } else {
+                                    Duration::from_millis(10)
+                                };
+
+                                // ============================================================
+                                // FASE 3: ✅ Recibir paquetes DTLS con manejo de fragmentos
+                                // ============================================================
+                                
+                                let now = Instant::now();
+                                let timeout_duration = if let Some(timeout_instant) = next_timeout {
+                                    let dtls_timeout = if timeout_instant > now {
+                                        timeout_instant - now
+                                    } else {
+                                        Duration::from_millis(0)
+                                    };
+                                    dtls_timeout.min(Duration::from_millis(10))
+                                } else {
+                                    Duration::from_millis(10)
+                                };
+
+                                match dtls_rx.recv_timeout(timeout_duration) {
+                                    Ok(packet) => {
+                                        logger_clone.info(format!(
+                                            "[DTLS] ← Paquete recibido: {} bytes",
+                                            packet.len()
+                                        ));
+                                        
+                                        // ✅ RESET timeout cuando llega un paquete
+                                        fragment_timeout = Instant::now();
+                                        
+                                        match dtls.handle_packet(&packet) {
+                                            Ok(_) => {
+                                                // ✅ Paquete procesado - limpiar buffer
+                                                if !fragment_buffer.is_empty() {
+                                                    logger_clone.info(format!(
+                                                        "[DTLS] ✓ Paquete completo procesado (descartando {} bytes de buffer)",
+                                                        fragment_buffer.len()
+                                                    ));
+                                                    fragment_buffer.clear();
+                                                }
+                                            }
+                                            
+                                            Err(dimpl::Error::ParseIncomplete) => {
+                                                logger_clone.info(format!(
+                                                    "[DTLS] ParseIncomplete - Acumulando {} bytes (buffer: {} → {})",
+                                                    packet.len(),
+                                                    fragment_buffer.len(),
+                                                    fragment_buffer.len() + packet.len()
+                                                ));
+                                                
+                                                fragment_buffer.extend_from_slice(&packet);
+                                                
+                                                // ✅ Intentar procesar el buffer acumulado
+                                                match dtls.handle_packet(&fragment_buffer) {
+                                                    Ok(_) => {
+                                                        logger_clone.info(format!(
+                                                            "[DTLS] ✓ Fragmento reconstruido ({} bytes total)",
+                                                            fragment_buffer.len()
+                                                        ));
+                                                        fragment_buffer.clear();
+                                                    }
+                                                    Err(dimpl::Error::ParseIncomplete) => {
+                                                        logger_clone.info(
+                                                            "[DTLS] Esperando más fragmentos...".to_string()
+                                                        );
+                                                        
+                                                        // ✅ Límite de seguridad
+                                                        if fragment_buffer.len() > 65000 {
+                                                            logger_clone.error(
+                                                                "[DTLS] Buffer overflow, descartando".to_string()
+                                                            );
+                                                            fragment_buffer.clear();
+                                                        }
+                                                    }
+                                                    Err(e) => {
+                                                        logger_clone.error(format!(
+                                                            "[DTLS] Error en buffer: {:?}",
+                                                            e
+                                                        ));
+                                                        fragment_buffer.clear();
+                                                    }
+                                                }
+                                            }
+                                            
+                                            Err(e) => {
+                                                logger_clone.error(format!(
+                                                    "[DTLS] Error procesando paquete: {:?}",
+                                                    e
+                                                ));
+                                                fragment_buffer.clear();
+                                            }
+                                        }
+                                    }
+                                    
+                                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                                        // ✅ TIMEOUT: Limpiar buffer si pasó mucho tiempo
+                                        if !fragment_buffer.is_empty() && 
+                                        fragment_timeout.elapsed() > FRAGMENT_TIMEOUT 
+                                        {
+                                            logger_clone.error(format!(
+                                                "[DTLS TIMEOUT] Descartando {} bytes de buffer incompleto",
+                                                fragment_buffer.len()
+                                            ));
+                                            fragment_buffer.clear();
+                                        }
+                                        
+                                        // Manejar timeout DTLS normal
+                                        if let Some(timeout_instant) = next_timeout {
+                                            if now >= timeout_instant {
+                                                if let Err(e) = dtls.handle_timeout(now) {
+                                                    logger_clone.error(format!(
+                                                        "[DTLS] Error en timeout: {:?}",
+                                                        e
+                                                    ));
+                                                    return;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    
+                                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                                        logger_clone.error("[DTLS] Canal desconectado".to_string());
                                         return;
                                     }
                                 }
-                                Output::Timeout(instant) => {
-                                    next_timeout = Some(instant);
-                                    break; // Salir del poll loop, esperar por I/O
-                                }
-                                Output::Connected => {
-                                    logger_clone.info(
-                                        "[DTLS] Handshake completado - Conexión establecida"
-                                            .to_string(),
-                                    );
-                                    // No retornamos aquí para permitir:
-                                    // 1. Procesar Output::KeyingMaterial (que puede venir después)
-                                    // 2. Mantener la conexión viva para retransmisiones del handshake final
-                                }
-                                Output::PeerCert(_der) => {
-                                    // Certificado del peer recibido - podríamos validar aquí
-                                    logger_clone
-                                        .info("[DTLS] Certificado del peer recibido".to_string());
-                                }
-                                Output::KeyingMaterial(km, profile) => {
-                                    logger_clone.info(format!(
-                                        "[DTLS] SRTP keys extraídas (profile: {:?})",
-                                        profile
-                                    ));
-
-                                    // Extraer claves según el profile negociado
-                                    // Layout RFC 5764: [client_key][server_key][client_salt][server_salt]
-                                    let (client_key, server_key, client_salt, server_salt) =
-                                        match profile {
-                                            SrtpProfile::Aes128CmSha1_80 => {
-                                                // Key: 16 bytes, Salt: 14 bytes (total: 60 bytes)
-                                                (&km[0..16], &km[16..32], &km[32..46], &km[46..60])
-                                            }
-                                            SrtpProfile::AeadAes128Gcm => {
-                                                // Key: 16 bytes, Salt: 12 bytes (total: 56 bytes)
-                                                (&km[0..16], &km[16..32], &km[32..44], &km[44..56])
-                                            }
-                                            SrtpProfile::AeadAes256Gcm => {
-                                                // Key: 32 bytes, Salt: 12 bytes (total: 88 bytes)
-                                                (&km[0..32], &km[32..64], &km[64..76], &km[76..88])
-                                            }
-                                        };
-
-                                    // Extraer claves SRTP según rol
-                                    let (local_key, local_salt, remote_key, remote_salt) =
-                                        if is_client {
-                                            (
-                                                client_key.to_vec(),
-                                                client_salt.to_vec(),
-                                                server_key.to_vec(),
-                                                server_salt.to_vec(),
-                                            )
-                                        } else {
-                                            (
-                                                server_key.to_vec(),
-                                                server_salt.to_vec(),
-                                                client_key.to_vec(),
-                                                client_salt.to_vec(),
-                                            )
-                                        };
-
-                                    logger_clone.info(format!(
-                                        "[DTLS] Claves: local_key={} bytes, remote_key={} bytes",
-                                        local_key.len(),
-                                        remote_key.len()
-                                    ));
-
-                                    // Crear contexto SRTP
-                                    let send_ctx = match SrtpContext::new(
-                                        local_key,
-                                        local_salt,
-                                        logger_clone.clone(),
-                                    ) {
-                                        Ok(ctx) => ctx,
-                                        Err(e) => {
-                                            logger_clone.error(format!("[SRTP] Error creando contexto send: {}", e));
-                                            return;
-                                        }
-                                    };
-
-                                    let recv_ctx = match SrtpContext::new(
-                                        remote_key,
-                                        remote_salt,
-                                        logger_clone.clone(),
-                                    ) {
-                                        Ok(ctx) => ctx,
-                                        Err(e) => {
-                                            logger_clone.error(format!("[SRTP] Error creando contexto recv: {}", e));
-                                            return;
-                                        }
-                                    };
-
-                                    *secure_lock(&srtp_send_clone) = Some(send_ctx);
-                                    *secure_lock(&srtp_recv_clone) = Some(recv_ctx);
-
-                                    logger_clone.info("[DTLS] Contextos SRTP send/recv inicializados".to_string());
-
-                                    // Continuar - el handshake aún no está completo hasta Output::Connected
-                                }
-                                Output::ApplicationData(_data) => {
-                                    // WebRTC normalmente no usa DTLS application data
-                                    logger_clone.info(
-                                        "[DTLS] Application data recibido (inesperado)".to_string(),
-                                    );
-                                }
                             }
+
                         }
 
-                        // 2. Recibir paquetes DTLS del canal (enviados por router)
-                        // Calcular timeout para recv
-                        let now = Instant::now();
-                        let timeout_duration = if let Some(timeout_instant) = next_timeout{
-                            if timeout_instant > now {
-                                timeout_instant - now
-                            } else {
-                                Duration::from_millis(0) // Ya expiró, no esperar
-                            }
-                        } else {
-                            Duration::from_millis(100) // Default poll
-                        };
-
-                        match dtls_rx.recv_timeout(timeout_duration) {
-                            Ok(packet) => {
-                                // Alimentar paquete DTLS al motor
-                                if let Err(e) = dtls.handle_packet(&packet) {
-                                    logger_clone
-                                        .error(format!("[DTLS] Error procesando paquete: {:?}", e));
-                                    // No retornar - continuar intentando handshake
-                                }
-                            }
-                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                                // Timeout en recv - verificar si necesitamos manejar timeout de DTLS
-                                let now = Instant::now();
-                                if let Some(timeout_instant) = next_timeout{
-                                    if now >= timeout_instant {
-                                        if let Err(e) = dtls.handle_timeout(now) {
-                                            logger_clone
-                                                .error(format!("[DTLS] Error en timeout: {:?}", e));
-                                            return;
-                                        }
-                                        // next_timeout will be updated in next poll_output cycle
-                                    }
-                                }
-                            }
-                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                                logger_clone
-                                    .error("[DTLS] Canal desconectado, finalizando".to_string());
-                                return;
-                            }
+                        Err(e) => {
+                            logger_clone.error(format!(
+                                "[ICE Background] Falló conexión: {}",
+                                e
+                            ));
                         }
                     }
-                }
+                }));
 
-                Err(e) => {
+                // ✅ FIX #6: Manejar panic y reportar error
+                if let Err(panic_info) = result {
                     logger_clone.error(format!(
-                        "[ICE Background] Falló conexión con '{}': {}",
-                        remote_ufrag, e
+                        "[DTLS PANIC] Thread crasheó para peer '{}': {:?}",
+                        remote_ufrag,
+                        panic_info
                     ));
+                    
+                    // Mostrar mensaje más útil si es el panic conocido
+                    if let Some(msg) = panic_info.downcast_ref::<String>() {
+                        logger_clone.error(format!("[DTLS PANIC] Detalles: {}", msg));
+                    } else if let Some(msg) = panic_info.downcast_ref::<&str>() {
+                        logger_clone.error(format!("[DTLS PANIC] Detalles: {}", msg));
+                    }
                 }
-            }
-        });
+            })
+            .expect("Failed to spawn DTLS thread");
 
         Ok(peer_id)
     }
