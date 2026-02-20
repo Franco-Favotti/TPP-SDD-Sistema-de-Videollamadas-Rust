@@ -57,6 +57,7 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
     }
 }
 
+/* 
 pub fn rtp_sender_thread(
     receiver: Receiver<(SocketAddr, NetworkPacket)>,
     socket: Arc<UdpSocket>,
@@ -77,6 +78,266 @@ pub fn rtp_sender_thread(
         }
     }
 }
+*/
+pub fn rtp_sender_thread(
+    receiver: Receiver<(SocketAddr, NetworkPacket)>,
+    socket: Arc<UdpSocket>,
+    local_stats: Arc<Mutex<LocalRtcpStats>>,
+    logger: Logger,
+) {
+    use std::collections::VecDeque;
+    use std::sync::mpsc;
+
+    
+    let (sctp_internal_tx, sctp_internal_rx) =
+        mpsc::sync_channel::<(SocketAddr, NetworkPacket)>(2000);
+
+    // Thread dedicado exclusivamente a SCTP
+ 
+    {
+        let socket_sctp = socket.clone();
+        let logger_sctp = logger.clone();
+
+        thread::spawn(move || {
+            let mut sctp_sent   = 0u64;
+            let mut sctp_failed = 0u64;
+
+            logger_sctp.info(
+                "[SCTP SENDER] Thread dedicado iniciado".to_string()
+            );
+
+            for (addr, packet) in sctp_internal_rx {
+                let bytes = packet.to_bytes();
+
+                match socket_sctp.send_to(&bytes, addr) {
+                    Ok(_) => {
+                        sctp_sent += 1;
+                        if sctp_sent % 500 == 0 {
+                            logger_sctp.info(format!(
+                                "[SCTP SENDER] {} chunks enviados",
+                                sctp_sent
+                            ));
+                        }
+                    }
+                    Err(e) => {
+                        sctp_failed += 1;
+                        if sctp_failed % 50 == 1 {
+                            logger_sctp.error(format!(
+                                "[SCTP SENDER] Error enviando chunk: {} \
+                                 (fallos acumulados: {})",
+                                e, sctp_failed
+                            ));
+                        }
+                    }
+                }
+            }
+
+            logger_sctp.info(format!(
+                "[SCTP SENDER] Thread finalizado — \
+                 enviados={}, fallos={}",
+                sctp_sent, sctp_failed
+            ));
+        });
+    }
+
+    // Thread principal: solo maneja RTCP, Audio y Video
+   
+    let mut rtcp_queue:  VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
+    let mut audio_queue: VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
+    let mut video_queue: VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
+
+    const MAX_RTCP:  usize = 50;
+    const MAX_AUDIO: usize = 100;
+    const MAX_VIDEO: usize = 300;
+
+    const BUDGET_RTCP:  usize = 5;
+    const BUDGET_AUDIO: usize = 15;
+    const BUDGET_VIDEO: usize = 15;
+
+    let mut audio_dropped = 0u64;
+    let mut video_dropped = 0u64;
+    let mut sctp_blocked  = 0u64;
+    let mut stats_counter = 0u64;
+
+    for (addr, packet) in &receiver {
+
+     
+        match &packet {
+
+            NetworkPacket::Rtcp(_) => {
+                if rtcp_queue.len() >= MAX_RTCP {
+                    rtcp_queue.pop_front(); // descartar el más viejo
+                }
+                rtcp_queue.push_back((addr, packet));
+            }
+
+            NetworkPacket::Rtp(rtp) => {
+                if rtp.header.payload_type == 111 {
+                    // Audio: descartar frame viejo si cola llena
+                    if audio_queue.len() >= MAX_AUDIO {
+                        audio_queue.pop_front();
+                        audio_dropped += 1;
+                        if audio_dropped % 50 == 1 {
+                            logger.error(format!(
+                                "[SENDER] Audio: {} frames dropeados",
+                                audio_dropped
+                            ));
+                        }
+                    }
+                    audio_queue.push_back((addr, packet));
+                } else {
+                    // Video: descartar si cola llena
+                    if video_queue.len() >= MAX_VIDEO {
+                        video_queue.pop_front();
+                        video_dropped += 1;
+                        if video_dropped % 100 == 1 {
+                            logger.info(format!(
+                                "[SENDER] Video: {} paquetes dropeados",
+                                video_dropped
+                            ));
+                        }
+                    }
+                    video_queue.push_back((addr, packet));
+                }
+            }
+
+   
+            // consume continuamente.
+            NetworkPacket::DataChannel(_) => {
+                
+                match sctp_internal_tx.try_send((addr, packet)) {
+                    Ok(_) => {
+                    }
+
+                    Err(mpsc::TrySendError::Full((failed_addr, failed_packet))) => {
+                       
+                        sctp_blocked += 1;
+
+                        logger.info(format!(
+                            "[SENDER] SCTP cola llena, esperando \
+                            (bloqueados: {})",
+                            sctp_blocked
+                        ));
+
+                        thread::sleep(Duration::from_millis(2));
+
+                        if let Err(e) = sctp_internal_tx
+                            .send((failed_addr, failed_packet))
+                        {
+                            logger.error(format!(
+                                "[SENDER] SCTP chunk perdido definitivamente \
+                                (bloqueados: {}): {:?}",
+                                sctp_blocked, e
+                            ));
+                        }
+                    }
+
+                    Err(mpsc::TrySendError::Disconnected(_)) => {
+                        logger.error(
+                            "[SENDER] SCTP thread desconectado".to_string()
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut sent_rtcp = 0;
+        while sent_rtcp < BUDGET_RTCP {
+            match rtcp_queue.pop_front() {
+                Some((a, p)) => {
+                    let bytes = p.to_bytes();
+                    let _ = socket.send_to(&bytes, a);
+                    sent_rtcp += 1;
+                }
+                None => break,
+            }
+        }
+
+        let mut sent_audio = 0;
+        while sent_audio < BUDGET_AUDIO {
+            match audio_queue.pop_front() {
+                Some((a, p)) => {
+                    if let NetworkPacket::Rtp(ref rtp) = p {
+                        if let Ok(mut stats) = local_stats.lock() {
+                            stats.packets_sent =
+                                stats.packets_sent.wrapping_add(1);
+                            stats.bytes_sent = stats.bytes_sent
+                                .wrapping_add(rtp.payload.len() as u32);
+                           
+                        }
+                    }
+                    let bytes = p.to_bytes();
+                    let _ = socket.send_to(&bytes, a);
+                    sent_audio += 1;
+                }
+                None => break,
+            }
+        }
+
+        let mut sent_video = 0;
+        while sent_video < BUDGET_VIDEO {
+            match video_queue.pop_front() {
+                Some((a, p)) => {
+                    if let NetworkPacket::Rtp(ref rtp) = p {
+                        if let Ok(mut stats) = local_stats.lock() {
+                            stats.packets_sent =
+                                stats.packets_sent.wrapping_add(1);
+                            stats.bytes_sent = stats.bytes_sent
+                                .wrapping_add(rtp.payload.len() as u32);
+                            stats.last_rtp_timestamp = rtp.header.timestamp;
+                        }
+                    }
+                    let bytes = p.to_bytes();
+                    let _ = socket.send_to(&bytes, a);
+                    sent_video += 1;
+                }
+                None => break,
+            }
+        }
+        
+        stats_counter += 1;
+        if stats_counter % 2000 == 0 {
+            let total = rtcp_queue.len() + audio_queue.len() + video_queue.len();
+
+            if total > 30 || sctp_blocked > 0 {
+                logger.info(format!(
+                    "[SENDER] Colas → RTCP:{} Audio:{} Video:{} \
+                     | SCTP bloqueados={} \
+                     | Drop: audio={} video={}",
+                    rtcp_queue.len(),
+                    audio_queue.len(),
+                    video_queue.len(),
+                    sctp_blocked,
+                    audio_dropped,
+                    video_dropped,
+                ));
+            }
+
+            if audio_queue.len() > 50 {
+                logger.error(format!(
+                    "[SENDER] ⚠️ Audio crítico: {} frames (~{}ms retraso)",
+                    audio_queue.len(),
+                    audio_queue.len() * 20
+                ));
+            }
+        }
+
+        if audio_queue.len() > 30 {
+            // Audio muy acumulado: procesar sin pausa
+            continue;
+        } else if video_queue.len() > 200 {
+            // Video saturado: pequeña pausa para dejar que
+            // el encoder reduzca su tasa
+            thread::sleep(Duration::from_micros(200));
+        }
+    }
+
+    logger.info(format!(
+        "[SENDER] Thread finalizado — \
+         Audio drop={}, Video drop={}",
+        audio_dropped, video_dropped
+    ));
+}
 
 pub fn socket_reader_thread(
     running: Arc<AtomicBool>,
@@ -84,7 +345,7 @@ pub fn socket_reader_thread(
     route_tx: Sender<(SocketAddr, Vec<u8>)>,
     logger: Logger,
 ) {
-    let mut buf = [0u8; 2048];
+    let mut buf = [0u8; 65536];
     while running.load(Ordering::SeqCst) {
         if let Ok((n, addr)) = socket.recv_from(&mut buf) {
             let _ = route_tx.send((addr, buf[..n].to_vec()));
@@ -512,7 +773,7 @@ pub fn sctp_receiver_thread(
                 addr
             ));
             
-            // ✅ Debug: Mostrar tipo de mensaje
+            // Debug: Mostrar tipo de mensaje
             let type_hint = if payload.len() >= 8 {
                 match &payload[0..4] {
                     b"File" => "Probablemente FileOffer/FileData",
@@ -525,7 +786,7 @@ pub fn sctp_receiver_thread(
             
             logger.info(format!("[SCTP RX] Tipo detectado: {}", type_hint));
             
-            // ✅ Deserializar directamente
+            // Deserializar directamente
             match bincode::deserialize::<SctpMessage>(&payload) {
                 Ok(msg) => {
                     logger.info(format!(
@@ -533,14 +794,13 @@ pub fn sctp_receiver_thread(
                         std::mem::discriminant(&msg)
                     ));
                     
-                    // ✅ FIX: Agregar los 2 parámetros faltantes
                     SctpChannelManager::handle_incoming_message(
                         msg,
                         sctp_manager.event_tx.clone(),
                         logger.clone(),
                         sctp_manager.active_receives.clone(),
-                        sctp_manager.pending_sends.clone(),  // ✅ NUEVO
-                        sctp_manager.clone(),                // ✅ NUEVO
+                        sctp_manager.pending_sends.clone(), 
+                        sctp_manager.clone(),                
                     );
                 }
                 Err(e) => {
@@ -561,7 +821,7 @@ pub fn sctp_receiver_thread(
                         preview.join(" ")
                     ));
                     
-                    // ✅ Intentar detectar si es un paquete fragmentado o corrupto
+                    // Intentar detectar si es un paquete fragmentado o corrupto
                     if payload.len() < 10 {
                         logger.error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
                     }
