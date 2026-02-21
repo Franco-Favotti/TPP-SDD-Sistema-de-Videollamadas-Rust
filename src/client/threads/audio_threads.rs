@@ -28,6 +28,8 @@ use crate::{
 
 use crate::client::packets::network::NetworkPacket;
 
+const AUDIO_FRAME_SIZE: usize = 960; // 20 ms @ 48kHz mono
+
 //
 // =====================
 // Captura y encode
@@ -45,6 +47,8 @@ pub fn audio_capture_thread(
     let muted_cb = Arc::clone(&audio_muted);
 
     thread::spawn(move || {
+        let mut pcm_buffer: Vec<i16> = Vec::with_capacity(AUDIO_FRAME_SIZE * 2);
+
         let host = cpal::default_host();
         let device = match host.default_input_device() {
             Some(d) => d,
@@ -57,7 +61,10 @@ pub fn audio_capture_thread(
         let config = match device.default_input_config() {
             Ok(c) => c,
             Err(e) => {
-                logger.error(format!("[AUDIO] No se pudo obtener config de entrada: {}", e));
+                logger.error(format!(
+                    "[AUDIO] No se pudo obtener config de entrada: {}",
+                    e
+                ));
                 return;
             }
         };
@@ -66,44 +73,64 @@ pub fn audio_capture_thread(
         let config: cpal::StreamConfig = config.into();
 
         let err_fn = |err| eprintln!("[AUDIO] input error: {:?}", err);
-        
-        logger.info(format!("[AUDIO] Input dev: {:?}, Format: {:?}", device.name().unwrap_or_default(), sample_format));
+
+        logger.info(format!(
+            "[AUDIO] Input dev: {:?}, Format: {:?}",
+            device.name().unwrap_or_default(),
+            sample_format
+        ));
 
         let stream = match sample_format {
             SampleFormat::I16 => device.build_input_stream(
                 &config,
                 move |data: &[i16], _| {
-                    if running_cb.load(Ordering::SeqCst) {
-                        if !muted_cb.load(Ordering::SeqCst) {
-                            let _ = pcm_tx.send(data.to_vec());
-                        } else {
-                            // Send silence to keep pipeline alive
-                            let _ = pcm_tx.send(vec![0i16; data.len()]);
-                        }
+                    if !running_cb.load(Ordering::SeqCst) {
+                        return;
+                    }
+
+                    if muted_cb.load(Ordering::SeqCst) {
+                        pcm_buffer.extend(std::iter::repeat(0i16).take(data.len()));
+                    } else {
+                        pcm_buffer.extend_from_slice(data);
+                    }
+
+                    while pcm_buffer.len() >= AUDIO_FRAME_SIZE {
+                        let frame: Vec<i16> =
+                            pcm_buffer.drain(..AUDIO_FRAME_SIZE).collect();
+                        let _ = pcm_tx.send(frame);
                     }
                 },
                 err_fn,
                 None,
             ),
+
             SampleFormat::F32 => device.build_input_stream(
                 &config,
                 move |data: &[f32], _| {
-                    if running_cb.load(Ordering::SeqCst) {
-                        if !muted_cb.load(Ordering::SeqCst) {
-                            let samples: Vec<i16> = data
-                                .iter()
-                                .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                                .collect();
-                            let _ = pcm_tx.send(samples);
-                        } else {
-                            // Send silence
-                            let _ = pcm_tx.send(vec![0i16; data.len()]);
-                        }
+                    if !running_cb.load(Ordering::SeqCst) {
+                        return;
+                    }
+
+                    if muted_cb.load(Ordering::SeqCst) {
+                        pcm_buffer.extend(std::iter::repeat(0i16).take(data.len()));
+                    } else {
+                        pcm_buffer.extend(
+                            data.iter().map(|&s| {
+                                (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16
+                            }),
+                        );
+                    }
+
+                    while pcm_buffer.len() >= AUDIO_FRAME_SIZE {
+                        let frame: Vec<i16> =
+                            pcm_buffer.drain(..AUDIO_FRAME_SIZE).collect();
+                        let _ = pcm_tx.send(frame);
                     }
                 },
                 err_fn,
                 None,
             ),
+
             _ => {
                 logger.error("[AUDIO] Formato de sample no soportado".to_string());
                 return;
@@ -113,13 +140,19 @@ pub fn audio_capture_thread(
         let stream = match stream {
             Ok(s) => s,
             Err(e) => {
-                logger.error(format!("[AUDIO] No se pudo crear stream de entrada: {}", e));
+                logger.error(format!(
+                    "[AUDIO] No se pudo crear stream de entrada: {}",
+                    e
+                ));
                 return;
             }
         };
 
         if let Err(e) = stream.play() {
-            logger.error(format!("[AUDIO] No se pudo iniciar stream de entrada: {}", e));
+            logger.error(format!(
+                "[AUDIO] No se pudo iniciar stream de entrada: {}",
+                e
+            ));
             return;
         }
 
@@ -261,6 +294,14 @@ pub fn rtp_handler_audio_thread(
 
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
+                            // 🔵 LOG CRÍTICO: RTP que llega al SRTP recv
+                            logger.error(format!(
+                                "[SRTP RECV] addr={} seq={} ssrc={} ts={}",
+                                addr,
+                                pkt.header.sequence_number,
+                                pkt.header.ssrc,
+                                pkt.header.timestamp,
+                            ));
                             let header_bytes = pkt.header.to_bytes();
                             if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes)
                                 .is_err()
