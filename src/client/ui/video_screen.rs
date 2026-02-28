@@ -125,11 +125,11 @@ impl VideoScreen {
         while let Ok(event) = self.sctp_event_rx.try_recv() {
             match event {
                 SctpEvent::ChannelReady => {
-                    self.sctp_ready = true; // ✅ ACTUALIZAR ESTADO
+                    self.sctp_ready = true; // ACTUALIZAR ESTADO
                     self.logger.info("[UI] ✓✓✓ SCTP listo para enviar archivos".to_string());
                     self.status = "✓ Canal SCTP conectado - Listo para enviar archivos".to_string();
                     
-                    // ✅ Notificación visual prominente
+                    // Notificación visual prominente
                     self.last_notification = Some((
                         "✅ Sistema de archivos activado".to_string(),
                         Instant::now(),
@@ -144,7 +144,7 @@ impl VideoScreen {
                     mime_type,
                 } => {
                     self.logger.info(format!(
-                        "[UI] 📥 Oferta: {} ({:.2} MB)",
+                        "[UI] Oferta: {} ({:.2} MB)",
                         filename, file_size as f64 / 1_048_576.0
                     ));
 
@@ -196,7 +196,7 @@ impl VideoScreen {
                 }
 
                 SctpEvent::FileTransferFailed { file_id, error } => {
-                    self.logger.error(format!("[UI] ❌ Error {}: {}", file_id, error));
+                    self.logger.error(format!("[UI] Error {}: {}", file_id, error));
 
                     self.status = format!("Error: {}", error);
                     self.active_transfers.retain(|t| t.file_id != file_id);
@@ -211,7 +211,7 @@ impl VideoScreen {
                 }
 
                 SctpEvent::TextMessageReceived { text } => {
-                    self.logger.info(format!("[UI] 💬 Mensaje: {}", text));
+                    self.logger.info(format!("[UI] Mensaje: {}", text));
                     self.last_notification = Some((
                         format!("Mensaje: {}", text),
                         Instant::now(),
@@ -398,7 +398,7 @@ impl VideoScreen {
                 }
             }
 
-            // ✅ BOTÓN MEJORADO con feedback de estado
+            // BOTÓN MEJORADO con feedback de estado
             ui.add_enabled_ui(self.sctp_ready, |ui| {
                 let btn = ui.button(if self.sctp_ready {
                     "📎 Enviar archivo"
@@ -422,7 +422,7 @@ impl VideoScreen {
                                     logger.info(format!("[UI] ✓ Oferta enviada: {}", file_id));
                                 }
                                 Err(e) => {
-                                    logger.error(format!("[UI] ❌ Error: {}", e));
+                                    logger.error(format!("[UI] Error: {}", e));
                                 }
                             }
                         }
@@ -431,7 +431,7 @@ impl VideoScreen {
                     self.status = "Seleccionando archivo...".to_string();
                 }
                 
-                // ✅ Tooltip explicativo
+                // Tooltip explicativo
                 if !self.sctp_ready {
                     btn.on_hover_text("Esperando que se complete el handshake DTLS...");
                 }

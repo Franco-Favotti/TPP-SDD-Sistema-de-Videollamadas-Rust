@@ -48,15 +48,15 @@ pub struct PeerInfo {
 
     pub dtls_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
 
-     /// ✅ Canal para enviar datos SCTP desencriptados al manager
+     /// Canal para enviar datos SCTP desencriptados al manager
     pub sctp_tx: Option<Sender<(SocketAddr, Vec<u8>)>>,
     
-    /// ✅ Canal para enviar datos de aplicación (SCTP cifrado) al contexto DTLS
+    /// Canal para enviar datos de aplicación (SCTP cifrado) al contexto DTLS
     pub dtls_app_tx: Option<Sender<Vec<u8>>>,
 
     pub sctp_manager: Option<Arc<SctpChannelManager>>,
 
-    pub srtp_auth_failures: u32,  // ✅ NUEVO: contador de fallos SRTP
+    pub srtp_auth_failures: u32,  // NUEVO: contador de fallos SRTP
     pub srtp_roc: u32,
 
     pub sctp_transport: Option<Arc<SctpTransport>>,
@@ -173,7 +173,7 @@ impl PeerState {
         let dtls_thread = thread::Builder::new()
             .name(format!("dtls-{}", remote_ufrag))
             .spawn(move || {
-                // ✅ WRAPPER de pánico
+                // WRAPPER de pánico
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     logger_clone.info(format!(
                         "[ICE Background] Iniciando connectivity checks con '{}'",
@@ -203,7 +203,7 @@ impl PeerState {
                             let mut dtls = Dtls::new(config, cert_wrapper.cert);
                             dtls.set_active(is_client);
 
-                            // ✅ FIX #1: Buffer de 64KB (NO 2KB)
+                            // FIX #1: Buffer de 64KB (NO 2KB)
                             let mut out_buf = vec![0u8; 65536];
                             
                             // Crear transport SCTP
@@ -299,7 +299,7 @@ impl PeerState {
 
                                         Output::ApplicationData(data) => {
                                             logger_clone.info(format!(
-                                                "[DTLS] ✅ Application data recibido: {} bytes",
+                                                "[DTLS] Application data recibido: {} bytes",
                                                 data.len()
                                             ));
                                             
@@ -402,7 +402,7 @@ impl PeerState {
                                 }
                                 
                                 // ============================================================
-                                // FASE 2: ✅ Enviar datos SCTP con fragmentación manual
+                                // FASE 2: Enviar datos SCTP con fragmentación manual
                                 // ============================================================
 
                                 if sctp_transport.has_pending_data() || 
@@ -413,7 +413,7 @@ impl PeerState {
                                         let mut sent_count = 0;
                                         let mut total_bytes = 0;
                                         
-                                        // ✅ REDUCIR límite para evitar saturación
+                                        // REDUCIR límite para evitar saturación
                                         const MAX_PACKETS_PER_ROUND: usize = 20; // Antes: 100
                                         
                                         while sent_count < MAX_PACKETS_PER_ROUND {
@@ -421,14 +421,14 @@ impl PeerState {
                                                 Some(sctp_data) => {
                                                     total_bytes += sctp_data.len();
                                                     
-                                                    // ✅ CRÍTICO: Manejar TransmitQueueFull con retry
+                                                    // CRÍTICO: Manejar TransmitQueueFull con retry
                                                     let mut retry_count = 0;
                                                     const MAX_RETRIES: usize = 10;
                                                     
                                                     loop {
                                                         match dtls.send_application_data(&sctp_data) {
                                                             Ok(_) => {
-                                                                // ✅ Enviado exitosamente
+                                                                // Enviado exitosamente
                                                                 break;
                                                             }
                                                             
@@ -441,15 +441,15 @@ impl PeerState {
                                                                         MAX_RETRIES
                                                                     ));
                                                                     
-                                                                    // ✅ DEVOLVER el paquete a la cola SCTP
+                                                                    // DEVOLVER el paquete a la cola SCTP
                                                                     sctp_transport.push_front(sctp_data);
                                                                     
-                                                                    // ✅ Salir del loop de polling
+                                                                    // Salir del loop de polling
                                                                     sent_count = MAX_PACKETS_PER_ROUND;
                                                                     break;
                                                                 }
                                                                 
-                                                                // ✅ Flush agresivo para vaciar la cola DTLS
+                                                                // Flush agresivo para vaciar la cola DTLS
                                                                 let mut flushed = 0;
                                                                 while let Output::Packet(bytes) = dtls.poll_output(&mut out_buf) {
                                                                     if dtls_socket.send_to(bytes, remote_addr).is_err() {
@@ -465,7 +465,7 @@ impl PeerState {
                                                                     ));
                                                                 }
                                                                 
-                                                                // ✅ Espera creciente
+                                                                // Espera creciente
                                                                 std::thread::sleep(Duration::from_millis(retry_count as u64 * 2));
                                                             }
                                                             
@@ -486,7 +486,7 @@ impl PeerState {
                                         }
                                         
                                         if sent_count > 0 {
-                                            // ✅ Flush OBLIGATORIO después de enviar
+                                            // Flush OBLIGATORIO después de enviar
                                             let mut flushed = 0;
                                             
                                             loop {
@@ -505,7 +505,7 @@ impl PeerState {
                                                 }
                                             }
                                             
-                                            // ✅ Logging solo si hay mucha actividad
+                                            // Logging solo si hay mucha actividad
                                             if sent_count >= 10 || total_bytes > 10_000 {
                                                 logger_clone.info(format!(
                                                     "[DTLS] ✓ {} paquetes SCTP ({} KB, {} DTLS)",
@@ -518,12 +518,12 @@ impl PeerState {
                                     }
 
                                 // ============================================================
-                                // FASE 3: ✅ Esperar paquetes DTLS (timeout máx 10ms)
+                                // FASE 3: Esperar paquetes DTLS (timeout máx 10ms)
                                 // ============================================================
                                 
                                 let now = Instant::now();
                                 
-                                // ✅ FIX #5: Timeout máximo de 10ms para no bloquear SCTP
+                                // FIX #5: Timeout máximo de 10ms para no bloquear SCTP
                                 let timeout_duration = if let Some(timeout_instant) = next_timeout {
                                     let dtls_timeout = if timeout_instant > now {
                                         timeout_instant - now
@@ -536,7 +536,7 @@ impl PeerState {
                                 };
 
                                 // ============================================================
-                                // FASE 3: ✅ Recibir paquetes DTLS con manejo de fragmentos
+                                // FASE 3: Recibir paquetes DTLS con manejo de fragmentos
                                 // ============================================================
                                 
                                 let now = Instant::now();
@@ -558,12 +558,12 @@ impl PeerState {
                                             packet.len()
                                         ));
                                         
-                                        // ✅ RESET timeout cuando llega un paquete
+                                        // RESET timeout cuando llega un paquete
                                         fragment_timeout = Instant::now();
                                         
                                         match dtls.handle_packet(&packet) {
                                             Ok(_) => {
-                                                // ✅ Paquete procesado - limpiar buffer
+                                                // Paquete procesado - limpiar buffer
                                                 if !fragment_buffer.is_empty() {
                                                     logger_clone.info(format!(
                                                         "[DTLS] ✓ Paquete completo procesado (descartando {} bytes de buffer)",
@@ -583,7 +583,7 @@ impl PeerState {
                                                 
                                                 fragment_buffer.extend_from_slice(&packet);
                                                 
-                                                // ✅ Intentar procesar el buffer acumulado
+                                                // Intentar procesar el buffer acumulado
                                                 match dtls.handle_packet(&fragment_buffer) {
                                                     Ok(_) => {
                                                         logger_clone.info(format!(
@@ -597,7 +597,7 @@ impl PeerState {
                                                             "[DTLS] Esperando más fragmentos...".to_string()
                                                         );
                                                         
-                                                        // ✅ Límite de seguridad
+                                                        // Límite de seguridad
                                                         if fragment_buffer.len() > 65000 {
                                                             logger_clone.error(
                                                                 "[DTLS] Buffer overflow, descartando".to_string()
@@ -626,7 +626,7 @@ impl PeerState {
                                     }
                                     
                                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                                        // ✅ TIMEOUT: Limpiar buffer si pasó mucho tiempo
+                                        // TIMEOUT: Limpiar buffer si pasó mucho tiempo
                                         if !fragment_buffer.is_empty() && 
                                         fragment_timeout.elapsed() > FRAGMENT_TIMEOUT 
                                         {
@@ -669,7 +669,7 @@ impl PeerState {
                     }
                 }));
 
-                // ✅ FIX #6: Manejar panic y reportar error
+                // FIX #6: Manejar panic y reportar error
                 if let Err(panic_info) = result {
                     logger_clone.error(format!(
                         "[DTLS PANIC] Thread crasheó para peer '{}': {:?}",

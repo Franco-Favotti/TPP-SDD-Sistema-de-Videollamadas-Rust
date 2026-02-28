@@ -9,7 +9,7 @@ pub struct SctpTransport {
     logger: Logger,
     outgoing_queue: Arc<Mutex<VecDeque<Vec<u8>>>>,
     is_ready: Arc<Mutex<bool>>,
-    has_pending: Arc<AtomicBool>,  // ✅ NUEVO: flag para notificar datos pendientes
+    has_pending: Arc<AtomicBool>, 
 }
 
 impl SctpTransport {
@@ -18,7 +18,7 @@ impl SctpTransport {
             logger,
             outgoing_queue: Arc::new(Mutex::new(VecDeque::new())),
             is_ready: Arc::new(Mutex::new(false)),
-            has_pending: Arc::new(AtomicBool::new(false)),  // ✅ NUEVO
+            has_pending: Arc::new(AtomicBool::new(false)),
         }
     }
     
@@ -36,14 +36,12 @@ impl SctpTransport {
         
         let mut queue = self.outgoing_queue.lock().unwrap();
         
-        // ✅ Aumentar límite de 100 a 500
         const MAX_QUEUE_SIZE: usize = 500;
         
         if queue.len() >= MAX_QUEUE_SIZE {
-            // ✅ Logging reducido
             if queue.len() % 100 == 0 {
                 self.logger.info(format!(
-                    "[SCTP Transport] ⚠️ Cola en {} elementos (máx: {})",
+                    "[SCTP Transport] Cola en {} elementos (máx: {})",
                     queue.len(),
                     MAX_QUEUE_SIZE
                 ));
@@ -53,10 +51,9 @@ impl SctpTransport {
         
         queue.push_back(data);
         
-        // ✅ Log solo cuando la cola está grande
         if queue.len() > 100 {
             self.logger.info(format!(
-                "[SCTP Transport] ⚠️ Encolando (queue size: {})",
+                "[SCTP Transport] Encolando (queue size: {})",
                 queue.len()
             ));
         }
@@ -71,19 +68,17 @@ impl SctpTransport {
         
         if result.is_some() {
             self.logger.info(format!(
-                "[SCTP Transport] ✅ poll_outgoing devolvió {} bytes (quedan: {})",
+                "[SCTP Transport] poll_outgoing devolvió {} bytes (quedan: {})",
                 result.as_ref().unwrap().len(),
                 self.outgoing_queue.lock().unwrap().len()
             ));
         } else {
-            // ✅ NUEVO: Limpiar flag si la cola está vacía
             self.has_pending.store(false, Ordering::Release);
         }
         
         result
     }
     
-    /// ✅ NUEVO: Verificar si hay datos pendientes sin bloquear
     pub fn has_pending_data(&self) -> bool {
         self.has_pending.load(Ordering::Acquire)
     }
@@ -102,7 +97,7 @@ impl SctpTransport {
         self.has_pending.store(true, Ordering::Release);
         
         self.logger.info(format!(
-            "[SCTP Transport] ⏪ Paquete devuelto a cola (size: {})",
+            "[SCTP Transport] Paquete devuelto a cola (size: {})",
             queue.len()
         ));
     }

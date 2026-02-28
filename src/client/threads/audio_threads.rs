@@ -522,15 +522,15 @@ pub fn rtp_handler_thread_audio(
 
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
-                    // ✅ OBTENER max_seq ANTES de lockear srtp_context
+                    // OBTENER max_seq ANTES de lockear srtp_context
                     let max_seq_16bit = (stats.highest_seq & 0xFFFF) as u16;
 
-                    // ✅ SRTP unprotect con manejo de errores mejorado
+                    // SRTP unprotect con manejo de errores mejorado
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
                             let current_roc = ctx.get_roc(ssrc);
                             
-                            // ✅ DETECTAR ROLLOVER
+                            // DETECTAR ROLLOVER
                             let rollover_detected = max_seq_16bit > 60000 && seq < 5000;
                             
                             if rollover_detected {
@@ -549,7 +549,7 @@ pub fn rtp_handler_thread_audio(
                                 Err(_) => {
                                     peer.srtp_auth_failures += 1;
                                     
-                                    // ✅ RECOVERY en audio
+                                    // RECOVERY en audio
                                     if peer.srtp_auth_failures == 50 {
                                         logger.error(
                                             "[SRTP AUDIO RECOVERY] 50 fallos - intentando ROC+1".to_string()
@@ -563,7 +563,7 @@ pub fn rtp_handler_thread_audio(
                                             ctx.debug_info(ssrc)
                                         ));
                                         
-                                        // ✅ Reintentar
+                                        // Reintentar
                                         let mut retry_pkt = pkt.clone();
                                         let header_bytes_retry = retry_pkt.header.to_bytes();
                                         

@@ -1,6 +1,5 @@
 // client/sctp_channel.rs
 use crate::logger::Logger;
-//use datachannel::{DataChannelInit, RtcDataChannel, DataChannelHandler};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -73,64 +72,6 @@ pub enum SctpMessage {
 }
 
 // ============================================================================
-// HANDLER DEL DATA CHANNEL
-// ============================================================================
-/* 
-pub struct SctpDcHandler {
-    pub logger: Logger,
-    pub event_tx: Sender<SctpEvent>,
-    pub active_receives: Arc<Mutex<HashMap<String, ActiveReceive>>>,
-}
-
-impl DataChannelHandler for SctpDcHandler {
-    fn on_open(&mut self) {
-        self.logger.info("[SCTP] ✓✓✓ Data Channel ABIERTO ✓✓✓".to_string());
-        // ✅ Notificar que está listo
-        let _ = self.event_tx.send(SctpEvent::ChannelReady);
-    }
-
-    fn on_closed(&mut self) {
-        self.logger.info("[SCTP] ⚠️ Data Channel cerrado".to_string());
-    }
-
-    fn on_error(&mut self, err: &str) {
-        self.logger.error(format!("[SCTP] ERROR: {}", err));
-    }
-
-    fn on_message(&mut self, msg: &[u8]) {
-        self.logger.info(format!(
-            "[SCTP] ← Mensaje binario recibido: {} bytes",
-            msg.len()
-        ));
-
-        match bincode::deserialize::<SctpMessage>(msg) {
-            Ok(sctp_msg) => {
-                SctpChannelManager::handle_incoming_message(
-                    sctp_msg,
-                    self.event_tx.clone(),
-                    self.logger.clone(),
-                    self.active_receives.clone(),
-                );
-            }
-            Err(e) => {
-                self.logger.error(format!(
-                    "[SCTP] Error deserializando binario: {}",
-                    e
-                ));
-            }
-        }
-    }
-
-    fn on_buffered_amount_low(&mut self) {
-        // Control de flujo: buffer disponible para escritura
-    }
-
-    fn on_available(&mut self) {
-        self.logger.info("[SCTP] Canal disponible para escritura".to_string());
-    }
-}
-*/
-// ============================================================================
 // ESTRUCTURAS INTERNAS
 // ============================================================================
 
@@ -161,7 +102,7 @@ pub struct SctpChannelManager {
     logger: Logger,
     pub pending_sends: Arc<Mutex<HashMap<String, PendingSend>>>,
     pub active_receives: Arc<Mutex<HashMap<String, ActiveReceive>>>,
-    is_ready: Arc<AtomicBool>, // ✅ NUEVO
+    is_ready: Arc<AtomicBool>, //  
 }
 
 impl std::fmt::Debug for SctpChannelManager {
@@ -183,8 +124,8 @@ impl SctpChannelManager {
         peer_state: SharedPeerState,
         logger: Logger
     ) -> Self {
-        // ✅ Log ANTES de crear la instancia
-        logger.info("[SCTP] Creando nuevo SctpChannelManager...".to_string());
+        //  Log ANTES de crear la instancia
+        logger.info("[SCTP] Creando  SctpChannelManager...".to_string());
         
         let instance = Self {
             event_tx,
@@ -195,7 +136,7 @@ impl SctpChannelManager {
             is_ready: Arc::new(AtomicBool::new(false)),
         };
         
-        // ✅ Log dirección de memoria para debugging
+        //  Log dirección de memoria para debugging
         logger.info(format!(
             "[SCTP] Manager creado en dirección: {:p}",
             &instance as *const _
@@ -203,21 +144,6 @@ impl SctpChannelManager {
         
         instance
     }
-    
-    // ========================================================================
-    // ✅ MÉTODO PRINCIPAL: CONECTAR DATA CHANNEL
-    // ========================================================================
-    
-    /*pub fn attach_data_channel(&self, dc: Box<RtcDataChannel<SctpDcHandler>>) {
-        self.logger.info("[SCTP] 🔌 Conectando Data Channel...".to_string());
-        
-        // ✅ El handler ya maneja on_open(), on_message(), etc.
-        // libdatachannel-rs los llama automáticamente
-        
-        *self.data_channel.lock().unwrap() = Some(dc);
-        
-        self.logger.info("[SCTP] ✓ Data Channel registrado".to_string());
-    }*/
     
     // ========================================================================
     // MANEJO DE MENSAJES ENTRANTES
@@ -228,9 +154,8 @@ impl SctpChannelManager {
         event_tx: Sender<SctpEvent>,
         logger: Logger,
         active_receives: Arc<Mutex<HashMap<String, ActiveReceive>>>,
-        // ✅ NUEVO: Necesitamos pending_sends para manejar FileAccept
-        pending_sends: Arc<Mutex<HashMap<String, PendingSend>>>,
-        manager: Arc<SctpChannelManager>,  // ✅ NUEVO: Para spawnar thread
+        pending_sends: Arc<Mutex<HashMap<String, PendingSend>>>, //para manejar FileAccept
+        manager: Arc<SctpChannelManager>,  //Para spawnar thread
     ) {
         match msg {
             SctpMessage::FileOffer {
@@ -240,7 +165,7 @@ impl SctpChannelManager {
                 mime_type,
             } => {
                 logger.info(format!(
-                    "[SCTP] 📥 Oferta: {} ({:.2} MB, {})",
+                    "[SCTP] Oferta: {} ({:.2} MB, {})",
                     filename,
                     file_size as f64 / 1_048_576.0,
                     mime_type
@@ -265,7 +190,7 @@ impl SctpChannelManager {
                 });
             }
             
-            // ✅ NUEVO: Manejar FileAccept correctamente
+            //Manejar FileAccept correctamente
             SctpMessage::FileAccept { file_id } => {
                 logger.info(format!("[SCTP] ✓ FileAccept recibido: {}", file_id));
                 
@@ -277,12 +202,12 @@ impl SctpChannelManager {
                 
                 if let Some(pending) = pending {
                     logger.info(format!(
-                        "[SCTP] 📤 Iniciando envío de {} ({:.2} MB)",
+                        "[SCTP] Iniciando envío de {} ({:.2} MB)",
                         pending.filename,
                         pending.file_size as f64 / 1_048_576.0
                     ));
                     
-                    // ✅ Spawnar thread de envío
+                    //  Spawnar thread de envío
                     let manager_clone = manager.clone();
                     let logger_clone = logger.clone();
                     
@@ -294,7 +219,7 @@ impl SctpChannelManager {
                             logger_clone.clone(),
                         ) {
                             logger_clone.error(format!(
-                                "[SCTP Thread] ❌ Error enviando archivo: {}",
+                                "[SCTP Thread] Error enviando archivo: {}",
                                 e
                             ));
                         }
@@ -345,7 +270,7 @@ impl SctpChannelManager {
                 if let Some(transfer) = receives.remove(&file_id) {
                     if transfer.data_received.len() as u64 != transfer.file_size {
                         logger.error(format!(
-                            "[SCTP] ❌ Tamaño incorrecto: {} bytes (esperado: {})",
+                            "[SCTP] Tamaño incorrecto: {} bytes (esperado: {})",
                             transfer.data_received.len(),
                             transfer.file_size
                         ));
@@ -371,7 +296,7 @@ impl SctpChannelManager {
                             });
                         }
                         Err(e) => {
-                            logger.error(format!("[SCTP] ❌ Error guardando: {}", e));
+                            logger.error(format!("[SCTP] Error guardando: {}", e));
                             
                             let _ = event_tx.send(SctpEvent::FileTransferFailed {
                                 file_id,
@@ -391,7 +316,7 @@ impl SctpChannelManager {
             }
             
             SctpMessage::TextMessage { text } => {
-                logger.info(format!("[SCTP] 💬 Mensaje: {}", text));
+                logger.info(format!("[SCTP] Mensaje: {}", text));
                 let _ = event_tx.send(SctpEvent::TextMessageReceived { text });
             }
         }
@@ -460,7 +385,7 @@ impl SctpChannelManager {
     // ========================================================================
     
      pub fn send_file(&self, file_path: PathBuf) -> Result<String, String> {
-        // ✅ Log para debugging
+        //  Log para debugging
         self.logger.info(format!(
             "[SCTP] send_file() llamado en manager {:p}",
             self as *const _
@@ -468,7 +393,7 @@ impl SctpChannelManager {
         
         let file_id = uuid::Uuid::new_v4().to_string();
         
-        self.logger.info(format!("[SCTP] 📤 Preparando: {:?}", file_path));
+        self.logger.info(format!("[SCTP] Preparando: {:?}", file_path));
         
         let filename = file_path
             .file_name()
@@ -538,7 +463,7 @@ impl SctpChannelManager {
             return;
         }
         
-        // ✅ FIX CRÍTICO: Verificar DÓNDE está el archivo
+        //  FIX CRÍTICO: Verificar DÓNDE está el archivo
         // - Si estamos RECIBIENDO (active_receives): solo marcar como aceptado
         // - Si estamos ENVIANDO (pending_sends): iniciar thread de envío
         
@@ -562,7 +487,7 @@ impl SctpChannelManager {
         // ========================================================================
         if is_sender {
             self.logger.info(format!(
-                "[SCTP] 📤 Iniciando envío como SENDER para: {}",
+                "[SCTP] Iniciando envío como SENDER para: {}",
                 file_id
             ));
             
@@ -589,11 +514,11 @@ impl SctpChannelManager {
                         manager, 
                         logger.clone()
                     ) {
-                        logger.error(format!("[SCTP] ❌ Error enviando: {}", e));
+                        logger.error(format!("[SCTP] Error enviando: {}", e));
                     }
                 } else {
                     logger.error(format!(
-                        "[SCTP] ⚠️ No se encontró archivo pendiente: {}", 
+                        "[SCTP] No se encontró archivo pendiente: {}", 
                         file_id
                     ));
                 }
@@ -607,7 +532,7 @@ impl SctpChannelManager {
         // ========================================================================
         if is_receiver {
             self.logger.info(format!(
-                "[SCTP] 📥 Esperando datos como RECEIVER para: {}",
+                "[SCTP] Esperando datos como RECEIVER para: {}",
                 file_id
             ));
             return;
@@ -617,7 +542,7 @@ impl SctpChannelManager {
         // CASO 3: ERROR - Archivo no encontrado en ningún lado
         // ========================================================================
         self.logger.error(format!(
-            "[SCTP] ❌ CRÍTICO: accept_file() llamado para ID desconocido: {}",
+            "[SCTP] CRÍTICO: accept_file() llamado para ID desconocido: {}",
             file_id
         ));
     }
@@ -654,7 +579,7 @@ impl SctpChannelManager {
                 data: chunk.to_vec(),
             };
 
-            // ✅ Backpressure con timeout más largo
+            //  Backpressure con timeout más largo
             let mut attempts = 0;
             let max_attempts = 200; // Aumentar de 100 a 200
             
@@ -670,7 +595,7 @@ impl SctpChannelManager {
                         
                         if attempts >= max_attempts {
                             logger.error(format!(
-                                "[SCTP] ❌ Timeout en chunk {}/{} después de {} intentos",
+                                "[SCTP] Timeout en chunk {}/{} después de {} intentos",
                                 i + 1, total_chunks, max_attempts
                             ));
                             return Err(format!(
@@ -679,7 +604,7 @@ impl SctpChannelManager {
                             ));
                         }
                         
-                        // ✅ Espera más larga para dejar que DTLS vacíe su cola
+                        //  Espera más larga para dejar que DTLS vacíe su cola
                         let wait_ms = if attempts < 10 {
                             20  // 20ms primeros 10 intentos
                         } else if attempts < 50 {
@@ -700,7 +625,7 @@ impl SctpChannelManager {
                     
                     Err(e) => {
                         logger.error(format!(
-                            "[SCTP] ❌ Error enviando chunk {}/{}: {}",
+                            "[SCTP] Error enviando chunk {}/{}: {}",
                             i + 1, total_chunks, e
                         ));
                         return Err(e);
@@ -708,7 +633,7 @@ impl SctpChannelManager {
                 }
             }
 
-            // ✅ Logging de progreso
+            //  Logging de progreso
             if (i + 1) % (total_chunks / 10).max(1) == 0 {
                 let progress = ((i + 1) as f64 / total_chunks as f64) * 100.0;
                 let elapsed = start.elapsed().as_secs_f64();
@@ -724,7 +649,7 @@ impl SctpChannelManager {
                 ));
             }
             
-            // ✅ CRÍTICO: Yield cada 10 chunks (antes era cada 50)
+            //  CRÍTICO: Yield cada 10 chunks (antes era cada 50)
             if (i + 1) % 10 == 0 {
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -769,7 +694,7 @@ impl SctpChannelManager {
     // ========================================================================
     
     pub fn reject_file(&self, file_id: String) {
-        self.logger.info(format!("[SCTP] 👎 Rechazando: {}", file_id));
+        self.logger.info(format!("[SCTP] Rechazando: {}", file_id));
         
         let reject = SctpMessage::FileReject {
             file_id: file_id.clone(),
@@ -782,9 +707,9 @@ impl SctpChannelManager {
     }
     
     pub fn on_channel_ready(&self) -> Result<(), String> {
-        // ✅ Log dirección para confirmar que es la misma instancia
+        //  Log dirección para confirmar que es la misma instancia
         self.logger.info(format!(
-            "[SCTP] 🟢 on_channel_ready() llamado en manager {:p}",
+            "[SCTP] on_channel_ready() llamado en manager {:p}",
             self as *const _
         ));
         
@@ -797,7 +722,7 @@ impl SctpChannelManager {
         self.event_tx.send(SctpEvent::ChannelReady)
             .map_err(|e| {
                 self.logger.error(format!(
-                    "[SCTP] ❌ Error enviando ChannelReady: {}",
+                    "[SCTP] Error enviando ChannelReady: {}",
                     e
                 ));
                 format!("Error enviando evento: {}", e)
@@ -815,13 +740,13 @@ impl SctpChannelManager {
     // ========================================================================
     
     fn send_message(&self, msg: SctpMessage) -> Result<(), String> {
-        // ✅ Log dirección para debugging
+        //  Log dirección para debugging
         self.logger.info(format!(
             "[SCTP] send_message() llamado en manager {:p}",
             self as *const _
         ));
         
-        // ✅ Verificar estado
+        //  Verificar estado
         let is_ready = self.is_ready.load(Ordering::SeqCst);
         
         self.logger.info(format!(
@@ -831,7 +756,7 @@ impl SctpChannelManager {
         
         if !is_ready {
             self.logger.error(
-                "[SCTP] ❌ send_message: Canal NO está listo".to_string()
+                "[SCTP] send_message: Canal NO está listo".to_string()
             );
             return Err("Canal SCTP no está listo - espera a que DTLS complete el handshake".to_string());
         }
@@ -880,7 +805,7 @@ impl SctpChannelManager {
                 
                 return transport.send(bin).map_err(|e| {
                     self.logger.error(format!(
-                        "[SCTP] ❌ transport.send() falló: {}",
+                        "[SCTP] transport.send() falló: {}",
                         e
                     ));
                     format!("Error en transport.send(): {}", e)
@@ -899,7 +824,7 @@ impl SctpChannelManager {
         }
 
         self.logger.error(
-            "[SCTP] ❌ No se encontró ningún peer activo con transport disponible".to_string()
+            "[SCTP] No se encontró ningún peer activo con transport disponible".to_string()
         );
         
         for (peer_id, peer) in state.peers.iter() {

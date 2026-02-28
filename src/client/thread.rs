@@ -57,28 +57,6 @@ fn activate_peer(state: &mut PeerState, addr: &std::net::SocketAddr) {
     }
 }
 
-/* 
-pub fn rtp_sender_thread(
-    receiver: Receiver<(SocketAddr, NetworkPacket)>,
-    socket: Arc<UdpSocket>,
-    local_stats: Arc<Mutex<LocalRtcpStats>>,
-    logger: Logger,
-) {
-    for (addr, packet) in receiver {
-        if let NetworkPacket::Rtp(ref rtp_pkt) = packet {
-            if let Ok(mut stats) = local_stats.lock() {
-                stats.packets_sent = stats.packets_sent.wrapping_add(1);
-                stats.bytes_sent = stats.bytes_sent.wrapping_add(rtp_pkt.payload.len() as u32);
-                stats.last_rtp_timestamp = rtp_pkt.header.timestamp;
-            }
-        }
-        let bytes = packet.to_bytes();
-        if let Err(e) = socket.send_to(&bytes, addr) {
-            logger.error(format!("[UDP] Error enviando {} bytes a {}: {}", bytes.len(), addr, e));
-        }
-    }
-}
-*/
 pub fn rtp_sender_thread(
     receiver: Receiver<(SocketAddr, NetworkPacket)>,
     socket: Arc<UdpSocket>,
@@ -315,7 +293,7 @@ pub fn rtp_sender_thread(
 
             if audio_queue.len() > 50 {
                 logger.error(format!(
-                    "[SENDER] ⚠️ Audio crítico: {} frames (~{}ms retraso)",
+                    "[SENDER] Audio crítico: {} frames (~{}ms retraso)",
                     audio_queue.len(),
                     audio_queue.len() * 20
                 ));
@@ -805,7 +783,7 @@ pub fn sctp_receiver_thread(
                 }
                 Err(e) => {
                     logger.error(format!(
-                        "[SCTP RX] ❌ Error deserializando mensaje #{}: {}",
+                        "[SCTP RX] Error deserializando mensaje #{}: {}",
                         message_count,
                         e
                     ));

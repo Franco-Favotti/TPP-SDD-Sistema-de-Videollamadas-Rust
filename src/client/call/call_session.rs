@@ -41,7 +41,7 @@ impl CallSession {
 
         let running = Arc::new(AtomicBool::new(true));
 
-        // ✅ PASO 1: Crear UN SOLO SctpChannelManager
+        // PASO 1: Crear UN SOLO SctpChannelManager
         let (sctp_event_tx, sctp_event_rx) = std::sync::mpsc::channel();
         let sctp_manager = Arc::new(SctpChannelManager::new(
             sctp_event_tx,
@@ -54,10 +54,10 @@ impl CallSession {
             Arc::as_ptr(&sctp_manager)
         ));
 
-        // ✅ PASO 2: Crear canal para datos SCTP
+        // PASO 2: Crear canal para datos SCTP
         let (sctp_rx_tx, sctp_rx) = std::sync::mpsc::channel();
 
-        // ✅ PASO 3: Agregar peer con el MISMO manager
+        // PASO 3: Agregar peer con el MISMO manager
 
         {
             let mut ps = secure_lock(&peer_state);
@@ -80,7 +80,7 @@ impl CallSession {
             Arc::as_ptr(&sctp_manager)
         ));
 
-        // ✅ PASO 4: Crear RtcEngine pasándole el MISMO manager y receiver
+        // PASO 4: Crear RtcEngine pasándole el MISMO manager y receiver
         let (engine, receivers, ui, event_rx, sctp_event_rx_out) = RtcEngine::new(
             connection.clone(),
             camera.clone(),
@@ -97,7 +97,7 @@ impl CallSession {
             Arc::as_ptr(&engine.sctp_manager)
         ));
 
-        // ✅ PASO 5: Iniciar thread receptor SCTP con el MISMO manager
+        // PASO 5: Iniciar thread receptor SCTP con el MISMO manager
         logger.info("[CallSession] Iniciando SCTP receiver thread ÚNICO...".to_string());
         crate::client::thread::sctp_receiver_thread(
             sctp_rx,
