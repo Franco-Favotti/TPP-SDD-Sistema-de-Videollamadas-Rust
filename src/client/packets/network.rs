@@ -63,3 +63,66 @@ impl NetworkPacket {
         Ok(data[3..3 + len].to_vec())
     }
 }
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+
+    #[test]
+    fn test_is_data_channel() {
+        assert!(NetworkPacket::is_data_channel(&[0xDC, 0x00, 0x01]));
+        assert!(!NetworkPacket::is_data_channel(&[0x00, 0xDC, 0x01]));
+        assert!(!NetworkPacket::is_data_channel(&[]));
+    }
+
+    #[test]
+    fn test_to_bytes_data_channel() {
+        let payload = vec![0x01, 0x02, 0x03];
+        let packet = NetworkPacket::DataChannel(payload.clone());
+        let bytes = packet.to_bytes();
+
+        assert_eq!(bytes[0], 0xDC);
+        assert_eq!(bytes[1], 0x00);
+        assert_eq!(bytes[2], 0x03);
+        assert_eq!(&bytes[3..], &payload[..]);
+    }
+
+    #[test]
+    fn test_to_bytes_data_channel_too_large() {
+        let payload = vec![0x00; 65536];
+        let packet = NetworkPacket::DataChannel(payload);
+        let bytes = packet.to_bytes();
+
+        assert!(bytes.is_empty());
+    }
+
+    #[test]
+    fn test_from_data_channel_bytes_valid() {
+        let bytes = vec![0xDC, 0x00, 0x02, 0xFF, 0xAA];
+        let result = NetworkPacket::from_data_channel_bytes(&bytes);
+
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), vec![0xFF, 0xAA]);
+    }
+
+    #[test]
+    fn test_from_data_channel_bytes_too_short() {
+        let bytes = vec![0xDC, 0x00];
+        let result = NetworkPacket::from_data_channel_bytes(&bytes);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_from_data_channel_bytes_invalid_header() {
+        let bytes = vec![0x00, 0x00, 0x02, 0xFF, 0xAA];
+        let result = NetworkPacket::from_data_channel_bytes(&bytes);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_from_data_channel_bytes_truncated() {
+        let bytes = vec![0xDC, 0x00, 0x05, 0xFF, 0xAA]; // says length 5, but provides 2
+        let result = NetworkPacket::from_data_channel_bytes(&bytes);
+        assert!(result.is_err());
+    }
+}

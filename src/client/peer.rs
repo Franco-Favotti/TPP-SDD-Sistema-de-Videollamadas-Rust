@@ -792,3 +792,132 @@ pub fn create_peer_state(
         local_sdp, socket, dlts_cert, logger,
     )))
 }
+
+#[cfg(test)]
+mod peer_tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet};
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    fn setup_peer_state() -> PeerState {
+        let logger = Logger::new("test_logger", false).unwrap();
+        let sdp = Sdp::default();
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
+        let cert = DtlsCertificateWrapper::generate().unwrap();
+        PeerState::new(sdp, socket, cert, logger)
+    }
+
+    fn insert_dummy_peer(state: &mut PeerState, id_str: &str, port: u16) -> PeerId {
+        let peer_id = PeerId(id_str.to_string());
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1)), port);
+
+        let info = PeerInfo {
+            id: peer_id.clone(),
+            remote_addr: addr,
+            ice_ufrag: id_str.to_string(),
+            last_seen: Instant::now(),
+            is_active: false,
+            ssrcs: HashSet::new(),
+            ice_agent: None,
+            remote_stats: HashMap::new(),
+            srtp_send: Arc::new(Mutex::new(None)),
+            srtp_recv: Arc::new(Mutex::new(None)),
+            dtls_tx: None,
+            sctp_tx: None,
+            dtls_app_tx: None,
+            sctp_manager: None,
+            srtp_auth_failures: 0,
+            srtp_roc: 0,
+            sctp_transport: None,
+        };
+        state.peers.insert(peer_id.clone(), info);
+        peer_id
+    }
+
+    #[test]
+    fn test_peer_state_creation() {
+        let state = setup_peer_state();
+        assert!(state.peers.is_empty());
+        assert!(state.stun_tx.is_none());
+    }
+
+    #[test]
+    fn test_mark_active_and_seen() {
+        let mut state = setup_peer_state();
+        let pid = insert_dummy_peer(&mut state, "peer1", 8000);
+
+        assert!(!state.get_peer(&pid).unwrap().is_active);
+
+        state.mark_active(&pid);
+        assert!(state.get_peer(&pid).unwrap().is_active);
+
+        let first_seen = state.get_peer(&pid).unwrap().last_seen;
+        std::thread::sleep(Duration::from_millis(10));
+        state.update_last_seen(&pid);
+
+        assert!(state.get_peer(&pid).unwrap().last_seen > first_seen);
+    }
+
+    #[test]
+    fn test_peer_retrieval() {
+        let mut state = setup_peer_state();
+        let pid = insert_dummy_peer(&mut state, "peer_a", 9000);
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1)), 9000);
+
+        assert!(state.get_peer(&pid).is_some());
+        assert!(state.get_peer_by_addr(&addr).is_some());
+        assert!(state.get_peer_by_addr_mut(&addr).is_some());
+        assert_eq!(state.get_peer(&pid).unwrap().remote_addr, addr);
+    }
+
+    #[test]
+    fn test_peer_ssrc_and_stats() {
+        let mut state = setup_peer_state();
+        let pid = insert_dummy_peer(&mut state, "peer_ssrc", 9001);
+
+        state.set_peer_ssrc(&pid, 12345);
+
+        let peer = state.get_peer_by_ssrc(12345).unwrap();
+        assert_eq!(peer.id, pid);
+        assert!(peer.ssrcs.contains(&12345));
+        assert!(state.get_remote_stats(12345).is_some());
+
+        if let Some(stats) = state.get_remote_stats_mut(12345) {
+            stats.packets_received += 10;
+        }
+        assert_eq!(state.get_remote_stats(12345).unwrap().packets_received, 10);
+    }
+
+    #[test]
+    fn test_cleanup_inactive_and_remove() {
+        let mut state = setup_peer_state();
+        let pid1 = insert_dummy_peer(&mut state, "peer1", 9002);
+        let pid2 = insert_dummy_peer(&mut state, "peer2", 9003);
+
+        state.mark_active(&pid1);
+        std::thread::sleep(Duration::from_millis(50));
+
+        let removed = state.cleanup_inactive(Duration::from_millis(10));
+        assert!(removed.contains(&pid1));
+        assert!(!removed.contains(&pid2));
+
+        assert!(state.get_peer(&pid1).is_none());
+        assert!(state.get_peer(&pid2).is_some());
+
+        state.remove_peer(&pid2);
+        assert!(state.get_peer(&pid2).is_none());
+    }
+
+    #[test]
+    fn test_disconnect_all() {
+        let mut state = setup_peer_state();
+        insert_dummy_peer(&mut state, "p1", 1000);
+        insert_dummy_peer(&mut state, "p2", 1001);
+
+        assert_eq!(state.peers.len(), 2);
+        state.disconnect_from_all_peers();
+        assert!(state.peers.is_empty());
+    }
+}

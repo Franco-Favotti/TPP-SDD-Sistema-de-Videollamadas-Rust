@@ -270,3 +270,91 @@ fn assemble_frame(ssrc: u32, bucket: FrameBucket) -> (u32, Vec<u8>) {
     }
     (ssrc, data)
 }
+
+#[cfg(test)]
+mod video_jitter_buffer_tests {
+    use super::*;
+    use crate::client::packets::rtp::RtpPacket;
+
+    fn create_rtp_packet(
+        seq: u16,
+        ts: u32,
+        ssrc: u32,
+        marker: bool,
+        payload: Vec<u8>,
+    ) -> RtpPacket {
+        let mut pkt = RtpPacket::new(seq, ts, ssrc, payload);
+        pkt.header.marker = marker;
+        pkt
+    }
+
+    #[test]
+    fn test_seq_helpers() {
+        assert_eq!(seq_span(10, 15), 6);
+        assert_eq!(seq_span(65530, 5), 12);
+
+        assert!(seq_less_than(10, 20));
+        assert!(seq_less_than(65530, 5));
+        assert!(!seq_less_than(20, 10));
+
+        assert_eq!(seq_distance(10, 20), 10);
+        assert_eq!(seq_distance(65530, 5), 11);
+    }
+
+    #[test]
+    fn test_is_valid_vp8_start() {
+        let mut kf = vec![0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a, 0x00, 0x00, 0x00, 0x00];
+        assert!(is_valid_vp8_start(&kf));
+
+        let kf_short = vec![0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a];
+        assert!(!is_valid_vp8_start(&kf_short));
+
+        kf[3] = 0x9e;
+        assert!(!is_valid_vp8_start(&kf));
+
+        let nkf = vec![0x01, 0x00, 0x00];
+        assert!(is_valid_vp8_start(&nkf));
+    }
+
+    #[test]
+    fn test_video_jitter_buffer_insert_and_get() {
+        let mut jb = VideoJitterBuffer::new(100);
+
+        let payload1 = vec![0x01, 0x11, 0x22];
+        let pkt1 = create_rtp_packet(100, 5000, 1234, false, payload1.clone());
+
+        let payload2 = vec![0x33, 0x44];
+        let pkt2 = create_rtp_packet(101, 5000, 1234, true, payload2.clone());
+
+        jb.insert(1234, pkt1);
+        assert!(jb.get_frame_ready().is_none());
+
+        jb.insert(1234, pkt2);
+
+        let frame_ready = jb.get_frame_ready();
+        assert!(frame_ready.is_some());
+        let (ssrc, data, is_discontinuous) = frame_ready.unwrap();
+        assert_eq!(ssrc, 1234);
+        assert!(is_discontinuous);
+
+        let mut expected_data = payload1;
+        expected_data.extend_from_slice(&payload2);
+        assert_eq!(data, expected_data);
+    }
+
+    #[test]
+    fn test_video_jitter_buffer_flush_reset() {
+        let mut jb = VideoJitterBuffer::new(100);
+
+        let pkt1 = create_rtp_packet(100, 5000, 1234, true, vec![0x01, 0x11, 0x22]);
+        jb.insert(1234, pkt1);
+
+        jb.flush_ssrc(1234);
+        assert!(jb.frames.is_empty());
+
+        let pkt2 = create_rtp_packet(101, 6000, 5678, true, vec![0x01, 0x11, 0x22]);
+        jb.insert(5678, pkt2);
+        jb.reset();
+        assert!(jb.frames.is_empty());
+    }
+}

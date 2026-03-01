@@ -277,3 +277,70 @@ impl ServerClient {
         }
     }
 }
+
+#[cfg(test)]
+mod server_client_tests {
+    use super::*;
+    use crate::server::tls_config::create_tls_acceptor;
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn spawn_dummy_server() -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let addr = format!("127.0.0.1:{}", port);
+
+        let logger = Logger::new("dummy_server", false).unwrap();
+        let acceptor = create_tls_acceptor("certs/cert.pem", "certs/key.pem", &logger).unwrap();
+
+        let handle = thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                if let Ok(mut tls_stream) = acceptor.accept(stream) {
+                    let mut len_buf = [0u8; 4];
+                    if tls_stream.read_exact(&mut len_buf).is_ok() {
+                        let len = u32::from_be_bytes(len_buf) as usize;
+                        let mut msg_buf = vec![0u8; len];
+                        if tls_stream.read_exact(&mut msg_buf).is_ok() {
+                            let msg = ServerMessage::Success {
+                                message: "ok".to_string(),
+                            };
+                            let data = msg.to_bytes();
+                            let msg_len = data.len() as u32;
+                            let _ = tls_stream.write_all(&msg_len.to_be_bytes());
+                            let _ = tls_stream.write_all(&data);
+                            let _ = tls_stream.flush();
+                        }
+                    }
+                }
+            }
+        });
+
+        (addr, handle)
+    }
+
+    #[test]
+    fn test_server_client_connect_and_login() {
+        let (addr, handle) = spawn_dummy_server();
+        let logger = Logger::new("test_client", false).unwrap();
+
+        let mut client =
+            ServerClient::connect(&addr, logger).expect("Failed to connect to dummy server");
+
+        let result = client.login("user1", "pass123", "dummy_sdp");
+        assert!(result.is_ok());
+
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_server_client_disconnect() {
+        let (addr, handle) = spawn_dummy_server();
+        let logger = Logger::new("test_client", false).unwrap();
+        let mut client = ServerClient::connect(&addr, logger).unwrap();
+
+        let result = client.disconnect("user1");
+        assert!(result.is_ok());
+
+        handle.join().unwrap();
+    }
+}

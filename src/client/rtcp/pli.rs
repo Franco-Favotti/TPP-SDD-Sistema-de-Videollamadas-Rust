@@ -79,3 +79,28 @@ impl PliPacket {
         }
     }
 }
+
+#[cfg(test)]
+mod pli_tests {
+    use super::*;
+
+    #[test]
+    fn test_pli_packet_new() {
+        let packet = PliPacket::new(1234, 5678);
+        assert_eq!(packet.sender_ssrc, 1234);
+        assert_eq!(packet.media_ssrc, 5678);
+        assert_eq!(packet.header.version, 2);
+        assert_eq!(packet.header.report_count, 1);
+        assert!(matches!(packet.header.packet_type, RtcpPacketType::Psfb));
+    }
+
+    #[test]
+    fn test_pli_packet_to_from_bytes() {
+        let original = PliPacket::new(1111, 2222);
+        let bytes = original.to_bytes();
+        let decoded = PliPacket::from_bytes(&bytes);
+
+        assert_eq!(decoded.sender_ssrc, 1111);
+        assert_eq!(decoded.media_ssrc, 2222);
+    }
+}

@@ -3,7 +3,11 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
+#[cfg(not(test))]
 const CREDENTIALS_FILE: &str = "credentials.csv";
+
+#[cfg(test)]
+const CREDENTIALS_FILE: &str = "test_credentials.csv";
 
 /// Genera el hash SHA-256 de una contraseña
 fn hash_password(password: &str) -> String {
@@ -99,4 +103,78 @@ pub fn get_all_usernames() -> Vec<String> {
         }
     }
     users
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::Mutex;
+
+    static TEST_MUTEX: Mutex<()> = Mutex::new(());
+
+    fn setup() -> std::sync::MutexGuard<'static, ()> {
+        let lock = TEST_MUTEX.lock().unwrap();
+        let _ = fs::remove_file(CREDENTIALS_FILE);
+        lock
+    }
+
+    #[test]
+    fn test_hash_password() {
+        let hash1 = hash_password("password123");
+        let hash2 = hash_password("password123");
+        assert_eq!(hash1, hash2);
+        assert_eq!(hash1.len(), 64);
+    }
+
+    #[test]
+    fn test_save_valid_credentials() {
+        let _lock = setup();
+        assert!(save_credentials("testuser", "testpass").is_ok());
+        assert!(Path::new(CREDENTIALS_FILE).exists());
+    }
+
+    #[test]
+    fn test_save_invalid_credentials() {
+        let _lock = setup();
+        // Comas en el usuario
+        assert!(save_credentials("test,user", "testpass").is_err());
+        // Saltos de línea
+        assert!(save_credentials("test\nuser", "testpass").is_err());
+        assert!(save_credentials("testuser", "test\npass").is_err());
+    }
+
+    #[test]
+    fn test_check_credentials_exist() {
+        let _lock = setup();
+        assert!(!check_credentials_exist("user1"));
+
+        save_credentials("user1", "pass1").unwrap();
+        assert!(check_credentials_exist("user1"));
+        assert!(!check_credentials_exist("user2"));
+    }
+
+    #[test]
+    fn test_validate_credentials() {
+        let _lock = setup();
+        save_credentials("valid_user", "secure_pass").unwrap();
+
+        assert!(validate_credentials("valid_user", "secure_pass"));
+        assert!(!validate_credentials("valid_user", "wrong_pass"));
+        assert!(!validate_credentials("wrong_user", "secure_pass"));
+    }
+
+    #[test]
+    fn test_get_all_usernames() {
+        let _lock = setup();
+        assert!(get_all_usernames().is_empty());
+
+        save_credentials("user_a", "pass_a").unwrap();
+        save_credentials("user_b", "pass_b").unwrap();
+
+        let users = get_all_usernames();
+        assert_eq!(users.len(), 2);
+        assert!(users.contains(&"user_a".to_string()));
+        assert!(users.contains(&"user_b".to_string()));
+    }
 }

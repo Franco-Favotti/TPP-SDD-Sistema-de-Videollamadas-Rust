@@ -468,3 +468,43 @@ pub fn vp8_decoder_thread(
         logger.info("[THREAD] Decoder VP8 detenido".to_string());
     });
 }
+
+#[cfg(test)]
+mod video_threads_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn test_rtp_packetizer_thread() {
+        let (vp8_tx, vp8_rx) = mpsc::channel();
+        let (rtp_tx, rtp_rx) = mpsc::channel();
+        let rtp_session = Arc::new(RtpSession::new(54321, 90_000));
+        let logger = Logger::new("test", false).unwrap();
+
+        let video_config = VideoConfig {
+            width: 640,
+            height: 480,
+            fps: 30,
+            bitrate: 1000,
+            payload_size: 1000,
+        };
+
+        rtp_packetizer_thread(vp8_rx, rtp_tx, rtp_session, logger, video_config);
+
+        let payload_size = video_config.payload_size;
+        let fake_vp8_frame = vec![0x99; payload_size + 10];
+
+        vp8_tx.send(fake_vp8_frame.clone()).unwrap();
+
+        let packets = rtp_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(packets.len(), 2);
+
+        assert_eq!(packets[0].payload.len(), payload_size);
+        assert!(!packets[0].header.marker);
+
+        assert_eq!(packets[1].payload.len(), 10);
+        assert!(packets[1].header.marker);
+        assert_eq!(packets[0].header.timestamp, packets[1].header.timestamp);
+        assert_eq!(packets[0].header.ssrc, 54321);
+    }
+}

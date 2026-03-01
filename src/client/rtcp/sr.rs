@@ -198,3 +198,41 @@ impl SrPacket {
         }
     }
 }
+
+#[cfg(test)]
+mod sr_tests {
+    use super::*;
+
+    #[test]
+    fn test_sr_packet_to_from_bytes() {
+        let sender_info = RtcpSenderInfo {
+            ntp_timestamp: 112233,
+            rtp_timestamp: 445566,
+            packet_count: 100,
+            octet_count: 200,
+        };
+
+        let original = SrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 0,
+                packet_type: RtcpPacketType::Sr,
+                length: 6,
+            },
+            ssrc: 9999,
+            sender_info,
+            reports: vec![],
+        };
+
+        let bytes = original.to_bytes();
+        let decoded = SrPacket::from_bytes(&bytes);
+
+        assert_eq!(decoded.ssrc, 9999);
+        assert_eq!(decoded.sender_info.ntp_timestamp, 112233);
+        assert_eq!(decoded.sender_info.rtp_timestamp, 445566);
+        assert_eq!(decoded.sender_info.packet_count, 100);
+        assert_eq!(decoded.sender_info.octet_count, 200);
+        assert_eq!(decoded.reports.len(), 0);
+    }
+}

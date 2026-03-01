@@ -577,3 +577,74 @@ pub fn rtp_handler_thread_audio(
         logger.info("[AUDIO] RTP audio handler detenido".to_string());
     });
 }
+
+#[cfg(test)]
+mod audio_threads_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn test_opus_encoder_thread() {
+        let (pcm_tx, pcm_rx) = mpsc::channel();
+        let (opus_tx, opus_rx) = mpsc::channel();
+        let logger = Logger::new("test", false).unwrap();
+
+        opus_encoder_thread(pcm_rx, opus_tx, logger);
+
+        let mut frame = vec![0i16; 960];
+        for (i, sample) in frame.iter_mut().enumerate() {
+            *sample = (i % 100) as i16;
+        }
+
+        pcm_tx.send(frame).unwrap();
+
+        let encoded = opus_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(!encoded.is_empty());
+    }
+
+    #[test]
+    fn test_opus_decoder_thread() {
+        let (opus_tx, opus_rx) = mpsc::channel();
+        let (pcm_tx, pcm_rx) = mpsc::channel();
+        let logger = Logger::new("test", false).unwrap();
+
+        opus_decoder_thread(opus_rx, pcm_tx, logger);
+
+        let mut encoder = OpusEncoder::new(48_000, Channels::Mono, Application::Voip).unwrap();
+        let frame = vec![0i16; 960];
+        let mut output = vec![0u8; 4000];
+        let len = encoder.encode(&frame, &mut output).unwrap();
+        output.truncate(len);
+
+        opus_tx.send(output).unwrap();
+
+        let decoded = pcm_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(decoded.len(), 960);
+    }
+
+    #[test]
+    fn test_rtp_audio_packetizer() {
+        let (opus_tx, opus_rx) = mpsc::channel();
+        let (rtp_tx, rtp_rx) = mpsc::channel();
+        let rtp_session = Arc::new(RtpSession::new(12345, 48_000));
+        let muted = Arc::new(AtomicBool::new(false));
+        let logger = Logger::new("test", false).unwrap();
+
+        rtp_audio_packetizer_thread(opus_rx, rtp_tx, rtp_session, muted.clone(), logger);
+
+        let fake_opus = vec![0x1, 0x2, 0x3, 0x4];
+        opus_tx.send(fake_opus.clone()).unwrap();
+
+        let packets = rtp_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].payload, fake_opus);
+        assert_eq!(packets[0].header.payload_type, 111);
+        assert_eq!(packets[0].header.ssrc, 12345);
+
+        muted.store(true, Ordering::SeqCst);
+        opus_tx.send(fake_opus).unwrap();
+
+        let timeout_result = rtp_rx.recv_timeout(Duration::from_millis(100));
+        assert!(timeout_result.is_err());
+    }
+}

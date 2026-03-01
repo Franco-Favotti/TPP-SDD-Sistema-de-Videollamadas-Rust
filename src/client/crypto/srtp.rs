@@ -376,3 +376,51 @@ impl SrtpContext {
         format!("SSRC={} ROC={} max_seq={}", ssrc, roc, max_seq)
     }
 }
+
+#[cfg(test)]
+mod srtp_tests {
+    use super::*;
+    use crate::logger::Logger;
+
+    #[test]
+    fn test_srtp_protect_unprotect() {
+        let local_key = vec![1; 32];
+        let local_salt = vec![2; 14];
+        let remote_key = vec![3; 32];
+        let remote_salt = vec![4; 14];
+
+        let logger = Logger::new("test_srtp", false).unwrap();
+
+        let mut sender_ctx = SrtpContext::new(
+            local_key.clone(),
+            local_salt.clone(),
+            remote_key.clone(),
+            remote_salt.clone(),
+            logger.clone(),
+        )
+        .unwrap();
+
+        let mut receiver_ctx = SrtpContext::new(
+            remote_key.clone(),
+            remote_salt.clone(),
+            local_key.clone(),
+            local_salt.clone(),
+            logger.clone(),
+        )
+        .unwrap();
+
+        let header = [
+            0x80, 0x60, 0x00, 0x64, 0x00, 0x00, 0x13, 0x88, 0x12, 0x34, 0x56, 0x78,
+        ];
+
+        let mut payload = vec![0xDE, 0xAD, 0xBE, 0xEF];
+
+        sender_ctx.protect_rtp(&mut payload, &header).unwrap();
+
+        assert_eq!(payload.len(), 4 + 16);
+
+        receiver_ctx.unprotect_rtp(&mut payload, &header).unwrap();
+
+        assert_eq!(payload, vec![0xDE, 0xAD, 0xBE, 0xEF]);
+    }
+}

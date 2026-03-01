@@ -28,3 +28,18 @@ impl DtlsCertificateWrapper {
         Ok(Self { cert, fingerprint })
     }
 }
+
+#[cfg(test)]
+mod dtls_tests {
+    use super::*;
+
+    #[test]
+    fn test_dtls_certificate_generate() {
+        let cert_wrapper = DtlsCertificateWrapper::generate();
+        assert!(cert_wrapper.is_ok());
+
+        let wrapper = cert_wrapper.unwrap();
+        assert!(!wrapper.fingerprint.is_empty());
+        assert!(wrapper.fingerprint.contains(':'));
+    }
+}

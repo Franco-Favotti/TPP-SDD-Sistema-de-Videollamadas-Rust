@@ -119,3 +119,28 @@ impl ByePacket {
         bytes
     }
 }
+
+#[cfg(test)]
+mod bye_tests {
+    use super::*;
+
+    #[test]
+    fn test_bye_packet_new() {
+        let packet = ByePacket::new_bye(1234, Some("Leaving".to_string()));
+        assert_eq!(packet.ssrc, 1234);
+        assert_eq!(packet.reason, Some("Leaving".to_string()));
+        assert_eq!(packet.header.version, 2);
+        assert_eq!(packet.header.report_count, 1);
+        assert!(matches!(packet.header.packet_type, RtcpPacketType::Bye));
+    }
+
+    #[test]
+    fn test_bye_packet_to_from_bytes() {
+        let original = ByePacket::new_bye(5678, Some("Test Reason".to_string()));
+        let bytes = original.to_bytes();
+        let decoded = ByePacket::from_bytes(&bytes);
+
+        assert_eq!(decoded.ssrc, 5678);
+        assert_eq!(decoded.reason, Some("Test Reason".to_string()));
+    }
+}

@@ -119,3 +119,75 @@ pub fn parse_xor_mapped_address(buf: &[u8], logger: &Logger) -> Option<(IpAddr, 
     logger.error("[STUN] No se encontró XOR-MAPPED-ADDRESS en la respuesta".to_string());
     None
 }
+
+#[cfg(test)]
+mod stun_tests {
+    use super::*;
+
+    #[test]
+    fn test_create_binding_request() {
+        let result = create_binding_request();
+        assert!(result.is_ok());
+
+        let (msg, tx_id) = result.unwrap();
+
+        assert_eq!(msg[0..2], [0x00, 0x01]);
+        assert_eq!(msg[2..4], [0x00, 0x00]);
+        assert_eq!(msg[4..8], [0x21, 0x12, 0xA4, 0x42]);
+        assert_eq!(&msg[8..20], &tx_id);
+    }
+
+    #[test]
+    fn test_is_valid_binding_response() {
+        let logger = Logger::new("test_stun", false).unwrap();
+        let tx_id = [0x55; 12];
+
+        let mut valid_res = vec![0x01, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42];
+        valid_res.extend_from_slice(&tx_id);
+
+        assert!(is_valid_binding_response(&valid_res, &tx_id, &logger));
+
+        let mut invalid_type = valid_res.clone();
+        invalid_type[1] = 0x02;
+        assert!(!is_valid_binding_response(&invalid_type, &tx_id, &logger));
+
+        let mut invalid_magic = valid_res.clone();
+        invalid_magic[4] = 0x22;
+        assert!(!is_valid_binding_response(&invalid_magic, &tx_id, &logger));
+
+        let invalid_tx_id = [0x44; 12];
+        assert!(!is_valid_binding_response(
+            &valid_res,
+            &invalid_tx_id,
+            &logger
+        ));
+    }
+
+    #[test]
+    fn test_parse_xor_mapped_address() {
+        let logger = Logger::new("test_stun2", false).unwrap();
+
+        let mut res = vec![0x01, 0x01, 0x00, 0x0C, 0x21, 0x12, 0xA4, 0x42];
+        let tx_id = [0x55; 12];
+        res.extend_from_slice(&tx_id);
+
+        res.extend_from_slice(&[0x00, 0x20, 0x00, 0x08]);
+
+        res.extend_from_slice(&[0x00, 0x01]);
+
+        res.extend_from_slice(&[0x3E, 0x82]);
+
+        res.extend_from_slice(&[0xE1, 0xBA, 0xA5, 0x43]);
+
+        let parsed = parse_xor_mapped_address(&res, &logger);
+        assert!(parsed.is_some());
+
+        let (ip, port) = parsed.unwrap();
+        assert_eq!(port, 8080);
+        if let IpAddr::V4(ipv4) = ip {
+            assert_eq!(ipv4.octets(), [192, 168, 1, 1]);
+        } else {
+            panic!("Expected IPv4 address");
+        }
+    }
+}

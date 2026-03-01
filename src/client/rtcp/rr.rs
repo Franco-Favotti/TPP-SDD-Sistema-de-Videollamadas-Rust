@@ -151,3 +151,42 @@ impl RrPacket {
         }
     }
 }
+
+#[cfg(test)]
+mod rr_tests {
+    use super::*;
+
+    #[test]
+    fn test_rr_packet_to_from_bytes() {
+        let rb = ReceptionReportBlock {
+            ssrc: 9876,
+            fraction_lost: 1,
+            cumulative_lost: 2,
+            highest_seq: 3,
+            jitter: 4,
+            lsr: 5,
+            dlsr: 6,
+        };
+
+        let original = RrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 1,
+                packet_type: RtcpPacketType::Rr,
+                length: 7,
+            },
+            ssrc: 1234,
+            reports: vec![rb.clone()],
+        };
+
+        let bytes = original.to_bytes();
+        let decoded = RrPacket::from_bytes(&bytes);
+
+        assert_eq!(decoded.ssrc, 1234);
+        assert_eq!(decoded.reports.len(), 1);
+        assert_eq!(decoded.reports[0].ssrc, 9876);
+        assert_eq!(decoded.reports[0].fraction_lost, 1);
+        assert_eq!(decoded.reports[0].highest_seq, 3);
+    }
+}
