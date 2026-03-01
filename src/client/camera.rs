@@ -40,7 +40,6 @@ impl VideoConfig {
         }
     }
 
-
     pub fn capture_frame(&self) -> Result<RgbFrame, String> {
         Err("No implementado".to_string())
     }

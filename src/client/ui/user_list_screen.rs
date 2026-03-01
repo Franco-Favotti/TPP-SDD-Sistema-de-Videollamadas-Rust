@@ -146,8 +146,13 @@ impl UserListScreen {
 
                             if let Ok(mut client_guard) = self.server_client.lock() {
                                 if let Some(ref mut client) = *client_guard {
-                                    if let Err(e) = client.end_call(&self.current_username, &call.from) {
-                                        self.logger.error(format!("[UI] Error terminando llamada cancelada: {}", e));
+                                    if let Err(e) =
+                                        client.end_call(&self.current_username, &call.from)
+                                    {
+                                        self.logger.error(format!(
+                                            "[UI] Error terminando llamada cancelada: {}",
+                                            e
+                                        ));
                                     }
                                 }
                             }
@@ -166,7 +171,10 @@ impl UserListScreen {
                     } else if let Ok(mut client_guard) = self.server_client.lock() {
                         if let Some(ref mut client) = *client_guard {
                             if let Err(e) = client.reject_call(&from, &self.current_username) {
-                                self.logger.error(format!("[UI] Error rechazando llamada automáticamente: {}", e));
+                                self.logger.error(format!(
+                                    "[UI] Error rechazando llamada automáticamente: {}",
+                                    e
+                                ));
                             }
                         }
                     }
@@ -436,7 +444,8 @@ impl UserListScreen {
             if let Ok(mut client_guard) = self.server_client.lock() {
                 if let Some(ref mut client) = *client_guard {
                     if let Err(e) = client.reject_call(&call.from, &self.current_username) {
-                        self.logger.error(format!("[UI] Error rechazando llamada: {}", e));
+                        self.logger
+                            .error(format!("[UI] Error rechazando llamada: {}", e));
                     }
                 }
             }
@@ -455,7 +464,8 @@ impl UserListScreen {
         if let Ok(mut client_guard) = self.server_client.lock() {
             if let Some(ref mut client) = *client_guard {
                 if let Err(e) = client.end_call(&self.current_username, &target) {
-                    self.logger.error(format!("[UI] Error cancelando llamada saliente: {}", e));
+                    self.logger
+                        .error(format!("[UI] Error cancelando llamada saliente: {}", e));
                 }
             }
         }

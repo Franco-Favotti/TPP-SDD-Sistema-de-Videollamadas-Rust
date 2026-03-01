@@ -1,43 +1,42 @@
+use crate::client::threads::video_threads::{
+    camera_thread, rtp_packetizer_thread, video_jitter_buffer_thread, vp8_decoder_thread,
+    vp8_thread,
+};
 use crate::{
     client::{
-        camera::{CameraController, RgbFrame, VideoConfig}, 
+        camera::{CameraController, RgbFrame, VideoConfig},
         connection::Connection,
-        sdp::Sdp,
-        sctp_channel::{SctpChannelManager, SctpEvent},
         packets::{network::NetworkPacket, rtp::RtpPacket},
         peer::PeerState,
         rtcp::{packet::RtcpPacket, sr::LocalRtcpStats},
+        sctp_channel::{SctpChannelManager, SctpEvent},
+        sdp::Sdp,
         thread::{
-            packet_router_thread, rtcp_handler_thread, rtcp_sender_thread,
-            rtp_sender_thread, socket_reader_thread, stun_handler_thread,
-        }, threads::{audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread}, video_threads::rtp_handler_video_thread},
+            packet_router_thread, rtcp_handler_thread, rtcp_sender_thread, rtp_sender_thread,
+            socket_reader_thread, stun_handler_thread,
+        },
+        threads::{
+            audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread},
+            video_threads::rtp_handler_video_thread,
+        },
     },
     config_loader::Config,
     logger::Logger,
     sync_utils::secure_lock,
 };
-use crate::client::threads::video_threads::{
-    camera_thread,
-    vp8_thread,
-    rtp_packetizer_thread,
-    video_jitter_buffer_thread,
-    vp8_decoder_thread,
-};
 
 use crate::client::threads::audio_threads::{
-    audio_capture_thread,
-    opus_encoder_thread,
+    audio_capture_thread, audio_playback_thread, opus_decoder_thread, opus_encoder_thread,
     rtp_audio_packetizer_thread,
-    opus_decoder_thread,
-    audio_playback_thread
 };
-
 
 use std::{
     collections::HashMap,
     net::SocketAddr,
     sync::{
-        Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, Sender, SyncSender}
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender, SyncSender},
+        Arc, Mutex,
     },
 };
 
@@ -59,7 +58,7 @@ pub struct RtcpStats {
     pub highest_seq: u32,
     pub jitter_ms: f64,
     pub source: RtcpSource,
-    pub media: RtcpMediaKind, 
+    pub media: RtcpMediaKind,
 }
 
 pub enum EngineEvent {
@@ -100,7 +99,6 @@ pub struct RtcEngine {
 
     pub sctp_manager: Arc<SctpChannelManager>,
 
-
     // --- Media ---
     pub decoders: Arc<Mutex<HashMap<u32, vpx_rs::Decoder>>>,
 
@@ -127,7 +125,13 @@ impl RtcEngine {
         peer_state: Arc<Mutex<PeerState>>,
         deps: (Logger, Arc<Config>),
         sctp: (Arc<SctpChannelManager>, Receiver<SctpEvent>),
-    ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>, Receiver<SctpEvent>) {
+    ) -> (
+        Self,
+        Receivers,
+        UiReceivers,
+        Receiver<EngineEvent>,
+        Receiver<SctpEvent>,
+    ) {
         let (_local_sdp, _remote_sdp) = sdps;
         let (logger, config) = deps;
         let (sctp_manager, sctp_event_rx) = sctp;
@@ -155,7 +159,6 @@ impl RtcEngine {
 
         // Audio PCM channel
 
-
         // UI: local
         let (ui_tx_local, ui_rx_local_raw) = mpsc::sync_channel(3 /*10 antes */);
         // UI: remoto
@@ -179,7 +182,7 @@ impl RtcEngine {
             event_tx,
             audio_muted: Arc::new(AtomicBool::new(false)),
             audio_pcm_tx,
-            sctp_manager,  // USAR el manager que nos pasaron
+            sctp_manager, // USAR el manager que nos pasaron
             decoders: Arc::new(Mutex::new(HashMap::new())),
             ui_tx_local,
             ui_tx_remote,
@@ -257,8 +260,6 @@ impl RtcEngine {
         self.audio_muted.load(Ordering::SeqCst)
     }
 
-
-
     pub fn send_bye(&self) {
         let peers = {
             let state = secure_lock(&self.peer_state);
@@ -283,7 +284,8 @@ impl RtcEngine {
                 .info(format!("[RTCP] Enviando Bye a: {:?}", peer.remote_addr));
 
             for ssrc in &peer.ssrcs {
-                self.logger.info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
+                self.logger
+                    .info(format!("[EVENT] Enviando evento BYE para SSRC {}", ssrc));
                 let _ = self.event_tx.send(EngineEvent::Bye(*ssrc));
             }
         }
@@ -342,9 +344,7 @@ impl RtcEngine {
             let tx = self.vp8_tx.clone();
             let l = logger.clone();
             let fk = force_keyframe.clone();
-            std::thread::spawn(move || {
-                vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config, fk)
-            });
+            std::thread::spawn(move || vp8_thread(receivers.rgb_rx_vp8, tx, l, video_config, fk));
         }
 
         {
@@ -381,10 +381,7 @@ impl RtcEngine {
                                 }
                             }
 
-                            let _ = sender_tx.send((
-                                peer.remote_addr,
-                                NetworkPacket::Rtp(pkt),
-                            ));
+                            let _ = sender_tx.send((peer.remote_addr, NetworkPacket::Rtp(pkt)));
                         }
                     }
                 }
@@ -471,13 +468,7 @@ impl RtcEngine {
             let remote_ssrc = remote_ssrc.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_handler_video_thread(
-                    rtp_video_rx,
-                    video_jitter_tx,
-                    peer_state,
-                    remote_ssrc,
-                    l,
-                )
+                rtp_handler_video_thread(rtp_video_rx, video_jitter_tx, peer_state, remote_ssrc, l)
             });
         }
 
@@ -486,12 +477,7 @@ impl RtcEngine {
             let peer_state = self.peer_state.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                rtp_handler_audio_thread(
-                    rtp_audio_rx,
-                    audio_jitter_tx,
-                    peer_state,
-                    l,
-                )
+                rtp_handler_audio_thread(rtp_audio_rx, audio_jitter_tx, peer_state, l)
             });
         }
 
@@ -500,31 +486,21 @@ impl RtcEngine {
             let running = running.clone();
             let l = logger.clone();
             std::thread::spawn(move || {
-                audio_jitter_buffer_thread(
-                    audio_jitter_rx,
-                    opus_rx_tx,
-                    running,
-                    l,
-                    jitter_delay,
-                )
+                audio_jitter_buffer_thread(audio_jitter_rx, opus_rx_tx, running, l, jitter_delay)
             });
         }
 
         // Opus decoder → PCM
         {
             let l = logger.clone();
-            std::thread::spawn(move || {
-                opus_decoder_thread(opus_rx, pcm_out_tx, l)
-            });
+            std::thread::spawn(move || opus_decoder_thread(opus_rx, pcm_out_tx, l));
         }
 
         // Audio playback
         {
             let running = running.clone();
             let l = logger.clone();
-            std::thread::spawn(move || {
-                audio_playback_thread(pcm_out_rx, running, l)
-            });
+            std::thread::spawn(move || audio_playback_thread(pcm_out_rx, running, l));
         }
 
         // RTCP handler
@@ -533,9 +509,7 @@ impl RtcEngine {
             let event_tx = event_tx.clone();
             let l = logger.clone();
             let fk = force_keyframe.clone();
-            std::thread::spawn(move || {
-                rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk)
-            });
+            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk));
         }
 
         // Video jitter buffer

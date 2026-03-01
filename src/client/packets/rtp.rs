@@ -251,7 +251,7 @@ mod rand {
             Ok(d) => d.as_nanos(),
             Err(_) => 0,
         };
-        
+
         let counter = COUNTER.fetch_add(1, Ordering::SeqCst);
         let ptr = &counter as *const _ as u64;
 

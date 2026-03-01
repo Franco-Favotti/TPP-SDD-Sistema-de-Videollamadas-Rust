@@ -7,11 +7,11 @@ use crate::{
         },
         peer::{PeerInfo, PeerState, SharedPeerState},
         rtcp::{
-            rr::{RemoteRtcpStats, RrPacket},
             packet::{
                 build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
                 RtcpPacketType,
             },
+            rr::{RemoteRtcpStats, RrPacket},
             sr::{LocalRtcpStats, RtcpSenderInfo, SrPacket},
         },
     },
@@ -23,11 +23,10 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender},
-        Arc,
-        Mutex,
+        Arc, Mutex,
     },
-    time::{Duration, Instant},
     thread,
+    time::{Duration, Instant},
 };
 
 use crate::client::sctp_channel::SctpChannelManager;
@@ -66,23 +65,20 @@ pub fn rtp_sender_thread(
     use std::collections::VecDeque;
     use std::sync::mpsc;
 
-    
     let (sctp_internal_tx, sctp_internal_rx) =
         mpsc::sync_channel::<(SocketAddr, NetworkPacket)>(2000);
 
     // Thread dedicado exclusivamente a SCTP
- 
+
     {
         let socket_sctp = socket.clone();
         let logger_sctp = logger.clone();
 
         thread::spawn(move || {
-            let mut sctp_sent   = 0u64;
+            let mut sctp_sent = 0u64;
             let mut sctp_failed = 0u64;
 
-            logger_sctp.info(
-                "[SCTP SENDER] Thread dedicado iniciado".to_string()
-            );
+            logger_sctp.info("[SCTP SENDER] Thread dedicado iniciado".to_string());
 
             for (addr, packet) in sctp_internal_rx {
                 let bytes = packet.to_bytes();
@@ -91,10 +87,8 @@ pub fn rtp_sender_thread(
                     Ok(_) => {
                         sctp_sent += 1;
                         if sctp_sent % 500 == 0 {
-                            logger_sctp.info(format!(
-                                "[SCTP SENDER] {} chunks enviados",
-                                sctp_sent
-                            ));
+                            logger_sctp
+                                .info(format!("[SCTP SENDER] {} chunks enviados", sctp_sent));
                         }
                     }
                     Err(e) => {
@@ -119,29 +113,26 @@ pub fn rtp_sender_thread(
     }
 
     // Thread principal: solo maneja RTCP, Audio y Video
-   
-    let mut rtcp_queue:  VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
+
+    let mut rtcp_queue: VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
     let mut audio_queue: VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
     let mut video_queue: VecDeque<(SocketAddr, NetworkPacket)> = VecDeque::new();
 
-    const MAX_RTCP:  usize = 50;
+    const MAX_RTCP: usize = 50;
     const MAX_AUDIO: usize = 100;
     const MAX_VIDEO: usize = 300;
 
-    const BUDGET_RTCP:  usize = 5;
+    const BUDGET_RTCP: usize = 5;
     const BUDGET_AUDIO: usize = 15;
     const BUDGET_VIDEO: usize = 15;
 
     let mut audio_dropped = 0u64;
     let mut video_dropped = 0u64;
-    let mut sctp_blocked  = 0u64;
+    let mut sctp_blocked = 0u64;
     let mut stats_counter = 0u64;
 
     for (addr, packet) in &receiver {
-
-     
         match &packet {
-
             NetworkPacket::Rtcp(_) => {
                 if rtcp_queue.len() >= MAX_RTCP {
                     rtcp_queue.pop_front(); // descartar el más viejo
@@ -179,44 +170,34 @@ pub fn rtp_sender_thread(
                 }
             }
 
-   
             // consume continuamente.
-            NetworkPacket::DataChannel(_) => {
-                
-                match sctp_internal_tx.try_send((addr, packet)) {
-                    Ok(_) => {
-                    }
+            NetworkPacket::DataChannel(_) => match sctp_internal_tx.try_send((addr, packet)) {
+                Ok(_) => {}
 
-                    Err(mpsc::TrySendError::Full((failed_addr, failed_packet))) => {
-                       
-                        sctp_blocked += 1;
+                Err(mpsc::TrySendError::Full((failed_addr, failed_packet))) => {
+                    sctp_blocked += 1;
 
-                        logger.info(format!(
-                            "[SENDER] SCTP cola llena, esperando \
+                    logger.info(format!(
+                        "[SENDER] SCTP cola llena, esperando \
                             (bloqueados: {})",
-                            sctp_blocked
-                        ));
+                        sctp_blocked
+                    ));
 
-                        thread::sleep(Duration::from_millis(2));
+                    thread::sleep(Duration::from_millis(2));
 
-                        if let Err(e) = sctp_internal_tx
-                            .send((failed_addr, failed_packet))
-                        {
-                            logger.error(format!(
-                                "[SENDER] SCTP chunk perdido definitivamente \
+                    if let Err(e) = sctp_internal_tx.send((failed_addr, failed_packet)) {
+                        logger.error(format!(
+                            "[SENDER] SCTP chunk perdido definitivamente \
                                 (bloqueados: {}): {:?}",
-                                sctp_blocked, e
-                            ));
-                        }
-                    }
-
-                    Err(mpsc::TrySendError::Disconnected(_)) => {
-                        logger.error(
-                            "[SENDER] SCTP thread desconectado".to_string()
-                        );
+                            sctp_blocked, e
+                        ));
                     }
                 }
-            }
+
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    logger.error("[SENDER] SCTP thread desconectado".to_string());
+                }
+            },
         }
 
         let mut sent_rtcp = 0;
@@ -237,11 +218,9 @@ pub fn rtp_sender_thread(
                 Some((a, p)) => {
                     if let NetworkPacket::Rtp(ref rtp) = p {
                         if let Ok(mut stats) = local_stats.lock() {
-                            stats.packets_sent =
-                                stats.packets_sent.wrapping_add(1);
-                            stats.bytes_sent = stats.bytes_sent
-                                .wrapping_add(rtp.payload.len() as u32);
-                           
+                            stats.packets_sent = stats.packets_sent.wrapping_add(1);
+                            stats.bytes_sent =
+                                stats.bytes_sent.wrapping_add(rtp.payload.len() as u32);
                         }
                     }
                     let bytes = p.to_bytes();
@@ -258,10 +237,9 @@ pub fn rtp_sender_thread(
                 Some((a, p)) => {
                     if let NetworkPacket::Rtp(ref rtp) = p {
                         if let Ok(mut stats) = local_stats.lock() {
-                            stats.packets_sent =
-                                stats.packets_sent.wrapping_add(1);
-                            stats.bytes_sent = stats.bytes_sent
-                                .wrapping_add(rtp.payload.len() as u32);
+                            stats.packets_sent = stats.packets_sent.wrapping_add(1);
+                            stats.bytes_sent =
+                                stats.bytes_sent.wrapping_add(rtp.payload.len() as u32);
                             stats.last_rtp_timestamp = rtp.header.timestamp;
                         }
                     }
@@ -272,7 +250,7 @@ pub fn rtp_sender_thread(
                 None => break,
             }
         }
-        
+
         stats_counter += 1;
         if stats_counter % 2000 == 0 {
             let total = rtcp_queue.len() + audio_queue.len() + video_queue.len();
@@ -738,32 +716,32 @@ pub fn sctp_receiver_thread(
 ) {
     thread::spawn(move || {
         logger.info("[SCTP RX] Thread iniciado - esperando mensajes".to_string());
-        
+
         let mut message_count = 0;
-        
+
         for (addr, payload) in sctp_rx {
             message_count += 1;
-            
+
             logger.info(format!(
                 "[SCTP RX] Mensaje #{}: {} bytes desde {}",
                 message_count,
                 payload.len(),
                 addr
             ));
-            
+
             // Debug: Mostrar tipo de mensaje
             let type_hint = if payload.len() >= 8 {
                 match &payload[0..4] {
                     b"File" => "Probablemente FileOffer/FileData",
                     b"Text" => "Probablemente TextMessage",
-                    _ => "Binario desconocido"
+                    _ => "Binario desconocido",
                 }
             } else {
                 "Payload muy corto"
             };
-            
+
             logger.info(format!("[SCTP RX] Tipo detectado: {}", type_hint));
-            
+
             // Deserializar directamente
             match bincode::deserialize::<SctpMessage>(&payload) {
                 Ok(msg) => {
@@ -771,42 +749,40 @@ pub fn sctp_receiver_thread(
                         "[SCTP RX] ✓ Deserialización exitosa: {:?}",
                         std::mem::discriminant(&msg)
                     ));
-                    
+
                     SctpChannelManager::handle_incoming_message(
                         msg,
                         sctp_manager.event_tx.clone(),
                         logger.clone(),
                         sctp_manager.active_receives.clone(),
-                        sctp_manager.pending_sends.clone(), 
-                        sctp_manager.clone(),                
+                        sctp_manager.pending_sends.clone(),
+                        sctp_manager.clone(),
                     );
                 }
                 Err(e) => {
                     logger.error(format!(
                         "[SCTP RX] Error deserializando mensaje #{}: {}",
-                        message_count,
-                        e
+                        message_count, e
                     ));
-                    
+
                     // Debug: Mostrar primeros bytes en hexadecimal
-                    let preview: Vec<String> = payload.iter()
+                    let preview: Vec<String> = payload
+                        .iter()
                         .take(32)
                         .map(|b| format!("{:02X}", b))
                         .collect();
-                    
-                    logger.error(format!(
-                        "[SCTP RX] Primeros bytes: {}",
-                        preview.join(" ")
-                    ));
-                    
+
+                    logger.error(format!("[SCTP RX] Primeros bytes: {}", preview.join(" ")));
+
                     // Intentar detectar si es un paquete fragmentado o corrupto
                     if payload.len() < 10 {
-                        logger.error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
+                        logger
+                            .error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
                     }
                 }
             }
         }
-        
+
         logger.info(format!(
             "[SCTP RX] Thread finalizado - procesados {} mensajes",
             message_count

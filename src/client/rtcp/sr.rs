@@ -88,7 +88,7 @@ impl SrPacket {
         let length = u16::from_be_bytes([bytes[2], bytes[3]]);
 
         let mut idx = 4;
-        
+
         let ssrc = {
             let mut b = [0; 4];
             b.copy_from_slice(&bytes[idx..idx + 4]);
@@ -143,25 +143,25 @@ impl SrPacket {
                 b.copy_from_slice(&bytes[idx..idx + 4]);
                 u32::from_be_bytes(b)
             };
-            
+
             let highest_seq = {
                 let mut b = [0; 4];
                 b.copy_from_slice(&bytes[idx + 8..idx + 12]);
                 u32::from_be_bytes(b)
             };
-            
+
             let jitter = {
                 let mut b = [0; 4];
                 b.copy_from_slice(&bytes[idx + 12..idx + 16]);
                 u32::from_be_bytes(b)
             };
-            
+
             let lsr = {
                 let mut b = [0; 4];
                 b.copy_from_slice(&bytes[idx + 16..idx + 20]);
                 u32::from_be_bytes(b)
             };
-            
+
             let dlsr = {
                 let mut b = [0; 4];
                 b.copy_from_slice(&bytes[idx + 20..idx + 24]);

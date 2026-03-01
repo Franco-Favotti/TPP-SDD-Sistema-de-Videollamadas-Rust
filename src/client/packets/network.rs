@@ -17,10 +17,13 @@ impl NetworkPacket {
             NetworkPacket::DataChannel(data) => {
                 // ✅ FIX: Validar tamaño ANTES de enviar
                 if data.len() > 65535 {
-                    eprintln!("[CRITICAL] DC payload too large: {} bytes (max 65535)", data.len());
+                    eprintln!(
+                        "[CRITICAL] DC payload too large: {} bytes (max 65535)",
+                        data.len()
+                    );
                     return Vec::new(); // No enviar
                 }
-                
+
                 let mut bytes = Vec::with_capacity(3 + data.len());
                 bytes.push(0xDC);
                 let len = data.len() as u16;
@@ -44,17 +47,18 @@ impl NetworkPacket {
         if data[0] != 0xDC {
             return Err("Not a Data Channel packet".to_string());
         }
-        
+
         let len = u16::from_be_bytes([data[1], data[2]]) as usize;
-        
+
         // ✅ FIX: Validar longitud declarada vs real
         if data.len() < 3 + len {
             return Err(format!(
                 "Data Channel packet truncated: declared {} bytes, got {} bytes",
-                len, data.len() - 3
+                len,
+                data.len() - 3
             ));
         }
-        
+
         // ✅ FIX: Solo extraer los bytes declarados
         Ok(data[3..3 + len].to_vec())
     }

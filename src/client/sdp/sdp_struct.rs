@@ -52,12 +52,12 @@ pub struct Sdp {
     pub start_time: String,
     pub stop_time: String,
 
-    // VIDEO / DATA 
+    // VIDEO / DATA
     pub media_type: String,
     pub media_port: u16,
     pub media_proto: String,
     pub media_fmt: String,
-    
+
     // AUDIO
     pub audio_port: u16,
     pub audio_proto: String,
@@ -153,7 +153,6 @@ impl Sdp {
             audio_proto: "RTP/SAVP".into(),
             audio_fmt: "111".into(), // Opus
 
-
             connection_address: local_ip.to_string(),
 
             ice_ufrag: format!("ufrag_{}", username),
@@ -231,7 +230,6 @@ impl fmt::Display for Sdp {
         writeln!(f, "a=rtpmap:111 opus/48000/2")?;
         writeln!(f, "a=fmtp:111 minptime=10;useinbandfec=1")?;
         writeln!(f, "a=sendrecv")?;
-
 
         writeln!(f, "a=fingerprint:SHA-256 {}\n", self.fingerprint)?;
         writeln!(f, "c=IN IP4 {}", self.connection_address)?;

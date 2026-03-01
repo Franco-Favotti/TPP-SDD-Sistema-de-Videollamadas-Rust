@@ -14,9 +14,7 @@ fn hash_password(password: &str) -> String {
 pub fn save_credentials(username: &str, password: &str) -> Result<(), String> {
     // Sanitización: rechazar caracteres que corrompen el CSV
     if username.contains(',') || username.contains('\n') || username.contains('\r') {
-        return Err(
-            "El nombre de usuario no puede contener comas ni saltos de línea".to_string(),
-        );
+        return Err("El nombre de usuario no puede contener comas ni saltos de línea".to_string());
     }
     if password.contains('\n') || password.contains('\r') {
         return Err("La contraseña no puede contener saltos de línea".to_string());

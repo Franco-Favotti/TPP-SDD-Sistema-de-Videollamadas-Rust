@@ -38,11 +38,7 @@ impl SrtpStream {
             return (roc, roc, roc);
         }
 
-        (
-            roc,
-            roc.wrapping_sub(1),
-            roc.wrapping_add(1),
-        )
+        (roc, roc.wrapping_sub(1), roc.wrapping_add(1))
     }
 
     /// Actualiza estado SOLO después de autenticar correctamente
@@ -115,10 +111,20 @@ impl SrtpContext {
         // Para AES-GCM SRTP: usamos las master keys directamente (32 bytes)
         // Y derivamos salts de 12 bytes para el nonce
 
-        let local_cipher = Aes256Gcm::new_from_slice(&local_master_key)
-            .map_err(|e| format!("Clave local SRTP inválida ({} bytes): {}", local_master_key.len(), e))?;
-        let remote_cipher = Aes256Gcm::new_from_slice(&remote_master_key)
-            .map_err(|e| format!("Clave remota SRTP inválida ({} bytes): {}", remote_master_key.len(), e))?;
+        let local_cipher = Aes256Gcm::new_from_slice(&local_master_key).map_err(|e| {
+            format!(
+                "Clave local SRTP inválida ({} bytes): {}",
+                local_master_key.len(),
+                e
+            )
+        })?;
+        let remote_cipher = Aes256Gcm::new_from_slice(&remote_master_key).map_err(|e| {
+            format!(
+                "Clave remota SRTP inválida ({} bytes): {}",
+                remote_master_key.len(),
+                e
+            )
+        })?;
 
         // Para el salt, tomamos los primeros 12 bytes del master salt
         let local_salt_key = local_master_salt[..12].to_vec();
@@ -356,10 +362,8 @@ impl SrtpContext {
     pub fn reset_ssrc(&mut self, ssrc: u32) {
         self.remote_rocs.remove(&ssrc);
         self.remote_max_seq.remove(&ssrc);
-        self.logger.info(format!(
-            "[SRTP] Estado reseteado para SSRC={}",
-            ssrc
-        ));
+        self.logger
+            .info(format!("[SRTP] Estado reseteado para SSRC={}", ssrc));
     }
 
     // ✅ NUEVO: Obtener información de debug
@@ -369,9 +373,6 @@ impl SrtpContext {
             Some(seq) => *seq,
             None => 0,
         };
-        format!(
-            "SSRC={} ROC={} max_seq={}",
-            ssrc, roc, max_seq
-        )
+        format!("SSRC={} ROC={} max_seq={}", ssrc, roc, max_seq)
     }
 }

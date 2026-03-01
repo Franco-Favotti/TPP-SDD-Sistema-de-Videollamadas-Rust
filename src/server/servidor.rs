@@ -102,8 +102,6 @@ impl Server {
     }
 }
 
-
-
 fn handle_client(
     mut stream: TlsStream<TcpStream>,
     users: Arc<Mutex<HashMap<String, UserInfo>>>,
@@ -350,7 +348,10 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                             sdp: caller_sdp,
                         };
                         if let Err(e) = target_sender.send(notification) {
-                            ctx.logger.error(format!("[Servidor] Error notificando llamada a {}: {}", to, e));
+                            ctx.logger.error(format!(
+                                "[Servidor] Error notificando llamada a {}: {}",
+                                to, e
+                            ));
                         }
                     }
                     drop(conn_guard);
@@ -384,7 +385,10 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                     sdp,
                 };
                 if let Err(e) = caller_sender.send(notification) {
-                    ctx.logger.error(format!("[Servidor] Error notificando aceptación a {}: {}", from, e));
+                    ctx.logger.error(format!(
+                        "[Servidor] Error notificando aceptación a {}: {}",
+                        from, e
+                    ));
                 }
             }
             Some(ServerMessage::Success {
@@ -404,8 +408,12 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             let conn_guard = secure_lock(ctx.connections);
             if let Some(caller_sender) = conn_guard.get(&from) {
-                if let Err(e) = caller_sender.send(ServerMessage::CallRejected { from: to.clone() }) {
-                    ctx.logger.error(format!("[Servidor] Error notificando rechazo a {}: {}", from, e));
+                if let Err(e) = caller_sender.send(ServerMessage::CallRejected { from: to.clone() })
+                {
+                    ctx.logger.error(format!(
+                        "[Servidor] Error notificando rechazo a {}: {}",
+                        from, e
+                    ));
                 }
             }
             drop(conn_guard);
@@ -435,7 +443,10 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                 if let Err(e) = other_sender.send(ServerMessage::CallEnded {
                     from: username.clone(),
                 }) {
-                    ctx.logger.error(format!("[Servidor] Error notificando fin de llamada a {}: {}", other_user, e));
+                    ctx.logger.error(format!(
+                        "[Servidor] Error notificando fin de llamada a {}: {}",
+                        other_user, e
+                    ));
                 }
             }
             drop(conn_guard);

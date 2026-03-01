@@ -56,8 +56,6 @@ impl IceAgent {
         })
     }
 
-
-
     pub fn set_stun_response_channel(&self, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
         let mut guard = secure_lock(&self.stun_response_rx);
         *guard = Some(rx);

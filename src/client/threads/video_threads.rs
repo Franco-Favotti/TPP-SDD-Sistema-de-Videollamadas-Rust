@@ -1,31 +1,38 @@
 use crate::{
     client::{
-        call::video_jitter_buffer::VideoJitterBuffer, camera::{
-            CameraController, RgbFrame, VideoConfig, i420_to_rgb_vpx, rgb_to_i420, start_camera
-        }, packets::{
+        call::video_jitter_buffer::VideoJitterBuffer,
+        camera::{
+            i420_to_rgb_vpx, rgb_to_i420, start_camera, CameraController, RgbFrame, VideoConfig,
+        },
+        packets::{
             network::NetworkPacket,
             rtp::{RtpPacket, RtpSession},
-        }, peer::SharedPeerState, rtcp::{
-            pli::PliPacket, rr::RemoteRtcpStats, packet::RtcpPacket
-        }, thread::JitterBufferConfig,
-        rtcp::packet::update_remote_rtcp_stats
+        },
+        peer::SharedPeerState,
+        rtcp::packet::update_remote_rtcp_stats,
+        rtcp::{packet::RtcpPacket, pli::PliPacket, rr::RemoteRtcpStats},
+        thread::JitterBufferConfig,
     },
     logger::Logger,
     sync_utils::secure_lock,
 };
 
 use std::{
-    collections::HashMap, net::SocketAddr, num::NonZero, sync::{
-        Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{
-            Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError
-        }
-    }, thread, time::{Duration, Instant}
+    collections::HashMap,
+    net::SocketAddr,
+    num::NonZero,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 use vpx_rs::{
-    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig,
-    EncoderFrameFlags, EncodingDeadline, ImageFormat, Packet,
-    RateControl, Timebase, YUVImageData,
+    DecodedImageData, Decoder, DecoderConfig, Encoder, EncoderConfig, EncoderFrameFlags,
+    EncodingDeadline, ImageFormat, Packet, RateControl, Timebase, YUVImageData,
 };
 
 //
@@ -138,17 +145,17 @@ pub fn vp8_thread(
             };
 
             let packets = match encoder.encode(
-                    frame_index,
-                    1,
-                    image,
-                    EncodingDeadline::Realtime,
-                    if frame_index == 0 || force_keyframe.swap(false, Ordering::Relaxed) {
-                        logger.info("[VP8] Forzando Keyframe (PLI recibido)".to_string());
-                        EncoderFrameFlags::FORCE_KF
-                    } else {
-                        EncoderFrameFlags::empty()
-                    },
-                ) {
+                frame_index,
+                1,
+                image,
+                EncodingDeadline::Realtime,
+                if frame_index == 0 || force_keyframe.swap(false, Ordering::Relaxed) {
+                    logger.info("[VP8] Forzando Keyframe (PLI recibido)".to_string());
+                    EncoderFrameFlags::FORCE_KF
+                } else {
+                    EncoderFrameFlags::empty()
+                },
+            ) {
                 Ok(pkts) => pkts,
                 Err(e) => {
                     logger.error(format!("[VP8] Error encoding frame: {:?}", e));
@@ -184,15 +191,13 @@ pub fn rtp_packetizer_thread(
         let cfg = video_config;
 
         for encoded_frame in vp8_rx {
-            let chunks: Vec<&[u8]> =
-                encoded_frame.chunks(cfg.payload_size).collect();
+            let chunks: Vec<&[u8]> = encoded_frame.chunks(cfg.payload_size).collect();
 
             let timestamp = rtp_session.current_timestamp();
             let mut batch = Vec::with_capacity(chunks.len());
 
             for (i, chunk) in chunks.into_iter().enumerate() {
-                let mut pkt =
-                    rtp_session.create_packet(chunk.to_vec());
+                let mut pkt = rtp_session.create_packet(chunk.to_vec());
                 pkt.header.timestamp = timestamp;
                 pkt.header.marker = i + 1 == batch.capacity();
                 batch.push(pkt);
@@ -205,7 +210,6 @@ pub fn rtp_packetizer_thread(
         logger.info("[THREAD] RTP packetizer video detenido".to_string());
     });
 }
-
 
 pub fn rtp_handler_video_thread(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
@@ -232,10 +236,7 @@ pub fn rtp_handler_video_thread(
                 let mut r = secure_lock(&remote_ssrc);
                 if r.is_none() {
                     *r = Some(ssrc);
-                    logger.info(format!(
-                        "[VIDEO] SSRC remoto asignado: {}",
-                        ssrc
-                    ));
+                    logger.info(format!("[VIDEO] SSRC remoto asignado: {}", ssrc));
                 }
             }
 
@@ -263,23 +264,14 @@ pub fn rtp_handler_video_thread(
                         }
                     });
 
-                    update_remote_rtcp_stats(
-                        stats,
-                        seq,
-                        timestamp,
-                        arrival,
-                    );
+                    update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
                     // -------- SRTP (ANTES del jitter buffer) --------
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
                             let header_bytes = pkt.header.to_bytes();
-                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes)
-                                .is_err()
-                            {
-                                logger.error(
-                                    "[VIDEO] SRTP unprotect failed".to_string(),
-                                );
+                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes).is_err() {
+                                logger.error("[VIDEO] SRTP unprotect failed".to_string());
                                 continue;
                             }
                         }
@@ -289,9 +281,7 @@ pub fn rtp_handler_video_thread(
 
             // -------- RTP → Video Jitter Buffer --------
             if rtp_jitter_tx.send((ssrc, pkt)).is_err() {
-                logger.error(
-                    "[VIDEO] Video jitter buffer desconectado".to_string(),
-                );
+                logger.error("[VIDEO] Video jitter buffer desconectado".to_string());
                 break;
             }
         }
@@ -314,8 +304,7 @@ pub fn video_jitter_buffer_thread(
     config: JitterBufferConfig,
 ) {
     thread::spawn(move || {
-        let mut buffer =
-            VideoJitterBuffer::new(config.jitter_delay_ms);
+        let mut buffer = VideoJitterBuffer::new(config.jitter_delay_ms);
 
         let mut cleanup_counter = 0;
         const CLEANUP_INTERVAL: u32 = 200;
@@ -334,9 +323,7 @@ pub fn video_jitter_buffer_thread(
                 Err(RecvTimeoutError::Disconnected) => break,
             }
 
-            while let Some((ssrc, frame, discontinuity)) =
-                buffer.get_frame_ready()
-            {
+            while let Some((ssrc, frame, discontinuity)) = buffer.get_frame_ready() {
                 if discontinuity {
                     let mut addr = None;
 
@@ -350,12 +337,10 @@ pub fn video_jitter_buffer_thread(
                     }
 
                     if let Some(addr) = addr {
-                        let pli =
-                            PliPacket::new(config.local_ssrc, ssrc);
-                        let _ = config.sender_tx.send((
-                            addr,
-                            NetworkPacket::Rtcp(RtcpPacket::Pli(pli)),
-                        ));
+                        let pli = PliPacket::new(config.local_ssrc, ssrc);
+                        let _ = config
+                            .sender_tx
+                            .send((addr, NetworkPacket::Rtcp(RtcpPacket::Pli(pli))));
                     }
                 }
 
@@ -406,8 +391,7 @@ pub fn vp8_decoder_thread(
                 continue;
             }
 
-            let is_keyframe =
-                !frame_data.is_empty() && (frame_data[0] & 1) == 0;
+            let is_keyframe = !frame_data.is_empty() && (frame_data[0] & 1) == 0;
 
             if discontinuity && !is_keyframe {
                 waiting_for_keyframe.insert(ssrc, true);
@@ -441,7 +425,10 @@ pub fn vp8_decoder_thread(
                     )) {
                         Ok(dec) => entry.insert(dec),
                         Err(e) => {
-                            logger.error(format!("[VP8] Error creando decoder para SSRC {}: {:?}", ssrc, e));
+                            logger.error(format!(
+                                "[VP8] Error creando decoder para SSRC {}: {:?}",
+                                ssrc, e
+                            ));
                             continue;
                         }
                     }
@@ -458,7 +445,10 @@ pub fn vp8_decoder_thread(
                                     let _ = ui_tx_remote.try_send(rgb);
                                 }
                                 Err(e) => {
-                                    logger.error(format!("[VP8] Error convirtiendo I420 a RGB: {}", e));
+                                    logger.error(format!(
+                                        "[VP8] Error convirtiendo I420 a RGB: {}",
+                                        e
+                                    ));
                                 }
                             }
                         }

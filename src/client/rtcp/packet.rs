@@ -173,12 +173,12 @@ pub fn update_remote_rtcp_stats(
     let arrival_secs =
         (arrival.duration_since(stats.first_arrival).as_nanos() as f64) / 1_000_000_000.0;
     let arrival_rtp = (arrival_secs * stats.clock_rate as f64) as i64;
-    
+
     let transit = arrival_rtp - timestamp as i64;
-    
+
     let d = transit - stats.transit;
     stats.transit = transit;
-    
+
     let jitter_i64 = stats.jitter as i64;
     let new_jitter = jitter_i64 + ((d.abs() - jitter_i64) / 16);
     stats.jitter = new_jitter.clamp(0, u32::MAX as i64) as u32;
@@ -207,14 +207,12 @@ pub fn now_ntp() -> u64 {
 }
 
 pub fn compute_dlsr(stats: &RemoteRtcpStats) -> u32 {
-    let delay = Instant::now()
-        .saturating_duration_since(stats.last_sr_arrival);
+    let delay = Instant::now().saturating_duration_since(stats.last_sr_arrival);
     let secs = delay.as_secs();
     let subsec = delay.subsec_nanos() as u64;
 
     // delay en unidades de 1/65536 segundos
-    let dlsr = (secs * 65_536)
-        + ((subsec * 65_536) / 1_000_000_000);
+    let dlsr = (secs * 65_536) + ((subsec * 65_536) / 1_000_000_000);
 
     dlsr.min(u32::MAX as u64) as u32
 }
@@ -246,7 +244,6 @@ pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
 
     blocks
 }
-
 
 // #[cfg(test)]
 // mod tests {

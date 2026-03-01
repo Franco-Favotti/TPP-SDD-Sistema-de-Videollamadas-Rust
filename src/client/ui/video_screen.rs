@@ -34,7 +34,7 @@ pub struct VideoScreen {
 
     pending_file_offers: Vec<PendingFileOffer>,
     active_transfers: Vec<FileTransferProgress>,
-    
+
     //NUEVO: Estado del canal SCTP
     sctp_ready: bool,
 }
@@ -107,28 +107,29 @@ impl VideoScreen {
 
             self.show_controls(ui, ctx);
             self.show_videos(ui);
-            
+
             ui.separator();
             ui.label(&self.status);
         });
 
         self.close_requested
     }
-    
+
     fn process_sctp_events(&mut self, ctx: &egui::Context) {
         while let Ok(event) = self.sctp_event_rx.try_recv() {
             match event {
                 SctpEvent::ChannelReady => {
                     self.sctp_ready = true; // ACTUALIZAR ESTADO
-                    self.logger.info("[UI] ✓✓✓ SCTP listo para enviar archivos".to_string());
+                    self.logger
+                        .info("[UI] ✓✓✓ SCTP listo para enviar archivos".to_string());
                     self.status = "✓ Canal SCTP conectado - Listo para enviar archivos".to_string();
-                    
+
                     // Notificación visual prominente
                     self.last_notification = Some((
                         "✅ Sistema de archivos activado".to_string(),
                         Instant::now(),
                     ));
-                    
+
                     ctx.request_repaint();
                 }
                 SctpEvent::FileOfferReceived {
@@ -139,7 +140,8 @@ impl VideoScreen {
                 } => {
                     self.logger.info(format!(
                         "[UI] Oferta: {} ({:.2} MB)",
-                        filename, file_size as f64 / 1_048_576.0
+                        filename,
+                        file_size as f64 / 1_048_576.0
                     ));
 
                     self.pending_file_offers.push(PendingFileOffer {
@@ -175,41 +177,37 @@ impl VideoScreen {
                     ctx.request_repaint();
                 }
 
-                SctpEvent::FileTransferComplete { file_id, local_path } => {
+                SctpEvent::FileTransferComplete {
+                    file_id,
+                    local_path,
+                } => {
                     self.logger.info(format!("[UI] ✓ Completo: {}", local_path));
 
                     self.status = format!("Archivo recibido: {}", local_path);
                     self.active_transfers.retain(|t| t.file_id != file_id);
 
-                    self.last_notification = Some((
-                        format!("✓ Guardado en: {}", local_path),
-                        Instant::now(),
-                    ));
+                    self.last_notification =
+                        Some((format!("✓ Guardado en: {}", local_path), Instant::now()));
 
                     ctx.request_repaint();
                 }
 
                 SctpEvent::FileTransferFailed { file_id, error } => {
-                    self.logger.error(format!("[UI] Error {}: {}", file_id, error));
+                    self.logger
+                        .error(format!("[UI] Error {}: {}", file_id, error));
 
                     self.status = format!("Error: {}", error);
                     self.active_transfers.retain(|t| t.file_id != file_id);
                     self.pending_file_offers.retain(|o| o.file_id != file_id);
 
-                    self.last_notification = Some((
-                        format!("✗ Error: {}", error),
-                        Instant::now(),
-                    ));
+                    self.last_notification = Some((format!("✗ Error: {}", error), Instant::now()));
 
                     ctx.request_repaint();
                 }
 
                 SctpEvent::TextMessageReceived { text } => {
                     self.logger.info(format!("[UI] Mensaje: {}", text));
-                    self.last_notification = Some((
-                        format!("Mensaje: {}", text),
-                        Instant::now(),
-                    ));
+                    self.last_notification = Some((format!("Mensaje: {}", text), Instant::now()));
                     ctx.request_repaint();
                 }
             }
@@ -230,23 +228,19 @@ impl VideoScreen {
 
                     for (idx, offer) in self.pending_file_offers.iter().enumerate() {
                         ui.group(|ui| {
-                            ui.label(
-                                egui::RichText::new(&offer.filename)
-                                    .size(16.0)
-                                    .strong(),
-                            );
-                            
+                            ui.label(egui::RichText::new(&offer.filename).size(16.0).strong());
+
                             ui.label(format!(
                                 "Tamaño: {:.2} MB",
                                 offer.file_size as f64 / 1_048_576.0
                             ));
-                            
+
                             ui.label(format!("Tipo: {}", offer.mime_type));
 
                             ui.horizontal(|ui| {
                                 if ui.button("✓ Aceptar").clicked() {
                                     self.engine.sctp_manager.accept_file(offer.file_id.clone());
-                                    
+
                                     self.status = format!("Recibiendo: {}", offer.filename);
                                     to_remove.push(idx);
 
@@ -260,7 +254,7 @@ impl VideoScreen {
 
                                 if ui.button("✗ Rechazar").clicked() {
                                     self.engine.sctp_manager.reject_file(offer.file_id.clone());
-                                    
+
                                     self.status = format!("Rechazado: {}", offer.filename);
                                     to_remove.push(idx);
                                 }
@@ -286,7 +280,7 @@ impl VideoScreen {
                     for transfer in &self.active_transfers {
                         ui.group(|ui| {
                             ui.label(&transfer.filename);
-                            
+
                             let progress = if transfer.total_bytes > 0 {
                                 transfer.bytes_received as f32 / transfer.total_bytes as f32
                             } else {
@@ -375,11 +369,7 @@ impl VideoScreen {
             }
 
             // -------- MUTE / UNMUTE --------
-            let mute_label = if self.is_muted {
-                "Unmute"
-            } else {
-                "Mute"
-            };
+            let mute_label = if self.is_muted { "Unmute" } else { "Mute" };
 
             if ui.button(mute_label).clicked() {
                 self.is_muted = !self.is_muted;
@@ -399,18 +389,18 @@ impl VideoScreen {
                 } else {
                     "⏳ Esperando conexión..."
                 });
-                
+
                 if btn.clicked() {
                     let sctp_mgr = self.engine.sctp_manager.clone();
                     let logger = self.logger.clone();
-                    
+
                     std::thread::spawn(move || {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_title("Seleccionar archivo")
-                            .pick_file() 
+                            .pick_file()
                         {
                             logger.info(format!("[UI] Seleccionado: {:?}", path));
-                            
+
                             match sctp_mgr.send_file(path) {
                                 Ok(file_id) => {
                                     logger.info(format!("[UI] ✓ Oferta enviada: {}", file_id));
@@ -424,7 +414,7 @@ impl VideoScreen {
 
                     self.status = "Seleccionando archivo...".to_string();
                 }
-                
+
                 // Tooltip explicativo
                 if !self.sctp_ready {
                     btn.on_hover_text("Esperando que se complete el handshake DTLS...");
@@ -437,15 +427,13 @@ impl VideoScreen {
         });
     }
 
-
-
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
         // LOCAL - Procesar TODOS los frames pendientes (vaciar canal)
         let mut last_local = None;
         while let Ok(frame) = self.local_rx.try_recv() {
             last_local = Some(frame);
         }
-        
+
         // Solo actualizar textura con el último frame
         if let Some(frame) = last_local {
             let img = egui::ColorImage::from_rgb(
@@ -460,13 +448,13 @@ impl VideoScreen {
                 }
             }
         }
-        
+
         // REMOTO - Mismo tratamiento
         let mut last_remote = None;
         while let Ok(frame) = self.remote_rx.try_recv() {
             last_remote = Some(frame);
         }
-        
+
         if let Some(frame) = last_remote {
             let img = egui::ColorImage::from_rgb(
                 [frame.width as usize, frame.height as usize],

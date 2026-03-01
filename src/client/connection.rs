@@ -15,7 +15,7 @@ pub struct Connection {
 
     pub rtp_session_video: Arc<RtpSession>,
     pub rtp_session_audio: Arc<RtpSession>,
-    
+
     pub socket: Arc<UdpSocket>,
     pub username: String,
     pub dtls_cert: DtlsCertificateWrapper,
@@ -83,11 +83,12 @@ impl Connection {
         let socket_timeout = config.get_int("socket_timeout_ms", 200) as u64;
         socket
             .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
-            .map_err(|e| Error::BindFailed(format!("No se pudo setear timeout al socket: {}", e)))?;
+            .map_err(|e| {
+                Error::BindFailed(format!("No se pudo setear timeout al socket: {}", e))
+            })?;
 
         let socket = Arc::new(socket);
-        let dtls_cert = DtlsCertificateWrapper::generate()
-            .map_err(Error::CriticalIO)?;
+        let dtls_cert = DtlsCertificateWrapper::generate().map_err(Error::CriticalIO)?;
 
         let mut sdp_local = Sdp::generate(
             local_ip,
@@ -129,7 +130,6 @@ impl Connection {
         logger.info(format!("[RTP] SSRC Video: {}", video_ssrc));
         logger.info(format!("[RTP] SSRC Audio: {}", audio_ssrc));
 
-
         logger.info("\n╔═══════════════════════════════════════════════════════════╗".to_string());
         logger.info("║          TU SDP LOCAL (Generado automáticamente)          ║".to_string());
         logger.info("╚═══════════════════════════════════════════════════════════╝\n".to_string());
@@ -146,7 +146,6 @@ impl Connection {
             dtls_cert,
             logger,
         })
-
     }
 
     pub fn set_username(&mut self, username: String) {

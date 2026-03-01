@@ -12,8 +12,8 @@ use crate::{
         camera::CameraController,
         connection::Connection,
         peer::{create_peer_state, SharedPeerState},
+        sctp_channel::{SctpChannelManager, SctpEvent},
         sdp::Sdp,
-        sctp_channel::{SctpEvent, SctpChannelManager},
     },
     config_loader::Config,
     logger::Logger,
@@ -31,7 +31,12 @@ impl CallSession {
         remote_sdp: Sdp,
         logger: Logger,
         config: Arc<Config>,
-    ) -> (Self, UiReceivers, Receiver<EngineEvent>, Receiver<SctpEvent>) {
+    ) -> (
+        Self,
+        UiReceivers,
+        Receiver<EngineEvent>,
+        Receiver<SctpEvent>,
+    ) {
         let peer_state = create_peer_state(
             local_sdp.clone(),
             connection.socket.clone(),
@@ -65,7 +70,7 @@ impl CallSession {
             let _ = match ps.add_peer(
                 &remote_sdp,
                 sctp_rx_tx,
-                sctp_manager.clone(),  // ← MISMO manager
+                sctp_manager.clone(), // ← MISMO manager
                 peer_state.clone(),
             ) {
                 Ok(id) => id,
@@ -74,7 +79,6 @@ impl CallSession {
                     crate::client::peer::PeerId("error".to_string())
                 }
             };
-            
         }
 
         logger.info(format!(
@@ -103,7 +107,7 @@ impl CallSession {
         logger.info("[CallSession] Iniciando SCTP receiver thread ÚNICO...".to_string());
         crate::client::thread::sctp_receiver_thread(
             sctp_rx,
-            sctp_manager.clone(),  // ← MISMO manager
+            sctp_manager.clone(), // ← MISMO manager
             logger.clone(),
         );
         logger.info("[CallSession] SCTP receiver thread iniciado".to_string());
@@ -124,8 +128,7 @@ impl CallSession {
         self.engine.send_bye();
         self.engine.camera_control.stop_camera();
         self.engine.running.store(false, Ordering::SeqCst);
-        secure_lock(&self.peer_state)
-            .disconnect_from_all_peers();
+        secure_lock(&self.peer_state).disconnect_from_all_peers();
         secure_lock(&self.engine.decoders).clear();
         *secure_lock(&self.engine.remote_ssrc) = None;
     }

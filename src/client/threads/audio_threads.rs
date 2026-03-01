@@ -1,29 +1,28 @@
 use std::{
     net::SocketAddr,
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{Sender, Receiver, RecvTimeoutError},
+        mpsc::{Receiver, RecvTimeoutError, Sender},
+        Arc,
     },
     thread,
     time::{Duration, Instant},
 };
 
+use crate::sync_utils::secure_lock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
-use crate::sync_utils::secure_lock;
 
-use opus::{
-    Application,
-    Channels,
-    Decoder as OpusDecoder,
-    Encoder as OpusEncoder,
-};
+use opus::{Application, Channels, Decoder as OpusDecoder, Encoder as OpusEncoder};
 
 use crate::{
     client::{
-        call::audio_jitter_buffer::AudioJitterBuffer, packets::rtp::{RtpPacket, RtpSession}, peer::SharedPeerState, rtcp::{rr::RemoteRtcpStats, packet::update_remote_rtcp_stats}
-    }, logger::Logger
+        call::audio_jitter_buffer::AudioJitterBuffer,
+        packets::rtp::{RtpPacket, RtpSession},
+        peer::SharedPeerState,
+        rtcp::{packet::update_remote_rtcp_stats, rr::RemoteRtcpStats},
+    },
+    logger::Logger,
 };
 
 use crate::client::packets::network::NetworkPacket;
@@ -98,8 +97,7 @@ pub fn audio_capture_thread(
                     }
 
                     while pcm_buffer.len() >= AUDIO_FRAME_SIZE {
-                        let frame: Vec<i16> =
-                            pcm_buffer.drain(..AUDIO_FRAME_SIZE).collect();
+                        let frame: Vec<i16> = pcm_buffer.drain(..AUDIO_FRAME_SIZE).collect();
                         let _ = pcm_tx.send(frame);
                     }
                 },
@@ -118,15 +116,13 @@ pub fn audio_capture_thread(
                         pcm_buffer.extend(std::iter::repeat_n(0i16, data.len()));
                     } else {
                         pcm_buffer.extend(
-                            data.iter().map(|&s| {
-                                (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16
-                            }),
+                            data.iter()
+                                .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
                         );
                     }
 
                     while pcm_buffer.len() >= AUDIO_FRAME_SIZE {
-                        let frame: Vec<i16> =
-                            pcm_buffer.drain(..AUDIO_FRAME_SIZE).collect();
+                        let frame: Vec<i16> = pcm_buffer.drain(..AUDIO_FRAME_SIZE).collect();
                         let _ = pcm_tx.send(frame);
                     }
                 },
@@ -143,10 +139,7 @@ pub fn audio_capture_thread(
         let stream = match stream {
             Ok(s) => s,
             Err(e) => {
-                logger.error(format!(
-                    "[AUDIO] No se pudo crear stream de entrada: {}",
-                    e
-                ));
+                logger.error(format!("[AUDIO] No se pudo crear stream de entrada: {}", e));
                 return;
             }
         };
@@ -166,17 +159,9 @@ pub fn audio_capture_thread(
 }
 
 // Opus encoder
-pub fn opus_encoder_thread(
-    pcm_rx: Receiver<Vec<i16>>,
-    opus_tx: Sender<Vec<u8>>,
-    logger: Logger,
-) {
+pub fn opus_encoder_thread(pcm_rx: Receiver<Vec<i16>>, opus_tx: Sender<Vec<u8>>, logger: Logger) {
     thread::spawn(move || {
-        let mut encoder = match OpusEncoder::new(
-            48_000,
-            Channels::Mono,
-            Application::Voip,
-        ) {
+        let mut encoder = match OpusEncoder::new(48_000, Channels::Mono, Application::Voip) {
             Ok(e) => e,
             Err(e) => {
                 logger.error(format!("[OPUS] No se pudo crear encoder: {:?}", e));
@@ -191,8 +176,7 @@ pub fn opus_encoder_thread(
             pcm_buffer.extend_from_slice(&pcm);
 
             while pcm_buffer.len() >= FRAME_SIZE {
-                let frame: Vec<i16> =
-                    pcm_buffer.drain(..FRAME_SIZE).collect();
+                let frame: Vec<i16> = pcm_buffer.drain(..FRAME_SIZE).collect();
 
                 let mut output = vec![0u8; 4000];
                 match encoder.encode(&frame, &mut output) {
@@ -201,10 +185,7 @@ pub fn opus_encoder_thread(
                         let _ = opus_tx.send(output);
                     }
                     Err(e) => {
-                        logger.error(format!(
-                            "[OPUS] Encode error: {:?}",
-                            e
-                        ));
+                        logger.error(format!("[OPUS] Encode error: {:?}", e));
                     }
                 }
             }
@@ -288,12 +269,7 @@ pub fn rtp_handler_audio_thread(
                         }
                     });
 
-                    update_remote_rtcp_stats(
-                        stats,
-                        seq,
-                        timestamp,
-                        arrival,
-                    );
+                    update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
@@ -306,12 +282,8 @@ pub fn rtp_handler_audio_thread(
                                 pkt.header.timestamp,
                             ));
                             let header_bytes = pkt.header.to_bytes();
-                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes)
-                                .is_err()
-                            {
-                                logger.error(
-                                    "[AUDIO] SRTP unprotect failed".to_string(),
-                                );
+                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes).is_err() {
+                                logger.error("[AUDIO] SRTP unprotect failed".to_string());
                                 continue;
                             }
                         }
@@ -351,10 +323,7 @@ pub fn audio_jitter_buffer_thread(
         while running.load(Ordering::SeqCst) {
             match rtp_in.recv_timeout(Duration::from_millis(5)) {
                 Ok((_ssrc, pkt)) => {
-                    buffer.insert(
-                        pkt.header.sequence_number,
-                        pkt.payload,
-                    );
+                    buffer.insert(pkt.header.sequence_number, pkt.payload);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -375,11 +344,7 @@ pub fn audio_jitter_buffer_thread(
 // =====================
 //
 
-pub fn opus_decoder_thread(
-    opus_rx: Receiver<Vec<u8>>,
-    pcm_tx: Sender<Vec<i16>>,
-    logger: Logger,
-) {
+pub fn opus_decoder_thread(opus_rx: Receiver<Vec<u8>>, pcm_tx: Sender<Vec<i16>>, logger: Logger) {
     thread::spawn(move || {
         let mut decoder = match OpusDecoder::new(48_000, Channels::Mono) {
             Ok(d) => d,
@@ -394,25 +359,17 @@ pub fn opus_decoder_thread(
         for opus in opus_rx {
             match decoder.decode(&opus, &mut output, false) {
                 Ok(len) => {
-                    let _ =
-                        pcm_tx.send(output[..len].to_vec());
+                    let _ = pcm_tx.send(output[..len].to_vec());
                 }
                 Err(e) => {
-                    logger.error(format!(
-                        "[OPUS] Decode error: {:?}",
-                        e
-                    ));
+                    logger.error(format!("[OPUS] Decode error: {:?}", e));
                 }
             }
         }
     });
 }
 
-pub fn audio_playback_thread(
-    pcm_rx: Receiver<Vec<i16>>,
-    running: Arc<AtomicBool>,
-    logger: Logger,
-) {
+pub fn audio_playback_thread(pcm_rx: Receiver<Vec<i16>>, running: Arc<AtomicBool>, logger: Logger) {
     thread::spawn(move || {
         let host = cpal::default_host();
         let device = match host.default_output_device() {
@@ -426,7 +383,10 @@ pub fn audio_playback_thread(
         let config = match device.default_output_config() {
             Ok(c) => c,
             Err(e) => {
-                logger.error(format!("[AUDIO] No se pudo obtener config de salida: {}", e));
+                logger.error(format!(
+                    "[AUDIO] No se pudo obtener config de salida: {}",
+                    e
+                ));
                 return;
             }
         };
@@ -434,32 +394,27 @@ pub fn audio_playback_thread(
         let mut playback_buffer = Vec::new();
 
         let stream = match device.build_output_stream(
-                &config.into(),
-                move |data: &mut [i16], _| {
-                    while let Ok(pcm) = pcm_rx.try_recv() {
-                        playback_buffer.extend_from_slice(&pcm);
-                    }
+            &config.into(),
+            move |data: &mut [i16], _| {
+                while let Ok(pcm) = pcm_rx.try_recv() {
+                    playback_buffer.extend_from_slice(&pcm);
+                }
 
-                    let n =
-                        data.len().min(playback_buffer.len());
+                let n = data.len().min(playback_buffer.len());
 
-                    data[..n]
-                        .copy_from_slice(&playback_buffer[..n]);
+                data[..n].copy_from_slice(&playback_buffer[..n]);
 
-                    for s in &mut data[n..] {
-                        *s = 0;
-                    }
+                for s in &mut data[n..] {
+                    *s = 0;
+                }
 
-                    playback_buffer.drain(..n);
-                },
-                move |err| {
-                    eprintln!(
-                        "[AUDIO] output error: {:?}",
-                        err
-                    );
-                },
-                None,
-            ) {
+                playback_buffer.drain(..n);
+            },
+            move |err| {
+                eprintln!("[AUDIO] output error: {:?}", err);
+            },
+            None,
+        ) {
             Ok(s) => s,
             Err(e) => {
                 logger.error(format!("[AUDIO] No se pudo crear stream de salida: {}", e));
@@ -468,7 +423,10 @@ pub fn audio_playback_thread(
         };
 
         if let Err(e) = stream.play() {
-            logger.error(format!("[AUDIO] No se pudo iniciar stream de salida: {}", e));
+            logger.error(format!(
+                "[AUDIO] No se pudo iniciar stream de salida: {}",
+                e
+            ));
             return;
         }
 
@@ -477,7 +435,6 @@ pub fn audio_playback_thread(
         }
     });
 }
-
 
 pub fn rtp_handler_thread_audio(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
@@ -532,10 +489,10 @@ pub fn rtp_handler_thread_audio(
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
                             let current_roc = ctx.get_roc(ssrc);
-                            
+
                             // DETECTAR ROLLOVER
                             let rollover_detected = max_seq_16bit > 60000 && seq < 5000;
-                            
+
                             if rollover_detected {
                                 let new_roc = ctx.increment_roc(ssrc);
                                 logger.info(format!(
@@ -543,7 +500,7 @@ pub fn rtp_handler_thread_audio(
                                     max_seq_16bit, seq, current_roc, new_roc
                                 ));
                             }
-                            
+
                             let header_bytes = pkt.header.to_bytes();
                             match ctx.unprotect_rtp(&mut pkt.payload, &header_bytes) {
                                 Ok(_) => {
@@ -551,47 +508,58 @@ pub fn rtp_handler_thread_audio(
                                 }
                                 Err(_) => {
                                     peer.srtp_auth_failures += 1;
-                                    
+
                                     // RECOVERY en audio
                                     if peer.srtp_auth_failures == 50 {
                                         logger.error(
-                                            "[SRTP AUDIO RECOVERY] 50 fallos - intentando ROC+1".to_string()
+                                            "[SRTP AUDIO RECOVERY] 50 fallos - intentando ROC+1"
+                                                .to_string(),
                                         );
-                                        
+
                                         let new_roc = ctx.increment_roc(ssrc);
-                                        
+
                                         logger.info(format!(
                                             "[SRTP AUDIO] Recovery: ROC={} | {}",
                                             new_roc,
                                             ctx.debug_info(ssrc)
                                         ));
-                                        
+
                                         // Reintentar
                                         let mut retry_pkt = pkt.clone();
                                         let header_bytes_retry = retry_pkt.header.to_bytes();
-                                        
-                                        if ctx.unprotect_rtp(&mut retry_pkt.payload, &header_bytes_retry).is_ok() {
-                                            logger.info("[SRTP AUDIO] ✓ Recovery exitoso".to_string());
+
+                                        if ctx
+                                            .unprotect_rtp(
+                                                &mut retry_pkt.payload,
+                                                &header_bytes_retry,
+                                            )
+                                            .is_ok()
+                                        {
+                                            logger.info(
+                                                "[SRTP AUDIO] ✓ Recovery exitoso".to_string(),
+                                            );
                                             peer.srtp_auth_failures = 0;
-                                            
+
                                             // Enviar el payload recuperado
                                             if opus_tx.send(retry_pkt.payload).is_err() {
-                                                logger.error("[AUDIO] Decoder desconectado".to_string());
+                                                logger.error(
+                                                    "[AUDIO] Decoder desconectado".to_string(),
+                                                );
                                                 return;
                                             }
                                             continue;
                                         }
                                     }
-                                    
+
                                     if peer.srtp_auth_failures % 100 == 0 {
                                         logger.error(format!(
                                             "[SRTP AUDIO] {} fallos | Seq={} | {}",
-                                            peer.srtp_auth_failures, 
+                                            peer.srtp_auth_failures,
                                             seq,
                                             ctx.debug_info(ssrc)
                                         ));
                                     }
-                                    
+
                                     continue;
                                 }
                             }
