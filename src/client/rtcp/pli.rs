@@ -1,4 +1,4 @@
-use crate::client::rtcp::rtcp::{RtcpHeader, RtcpPacketType};
+use crate::client::rtcp::packet::{RtcpHeader, RtcpPacketType};
 
 /// Packet Picture Loss Indication (PLI)
 /// RFC 4585 - Section 6.3.1

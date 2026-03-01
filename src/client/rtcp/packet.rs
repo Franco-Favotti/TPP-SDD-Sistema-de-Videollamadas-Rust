@@ -209,8 +209,7 @@ pub fn now_ntp() -> u64 {
 pub fn compute_dlsr(stats: &RemoteRtcpStats) -> u32 {
     let delay = Instant::now()
         .saturating_duration_since(stats.last_sr_arrival);
-
-    let secs = delay.as_secs() as u64;
+    let secs = delay.as_secs();
     let subsec = delay.subsec_nanos() as u64;
 
     // delay en unidades de 1/65536 segundos

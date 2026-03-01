@@ -50,7 +50,6 @@ pub struct GuiApp {
 }
 
 impl GuiApp {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         sdp_local: Sdp,
         camera_controller: Arc<CameraController>,
@@ -104,12 +103,10 @@ impl GuiApp {
         self.video_screen = Some(VideoScreen::new(
             call.peer_state.clone(),
             self.camera_controller.clone(),
-            ui_receivers.local_rx,
-            ui_receivers.remote_rx,
+            ui_receivers,
             event_rx,
             sctp_event_rx,
             call.engine.clone(),
-            call.engine.get_sctp_manager(),
             self.logger.clone(),
         ));
 

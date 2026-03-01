@@ -12,47 +12,54 @@ use crate::logger::Logger;
 
 #[derive(Debug, Clone)]
 struct SrtpStream {
-    roc: u32,
-    max_seq: u16,
-    initialized: bool,
+    _roc: u32,
+    _max_seq: u16,
+    _initialized: bool,
 }
 
 impl SrtpStream {
-    fn new() -> Self {
+    fn _new() -> Self {
         Self {
-            roc: 0,
-            max_seq: 0,
-            initialized: false,
+            _roc: 0,
+            _max_seq: 0,
+            _initialized: false,
         }
     }
 
-    fn roc_candidates(&self) -> [u32; 3] {
-        if !self.initialized {
-            return [self.roc, self.roc, self.roc];
+    fn _roc_candidates(&self, seq: u16) -> (u32, u32, u32) {
+        let roc = self._roc;
+        let diff = seq as i32 - self._max_seq as i32;
+
+        if !self._initialized {
+            return (roc, roc, roc);
         }
 
-        [
-            self.roc,
-            self.roc.wrapping_sub(1),
-            self.roc.wrapping_add(1),
-        ]
+        if diff < 0 && diff > -1000 {
+            return (roc, roc, roc);
+        }
+
+        (
+            roc,
+            roc.wrapping_sub(1),
+            roc.wrapping_add(1),
+        )
     }
 
     /// Actualiza estado SOLO después de autenticar correctamente
-    fn commit(&mut self, seq: u16, roc_used: u32) {
-        if !self.initialized {
-            self.initialized = true;
-            self.roc = roc_used;
-            self.max_seq = seq;
+    fn _commit(&mut self, seq: u16, roc_used: u32) {
+        if !self._initialized {
+            self._initialized = true;
+            self._roc = roc_used;
+            self._max_seq = seq;
             return;
         }
 
-        if roc_used > self.roc {
-            self.roc = roc_used;
+        if roc_used > self._roc {
+            self._roc = roc_used;
         }
 
-        if seq > self.max_seq {
-            self.max_seq = seq;
+        if seq > self._max_seq {
+            self._max_seq = seq;
         }
     }
 }

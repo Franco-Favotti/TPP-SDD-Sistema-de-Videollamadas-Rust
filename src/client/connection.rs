@@ -87,7 +87,7 @@ impl Connection {
 
         let socket = Arc::new(socket);
         let dtls_cert = DtlsCertificateWrapper::generate()
-            .map_err(|e| Error::CriticalIO(e))?;
+            .map_err(Error::CriticalIO)?;
 
         let mut sdp_local = Sdp::generate(
             local_ip,

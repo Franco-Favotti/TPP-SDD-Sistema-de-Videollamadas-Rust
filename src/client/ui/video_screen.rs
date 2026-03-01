@@ -1,8 +1,7 @@
 use crate::client::call::rtc_engine::{EngineEvent, RtcEngine, RtcpSource, RtcpStats};
-use crate::client::camera::CameraController;
-use crate::client::camera::RgbFrame;
+use crate::client::camera::{CameraController, RgbFrame};
 use crate::client::peer::SharedPeerState;
-use crate::client::sctp_channel::{SctpChannelManager, SctpEvent};   
+use crate::client::sctp_channel::SctpEvent;
 use crate::logger::Logger;
 use eframe::egui;
 use std::{
@@ -26,8 +25,6 @@ pub struct VideoScreen {
     last_notification: Option<(String, Instant)>,
 
     engine: Arc<RtcEngine>,
-    sctp_manager: Arc<SctpChannelManager>,
-
     is_muted: bool,
 
     close_requested: bool,
@@ -62,12 +59,10 @@ impl VideoScreen {
     pub fn new(
         peer_state: SharedPeerState,
         camera_controller: Arc<CameraController>,
-        local_rx: Receiver<RgbFrame>,
-        remote_rx: Receiver<RgbFrame>,
+        ui_receivers: crate::client::call::rtc_engine::UiReceivers,
         event_rx: Receiver<EngineEvent>,
         sctp_event_rx: Receiver<SctpEvent>,
         engine: Arc<RtcEngine>,
-        sctp_manager: Arc<SctpChannelManager>, 
         logger: Logger,
     ) -> Self {
         Self {
@@ -75,8 +70,8 @@ impl VideoScreen {
             camera_controller,
             status: "Transmisión activa".into(),
 
-            local_rx,
-            remote_rx,
+            local_rx: ui_receivers.local_rx,
+            remote_rx: ui_receivers.remote_rx,
             local_texture: None,
             remote_texture: None,
 
@@ -84,8 +79,7 @@ impl VideoScreen {
             sctp_event_rx,
             last_notification: None,
 
-            engine,
-            sctp_manager,
+            engine: engine.clone(),
             is_muted: false,
 
             close_requested: false,
@@ -251,7 +245,7 @@ impl VideoScreen {
 
                             ui.horizontal(|ui| {
                                 if ui.button("✓ Aceptar").clicked() {
-                                    self.sctp_manager.accept_file(offer.file_id.clone());
+                                    self.engine.sctp_manager.accept_file(offer.file_id.clone());
                                     
                                     self.status = format!("Recibiendo: {}", offer.filename);
                                     to_remove.push(idx);
@@ -265,7 +259,7 @@ impl VideoScreen {
                                 }
 
                                 if ui.button("✗ Rechazar").clicked() {
-                                    self.sctp_manager.reject_file(offer.file_id.clone());
+                                    self.engine.sctp_manager.reject_file(offer.file_id.clone());
                                     
                                     self.status = format!("Rechazado: {}", offer.filename);
                                     to_remove.push(idx);
@@ -407,7 +401,7 @@ impl VideoScreen {
                 });
                 
                 if btn.clicked() {
-                    let sctp_mgr = self.sctp_manager.clone();
+                    let sctp_mgr = self.engine.sctp_manager.clone();
                     let logger = self.logger.clone();
                     
                     std::thread::spawn(move || {

@@ -2,13 +2,14 @@ use crate::{
     client::{
         camera::{CameraController, RgbFrame, VideoConfig}, 
         connection::Connection,
+        sdp::Sdp,
         sctp_channel::{SctpChannelManager, SctpEvent},
         packets::{network::NetworkPacket, rtp::RtpPacket},
         peer::PeerState,
-        rtcp::{rtcp::RtcpPacket, sr::LocalRtcpStats},
+        rtcp::{packet::RtcpPacket, sr::LocalRtcpStats},
         thread::{
             packet_router_thread, rtcp_handler_thread, rtcp_sender_thread,
-            rtp_sender_thread, socket_reader_thread, stun_handler_thread, rtp_handler_thread, sctp_receiver_thread,
+            rtp_sender_thread, socket_reader_thread, stun_handler_thread,
         }, threads::{audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread}, video_threads::rtp_handler_video_thread},
     },
     config_loader::Config,
@@ -28,8 +29,7 @@ use crate::client::threads::audio_threads::{
     opus_encoder_thread,
     rtp_audio_packetizer_thread,
     opus_decoder_thread,
-    audio_playback_thread,
-    rtp_handler_thread_audio
+    audio_playback_thread
 };
 
 
@@ -123,12 +123,14 @@ impl RtcEngine {
         connection: Arc<Connection>,
         camera_control: Arc<CameraController>,
         running: Arc<AtomicBool>,
+        sdps: (Sdp, Option<Sdp>),
         peer_state: Arc<Mutex<PeerState>>,
-        logger: Logger,
-        config: Arc<Config>, // Recibimos la configuración
-        sctp_manager: Arc<SctpChannelManager>,     // ← RECIBIR como parámetro
-        sctp_event_rx: Receiver<SctpEvent>,        // ← RECIBIR el receiver
+        deps: (Logger, Arc<Config>),
+        sctp: (Arc<SctpChannelManager>, Receiver<SctpEvent>),
     ) -> (Self, Receivers, UiReceivers, Receiver<EngineEvent>, Receiver<SctpEvent>) {
+        let (_local_sdp, _remote_sdp) = sdps;
+        let (logger, config) = deps;
+        let (sctp_manager, sctp_event_rx) = sctp;
         // Cargar parámetros
         let video_config = VideoConfig::from_config(&config);
         let jitter_delay_ms = config.get_int("jitter_buffer_ms", 500) as u64;

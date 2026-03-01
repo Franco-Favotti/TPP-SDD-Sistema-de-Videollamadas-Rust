@@ -85,11 +85,11 @@ pub struct PendingSend {
 
 #[derive(Debug)] 
 pub struct ActiveReceive {
-    filename: String,
-    file_size: u64,
-    mime_type: String,
-    data_received: Vec<u8>,
-    started_at: Instant,
+    pub filename: String,
+    pub file_size: u64,
+    pub _mime_type: String,
+    pub data_received: Vec<u8>,
+    pub _started_at: Instant,
 }
 
 // ============================================================================
@@ -177,9 +177,9 @@ impl SctpChannelManager {
                     ActiveReceive {
                         filename: filename.clone(),
                         file_size,
-                        mime_type: mime_type.clone(),
+                        _mime_type: mime_type.clone(),
                         data_received: Vec::with_capacity(file_size as usize),
-                        started_at: Instant::now(),
+                        _started_at: Instant::now(),
                     },
                 );
                 
@@ -329,12 +329,12 @@ impl SctpChannelManager {
     
     fn save_file(filename: &str, data: &[u8], logger: &Logger) -> Result<PathBuf, String> {
         let downloads_dir = match dirs::download_dir().or_else(|| {
-            dirs::home_dir().and_then(|h| {
+            dirs::home_dir().map(|h| {
                 let descargas = h.join("Descargas");
                 if descargas.exists() {
-                    Some(descargas)
+                    descargas
                 } else {
-                    Some(h.join("Downloads"))
+                    h.join("Downloads")
                 }
             })
         }) {
@@ -352,15 +352,19 @@ impl SctpChannelManager {
         let filename_path = PathBuf::from(filename);
         
         while path.exists() {
-            let stem = match filename_path.file_stem().and_then(|s| s.to_str()) {
-                Some(s) => s,
-                None => "file",
-            };
+            let mut stem = "file";
+            if let Some(s) = filename_path.file_stem() {
+                if let Some(s_str) = s.to_str() {
+                    stem = s_str;
+                }
+            }
             
-            let ext = match filename_path.extension().and_then(|s| s.to_str()) {
-                Some(s) => s,
-                None => "",
-            };
+            let mut ext = "";
+            if let Some(e) = filename_path.extension() {
+                if let Some(e_str) = e.to_str() {
+                    ext = e_str;
+                }
+            }
             
             let new_name = if ext.is_empty() {
                 format!("{} ({})", stem, counter)
@@ -787,7 +791,7 @@ impl SctpChannelManager {
             state.peers.len()
         ));
         
-        for (peer_id, peer) in state.peers.iter() {
+        for (_peer_id, peer) in state.peers.iter() {
             self.logger.info(format!(
                 "[SCTP] Evaluando peer '{}': active={}, has_transport={}",
                 peer.ice_ufrag,
@@ -829,7 +833,7 @@ impl SctpChannelManager {
             "[SCTP] No se encontró ningún peer activo con transport disponible".to_string()
         );
         
-        for (peer_id, peer) in state.peers.iter() {
+        for (_peer_id, peer) in state.peers.iter() {
             self.logger.error(format!(
                 "[SCTP DEBUG] Peer '{}': active={}, has_transport={}",
                 peer.ice_ufrag,

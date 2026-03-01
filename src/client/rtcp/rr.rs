@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use crate::client::rtcp::rtcp::{ReceptionReportBlock, RtcpHeader, RtcpPacketType};
+use crate::client::rtcp::packet::{ReceptionReportBlock, RtcpHeader, RtcpPacketType};
 
 #[derive(Debug, Clone)]
 pub struct RemoteRtcpStats {
@@ -78,7 +78,11 @@ impl RrPacket {
         let report_count = first & 0x1F;
 
         let length = u16::from_be_bytes([bytes[2], bytes[3]]);
-        let ssrc = u32::from_be_bytes(match bytes[4..8].try_into() { Ok(b) => b, Err(_) => [0; 4] });
+        let ssrc = {
+            let mut b = [0; 4];
+            b.copy_from_slice(&bytes[4..8]);
+            u32::from_be_bytes(b)
+        };
 
         let mut idx = 8;
         let mut reports = Vec::new();
@@ -88,18 +92,46 @@ impl RrPacket {
                 break;
             }
 
+            let ssrc_rb = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx..idx + 4]);
+                u32::from_be_bytes(b)
+            };
+            
+            let highest_seq = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 8..idx + 12]);
+                u32::from_be_bytes(b)
+            };
+            
+            let jitter = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 12..idx + 16]);
+                u32::from_be_bytes(b)
+            };
+            
+            let lsr = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 16..idx + 20]);
+                u32::from_be_bytes(b)
+            };
+            
+            let dlsr = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 20..idx + 24]);
+                u32::from_be_bytes(b)
+            };
+
             let rb = ReceptionReportBlock {
-                ssrc: u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
+                ssrc: ssrc_rb,
                 fraction_lost: bytes[idx + 4],
                 cumulative_lost: (((bytes[idx + 5] as i32) << 16)
                     | ((bytes[idx + 6] as i32) << 8)
                     | (bytes[idx + 7] as i32)),
-                highest_seq: u32::from_be_bytes(
-                    match bytes[idx + 8..idx + 12].try_into() { Ok(b) => b, Err(_) => [0; 4] },
-                ),
-                jitter: u32::from_be_bytes(match bytes[idx + 12..idx + 16].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
-                lsr: u32::from_be_bytes(match bytes[idx + 16..idx + 20].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
-                dlsr: u32::from_be_bytes(match bytes[idx + 20..idx + 24].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
+                highest_seq,
+                jitter,
+                lsr,
+                dlsr,
             };
 
             reports.push(rb);

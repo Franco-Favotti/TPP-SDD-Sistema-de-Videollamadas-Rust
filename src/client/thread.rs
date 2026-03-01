@@ -8,7 +8,7 @@ use crate::{
         peer::{PeerInfo, PeerState, SharedPeerState},
         rtcp::{
             rr::{RemoteRtcpStats, RrPacket},
-            rtcp::{
+            packet::{
                 build_reception_reports, now_ntp, update_remote_rtcp_stats, RtcpHeader, RtcpPacket,
                 RtcpPacketType,
             },

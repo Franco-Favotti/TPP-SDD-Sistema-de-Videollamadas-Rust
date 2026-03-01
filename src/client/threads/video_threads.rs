@@ -6,9 +6,9 @@ use crate::{
             network::NetworkPacket,
             rtp::{RtpPacket, RtpSession},
         }, peer::SharedPeerState, rtcp::{
-            pli::PliPacket, rr::RemoteRtcpStats, rtcp::RtcpPacket
+            pli::PliPacket, rr::RemoteRtcpStats, packet::RtcpPacket
         }, thread::JitterBufferConfig,
-        rtcp::rtcp::update_remote_rtcp_stats
+        rtcp::packet::update_remote_rtcp_stats
     },
     logger::Logger,
     sync_utils::secure_lock,

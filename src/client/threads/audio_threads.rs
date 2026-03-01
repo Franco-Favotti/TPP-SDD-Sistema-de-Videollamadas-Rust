@@ -22,7 +22,7 @@ use opus::{
 
 use crate::{
     client::{
-        call::audio_jitter_buffer::AudioJitterBuffer, packets::rtp::{RtpPacket, RtpSession}, peer::SharedPeerState, rtcp::{rr::RemoteRtcpStats, rtcp::update_remote_rtcp_stats}
+        call::audio_jitter_buffer::AudioJitterBuffer, packets::rtp::{RtpPacket, RtpSession}, peer::SharedPeerState, rtcp::{rr::RemoteRtcpStats, packet::update_remote_rtcp_stats}
     }, logger::Logger
 };
 
@@ -78,7 +78,7 @@ pub fn audio_capture_thread(
             "[AUDIO] Input dev: {:?}, Format: {:?}",
             match device.name() {
                 Ok(n) => n,
-                Err(_) => String::new(),
+                Err(_) => String::from("Unknown"),
             },
             sample_format
         ));
@@ -92,7 +92,7 @@ pub fn audio_capture_thread(
                     }
 
                     if muted_cb.load(Ordering::SeqCst) {
-                        pcm_buffer.extend(std::iter::repeat(0i16).take(data.len()));
+                        pcm_buffer.extend(std::iter::repeat_n(0i16, data.len()));
                     } else {
                         pcm_buffer.extend_from_slice(data);
                     }
@@ -115,7 +115,7 @@ pub fn audio_capture_thread(
                     }
 
                     if muted_cb.load(Ordering::SeqCst) {
-                        pcm_buffer.extend(std::iter::repeat(0i16).take(data.len()));
+                        pcm_buffer.extend(std::iter::repeat_n(0i16, data.len()));
                     } else {
                         pcm_buffer.extend(
                             data.iter().map(|&s| {

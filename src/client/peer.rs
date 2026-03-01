@@ -19,7 +19,6 @@ use crate::{
     logger::Logger,
 };
 use crate::client::sctp_channel::SctpChannelManager;
-use crate::client::sctp_channel::SctpEvent;
 use crate::client::sctp_transport::SctpTransport;
 use dimpl::SrtpProfile;
 
@@ -132,7 +131,7 @@ impl PeerState {
         //let srtp_context_clone = srtp_context.clone();
 
         let (dtls_tx, dtls_rx) = std::sync::mpsc::channel();
-        let (dtls_app_tx, dtls_app_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (dtls_app_tx, _dtls_app_rx) = std::sync::mpsc::channel::<Vec<u8>>();
         
         let sctp_tx_for_peer = Some(sctp_rx.clone());
 
@@ -170,7 +169,7 @@ impl PeerState {
         let peer_state_clone = peer_state_ref.clone();
         let sctp_manager_clone = sctp_manager.clone();
 
-        let dtls_thread = thread::Builder::new()
+        let _dtls_thread = thread::Builder::new()
             .name(format!("dtls-{}", remote_ufrag))
             .spawn(move || {
                 // WRAPPER de pánico
@@ -254,9 +253,7 @@ impl PeerState {
                                 // ============================================================
                                 // FASE 1: Procesar outputs de DTLS
                                 // ============================================================
-                                let mut next_timeout: Option<Instant> = None;
-                                
-                                loop {
+                                let next_timeout = loop {
                                     match dtls.poll_output(&mut out_buf) {
                                         Output::Packet(bytes) => {
                                             logger_clone.info(format!(
@@ -274,8 +271,7 @@ impl PeerState {
                                         }
                                         
                                         Output::Timeout(instant) => {
-                                            next_timeout = Some(instant);
-                                            break;
+                                            break Some(instant);
                                         }
                                         
                                         Output::Connected => {
@@ -404,7 +400,7 @@ impl PeerState {
                                             );*/
                                         }
                                     }
-                                }
+                                };
                                 
                                 // ============================================================
                                 // FASE 2: Enviar datos SCTP con fragmentación manual
@@ -494,20 +490,15 @@ impl PeerState {
                                             // Flush OBLIGATORIO después de enviar
                                             let mut flushed = 0;
                                             
-                                            loop {
-                                                match dtls.poll_output(&mut out_buf) {
-                                                    Output::Packet(bytes) => {
-                                                        if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
-                                                            logger_clone.error(format!(
-                                                                "[DTLS] Error flushing: {:?}",
-                                                                e
-                                                            ));
-                                                            break;
-                                                        }
-                                                        flushed += 1;
-                                                    }
-                                                    _ => break,
+                                            while let Output::Packet(bytes) = dtls.poll_output(&mut out_buf) {
+                                                if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
+                                                    logger_clone.error(format!(
+                                                        "[DTLS] Error flushing: {:?}",
+                                                        e
+                                                    ));
+                                                    break;
                                                 }
+                                                flushed += 1;
                                             }
                                             
                                             // Logging solo si hay mucha actividad
@@ -523,23 +514,6 @@ impl PeerState {
                                     }
 
                                 // ============================================================
-                                // FASE 3: Esperar paquetes DTLS (timeout máx 10ms)
-                                // ============================================================
-                                
-                                let now = Instant::now();
-                                
-                                // FIX #5: Timeout máximo de 10ms para no bloquear SCTP
-                                let timeout_duration = if let Some(timeout_instant) = next_timeout {
-                                    let dtls_timeout = if timeout_instant > now {
-                                        timeout_instant - now
-                                    } else {
-                                        Duration::from_millis(0)
-                                    };
-                                    dtls_timeout.min(Duration::from_millis(10))
-                                } else {
-                                    Duration::from_millis(10)
-                                };
-
                                 // ============================================================
                                 // FASE 3: Recibir paquetes DTLS con manejo de fragmentos
                                 // ============================================================

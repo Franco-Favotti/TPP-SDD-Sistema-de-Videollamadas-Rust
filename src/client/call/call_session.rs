@@ -87,12 +87,12 @@ impl CallSession {
             connection.clone(),
             camera.clone(),
             running.clone(),
+            (local_sdp.clone(), Some(remote_sdp.clone())),
             peer_state.clone(),
-            logger.clone(),
-            config,
-            sctp_manager.clone(),  // ← MISMO manager
-            sctp_event_rx,         // ← MISMO receiver
+            (logger.clone(), config.clone()),
+            (sctp_manager.clone(), sctp_event_rx),
         );
+        let engine = Arc::new(engine);
 
         logger.info(format!(
             "[CallSession] RtcEngine creado con manager en dirección: {:p}",
@@ -113,7 +113,7 @@ impl CallSession {
         engine.start_camera();
 
         let session = Self {
-            engine: Arc::new(engine),
+            engine: engine.clone(),
             peer_state,
         };
 
