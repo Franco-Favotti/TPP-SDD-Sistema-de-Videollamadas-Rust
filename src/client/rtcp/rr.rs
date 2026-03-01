@@ -78,7 +78,7 @@ impl RrPacket {
         let report_count = first & 0x1F;
 
         let length = u16::from_be_bytes([bytes[2], bytes[3]]);
-        let ssrc = u32::from_be_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
+        let ssrc = u32::from_be_bytes(match bytes[4..8].try_into() { Ok(b) => b, Err(_) => [0; 4] });
 
         let mut idx = 8;
         let mut reports = Vec::new();
@@ -89,17 +89,17 @@ impl RrPacket {
             }
 
             let rb = ReceptionReportBlock {
-                ssrc: u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4])),
+                ssrc: u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
                 fraction_lost: bytes[idx + 4],
                 cumulative_lost: (((bytes[idx + 5] as i32) << 16)
                     | ((bytes[idx + 6] as i32) << 8)
                     | (bytes[idx + 7] as i32)),
                 highest_seq: u32::from_be_bytes(
-                    bytes[idx + 8..idx + 12].try_into().unwrap_or([0; 4]),
+                    match bytes[idx + 8..idx + 12].try_into() { Ok(b) => b, Err(_) => [0; 4] },
                 ),
-                jitter: u32::from_be_bytes(bytes[idx + 12..idx + 16].try_into().unwrap_or([0; 4])),
-                lsr: u32::from_be_bytes(bytes[idx + 16..idx + 20].try_into().unwrap_or([0; 4])),
-                dlsr: u32::from_be_bytes(bytes[idx + 20..idx + 24].try_into().unwrap_or([0; 4])),
+                jitter: u32::from_be_bytes(match bytes[idx + 12..idx + 16].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
+                lsr: u32::from_be_bytes(match bytes[idx + 16..idx + 20].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
+                dlsr: u32::from_be_bytes(match bytes[idx + 20..idx + 24].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
             };
 
             reports.push(rb);

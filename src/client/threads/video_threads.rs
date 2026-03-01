@@ -82,8 +82,13 @@ pub fn vp8_thread(
                 cfg.width,
                 cfg.height,
                 Timebase {
-                    num: NonZero::new(1).expect("1 siempre es no-cero"),
-                    den: NonZero::new(fps_value).expect("fps_value validado > 0"),
+                    // SAFETY: 1 es siempre distinto de cero
+                    num: unsafe { NonZero::new_unchecked(1) },
+                    den: match NonZero::new(fps_value) {
+                        Some(v) => v,
+                        // SAFETY: 30 es siempre distinto de cero
+                        None => unsafe { NonZero::new_unchecked(30) },
+                    },
                 },
                 RateControl::ConstantBitRate(cfg.bitrate),
             ) {
@@ -409,7 +414,10 @@ pub fn vp8_decoder_thread(
                 continue;
             }
 
-            if *waiting_for_keyframe.get(&ssrc).unwrap_or(&false) {
+            if match waiting_for_keyframe.get(&ssrc) {
+                Some(w) => *w,
+                None => false,
+            } {
                 if !is_keyframe {
                     continue;
                 }

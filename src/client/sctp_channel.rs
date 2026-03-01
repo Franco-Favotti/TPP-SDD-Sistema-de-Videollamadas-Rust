@@ -1,5 +1,6 @@
 // client/sctp_channel.rs
 use crate::logger::Logger;
+use crate::sync_utils::secure_lock;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -171,7 +172,7 @@ impl SctpChannelManager {
                     mime_type
                 ));
                 
-                active_receives.lock().unwrap().insert(
+                secure_lock(&active_receives).insert(
                     file_id.clone(),
                     ActiveReceive {
                         filename: filename.clone(),
@@ -196,7 +197,7 @@ impl SctpChannelManager {
                 
                 // Verificar si somos el emisor
                 let pending = {
-                    let mut sends = pending_sends.lock().unwrap();
+                    let mut sends = secure_lock(&pending_sends);
                     sends.remove(&file_id)
                 };
                 
@@ -233,7 +234,7 @@ impl SctpChannelManager {
             }
             
             SctpMessage::FileData { file_id, data } => {
-                let mut receives = active_receives.lock().unwrap();
+                let mut receives = secure_lock(&active_receives);
                 
                 if let Some(transfer) = receives.get_mut(&file_id) {
                     transfer.data_received.extend_from_slice(&data);
@@ -265,7 +266,7 @@ impl SctpChannelManager {
             SctpMessage::FileComplete { file_id } => {
                 logger.info(format!("[SCTP] 🏁 Completo: {}", file_id));
                 
-                let mut receives = active_receives.lock().unwrap();
+                let mut receives = secure_lock(&active_receives);
                 
                 if let Some(transfer) = receives.remove(&file_id) {
                     if transfer.data_received.len() as u64 != transfer.file_size {
@@ -311,8 +312,8 @@ impl SctpChannelManager {
                 logger.info(format!("[SCTP] ✗ Rechazado: {}", file_id));
                 
                 // Limpiar ambos lados
-                pending_sends.lock().unwrap().remove(&file_id);
-                active_receives.lock().unwrap().remove(&file_id);
+                secure_lock(&pending_sends).remove(&file_id);
+                secure_lock(&active_receives).remove(&file_id);
             }
             
             SctpMessage::TextMessage { text } => {
@@ -327,18 +328,19 @@ impl SctpChannelManager {
     // ========================================================================
     
     fn save_file(filename: &str, data: &[u8], logger: &Logger) -> Result<PathBuf, String> {
-        let downloads_dir = dirs::download_dir()
-            .or_else(|| {
-                dirs::home_dir().and_then(|h| {
-                    let descargas = h.join("Descargas");
-                    if descargas.exists() {
-                        Some(descargas)
-                    } else {
-                        Some(h.join("Downloads"))
-                    }
-                })
+        let downloads_dir = match dirs::download_dir().or_else(|| {
+            dirs::home_dir().and_then(|h| {
+                let descargas = h.join("Descargas");
+                if descargas.exists() {
+                    Some(descargas)
+                } else {
+                    Some(h.join("Downloads"))
+                }
             })
-            .unwrap_or_else(|| PathBuf::from("./downloads"));
+        }) {
+            Some(dir) => dir,
+            None => PathBuf::from("./downloads"),
+        };
         
         logger.info(format!("[SCTP] Directorio: {:?}", downloads_dir));
         
@@ -350,15 +352,15 @@ impl SctpChannelManager {
         let filename_path = PathBuf::from(filename);
         
         while path.exists() {
-            let stem = filename_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("file");
+            let stem = match filename_path.file_stem().and_then(|s| s.to_str()) {
+                Some(s) => s,
+                None => "file",
+            };
             
-            let ext = filename_path
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
+            let ext = match filename_path.extension().and_then(|s| s.to_str()) {
+                Some(s) => s,
+                None => "",
+            };
             
             let new_name = if ext.is_empty() {
                 format!("{} ({})", stem, counter)
@@ -424,7 +426,7 @@ impl SctpChannelManager {
             mime_type
         ));
         
-        self.pending_sends.lock().unwrap().insert(
+        secure_lock(&self.pending_sends).insert(
             file_id.clone(),
             PendingSend {
                 file_path,
@@ -468,12 +470,12 @@ impl SctpChannelManager {
         // - Si estamos ENVIANDO (pending_sends): iniciar thread de envío
         
         let is_sender = {
-            let sends = self.pending_sends.lock().unwrap();
+            let sends = secure_lock(&self.pending_sends);
             sends.contains_key(&file_id)
         };
         
         let is_receiver = {
-            let receives = self.active_receives.lock().unwrap();
+            let receives = secure_lock(&self.active_receives);
             receives.contains_key(&file_id)
         };
         
@@ -497,7 +499,7 @@ impl SctpChannelManager {
             
             std::thread::spawn(move || {
                 let pending = {
-                    let mut sends = pending_sends.lock().unwrap();
+                    let mut sends = secure_lock(&pending_sends);
                     sends.remove(&file_id)
                 };
                 
@@ -702,8 +704,8 @@ impl SctpChannelManager {
         
         let _ = self.send_message(reject);
         
-        self.pending_sends.lock().unwrap().remove(&file_id);
-        self.active_receives.lock().unwrap().remove(&file_id);
+        secure_lock(&self.pending_sends).remove(&file_id);
+        secure_lock(&self.active_receives).remove(&file_id);
     }
     
     pub fn on_channel_ready(&self) -> Result<(), String> {

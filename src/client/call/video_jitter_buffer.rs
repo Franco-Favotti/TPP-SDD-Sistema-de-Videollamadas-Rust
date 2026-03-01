@@ -115,7 +115,11 @@ impl VideoJitterBuffer {
             first_arrival: Instant::now(),
         });
 
-        if bucket.first_seq.is_none() || seq_less_than(seq, bucket.first_seq.unwrap()) {
+        let first_seq = match bucket.first_seq {
+            Some(s) => s,
+            None => seq,
+        };
+        if bucket.first_seq.is_none() || seq_less_than(seq, first_seq) {
             bucket.first_seq = Some(seq);
         }
 
@@ -195,8 +199,8 @@ impl VideoJitterBuffer {
         let bucket = self.frames.remove(&key)?;
         self.ordered_timestamps.retain(|k| k != &key);
 
-        let start_seq = bucket.first_seq.unwrap();
-        let end_seq = bucket.last_seq.unwrap();
+        let start_seq = bucket.first_seq?;
+        let end_seq = bucket.last_seq?;
 
         let discontinuity = match self.last_emitted_end_seq.get(&ssrc) {
             Some(prev) => seq_distance(*prev, start_seq) != 1,

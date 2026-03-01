@@ -195,9 +195,10 @@ pub fn update_remote_rtcp_stats(
 }
 
 pub fn now_ntp() -> u64 {
-    let unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or(std::time::Duration::from_secs(0));
+    let unix = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d,
+        Err(_) => std::time::Duration::from_secs(0),
+    };
 
     let seconds = unix.as_secs() + 2_208_988_800; // offset NTP
     let fraction = ((unix.subsec_nanos() as u64) << 32) / 1_000_000_000;
@@ -306,7 +307,7 @@ pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
 
 //         let reason_len = bytes[8] as usize;
 //         assert_eq!(reason_len, 3);
-//         let reason_str = std::str::from_utf8(&bytes[9..9 + reason_len]).unwrap();
+//         let reason_str = std::str::from_utf8(&bytes[9..9 + reason_len]);
 //         assert_eq!(reason_str, "Bye");
 
 //         assert_eq!(bytes.len() % 4, 0);
@@ -344,21 +345,20 @@ pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
 //     ///Test del envío real usando un socket UDP local
 //     #[test]
 //     fn test_send_bye_over_udp() {
-//         let recv_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-//         let local_addr = recv_socket.local_addr().unwrap();
+//         let recv_socket = UdpSocket::bind("127.0.0.1:0");
+//         let local_addr = recv_socket.local_addr();
 
-//         let send_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+//         let send_socket = UdpSocket::bind("127.0.0.1:0");
 
 //         send_bye(
 //             &send_socket,
 //             &local_addr.to_string(),
 //             0x10203040,
 //             Some("Test".into()),
-//         )
-//         .unwrap();
+//         );
 
 //         let mut buf = [0u8; 1500];
-//         let (size, _) = recv_socket.recv_from(&mut buf).unwrap();
+//         let (size, _) = recv_socket.recv_from(&mut buf);
 //         let received = &buf[..size];
 
 //         assert!(RtcpPacket::is_rtcp(received));

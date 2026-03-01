@@ -89,19 +89,19 @@ impl SrPacket {
 
         let mut idx = 4;
 
-        let ssrc = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let ssrc = u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] });
         idx += 4;
 
-        let ntp_timestamp = u64::from_be_bytes(bytes[idx..idx + 8].try_into().unwrap_or([0; 8]));
+        let ntp_timestamp = u64::from_be_bytes(match bytes[idx..idx + 8].try_into() { Ok(b) => b, Err(_) => [0; 8] });
         idx += 8;
 
-        let rtp_timestamp = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let rtp_timestamp = u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] });
         idx += 4;
 
-        let packet_count = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let packet_count = u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] });
         idx += 4;
 
-        let octet_count = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let octet_count = u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] });
         idx += 4;
 
         let sender_info = RtcpSenderInfo {
@@ -119,17 +119,17 @@ impl SrPacket {
             }
 
             let rb = ReceptionReportBlock {
-                ssrc: u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4])),
+                ssrc: u32::from_be_bytes(match bytes[idx..idx + 4].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
                 fraction_lost: bytes[idx + 4],
                 cumulative_lost: (((bytes[idx + 5] as i32) << 16)
                     | ((bytes[idx + 6] as i32) << 8)
                     | (bytes[idx + 7] as i32)),
                 highest_seq: u32::from_be_bytes(
-                    bytes[idx + 8..idx + 12].try_into().unwrap_or([0; 4]),
+                    match bytes[idx + 8..idx + 12].try_into() { Ok(b) => b, Err(_) => [0; 4] },
                 ),
-                jitter: u32::from_be_bytes(bytes[idx + 12..idx + 16].try_into().unwrap_or([0; 4])),
-                lsr: u32::from_be_bytes(bytes[idx + 16..idx + 20].try_into().unwrap_or([0; 4])),
-                dlsr: u32::from_be_bytes(bytes[idx + 20..idx + 24].try_into().unwrap_or([0; 4])),
+                jitter: u32::from_be_bytes(match bytes[idx + 12..idx + 16].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
+                lsr: u32::from_be_bytes(match bytes[idx + 16..idx + 20].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
+                dlsr: u32::from_be_bytes(match bytes[idx + 20..idx + 24].try_into() { Ok(b) => b, Err(_) => [0; 4] }),
             };
 
             reports.push(rb);

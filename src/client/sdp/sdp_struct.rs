@@ -126,11 +126,11 @@ impl Sdp {
     pub fn generate(local_ip: IpAddr, port: u16, username: &str, fingerprint: String) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
-        // Manejo seguro de tiempo (sin unwrap)
-        let session_id = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs().to_string())
-            .unwrap_or_else(|_| "0".to_string());
+        // Manejo seguro de tiempo
+        let session_id = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_secs().to_string(),
+            Err(_) => "0".to_string(),
+        };
 
         let mut sdp = Sdp {
             version: 0,

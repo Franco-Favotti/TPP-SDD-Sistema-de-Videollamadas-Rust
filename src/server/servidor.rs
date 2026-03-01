@@ -329,7 +329,10 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             if can_call {
                 if let Some(caller) = users_guard.get(&from) {
-                    let caller_sdp = caller.sdp.clone().unwrap_or_else(|| "".to_string());
+                    let caller_sdp = match caller.sdp.clone() {
+                        Some(sdp) => sdp,
+                        None => "".to_string(),
+                    };
 
                     if let Some(u) = users_guard.get_mut(&from) {
                         u.status = UserStatus::Busy;

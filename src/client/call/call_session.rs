@@ -62,16 +62,18 @@ impl CallSession {
         {
             let mut ps = secure_lock(&peer_state);
 
-            ps.add_peer(
+            let _ = match ps.add_peer(
                 &remote_sdp,
                 sctp_rx_tx,
                 sctp_manager.clone(),  // ← MISMO manager
                 peer_state.clone(),
-            )
-            .unwrap_or_else(|e| {
-                logger.error(format!("[CallSession] Error agregando peer inicial: {}", e));
-                crate::client::peer::PeerId("error".to_string())
-            });
+            ) {
+                Ok(id) => id,
+                Err(e) => {
+                    logger.error(format!("[CallSession] Error agregando peer inicial: {}", e));
+                    crate::client::peer::PeerId("error".to_string())
+                }
+            };
             
         }
 
@@ -122,11 +124,9 @@ impl CallSession {
         self.engine.send_bye();
         self.engine.camera_control.stop_camera();
         self.engine.running.store(false, Ordering::SeqCst);
-        self.peer_state
-            .lock()
-            .unwrap()
+        secure_lock(&self.peer_state)
             .disconnect_from_all_peers();
-        self.engine.decoders.lock().unwrap().clear();
-        *self.engine.remote_ssrc.lock().unwrap() = None;
+        secure_lock(&self.engine.decoders).clear();
+        *secure_lock(&self.engine.remote_ssrc) = None;
     }
 }

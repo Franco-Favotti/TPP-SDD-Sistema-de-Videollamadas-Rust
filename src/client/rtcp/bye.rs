@@ -10,7 +10,10 @@ pub struct ByePacket {
 impl ByePacket {
     ///Crea un paquete RTCP BYE listo para enviar
     pub fn new_bye(ssrc: u32, reason: Option<String>) -> Self {
-        let reason_bytes = reason.as_ref().map(|r| r.len() + 1).unwrap_or(0);
+        let reason_bytes = match reason.as_ref().map(|r| r.len() + 1) {
+            Some(len) => len,
+            None => 0,
+        };
 
         let total_bytes = 4 + 4 + reason_bytes;
 
@@ -54,7 +57,10 @@ impl ByePacket {
         let report_count = first & 0x1F;
         let length = u16::from_be_bytes([bytes[2], bytes[3]]);
 
-        let ssrc = u32::from_be_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
+        let ssrc = u32::from_be_bytes(match bytes[4..8].try_into() {
+            Ok(arr) => arr,
+            Err(_) => [0; 4],
+        });
 
         let mut reason = None;
         let mut offset: usize = 8;

@@ -108,10 +108,10 @@ impl SrtpContext {
         // Para AES-GCM SRTP: usamos las master keys directamente (32 bytes)
         // Y derivamos salts de 12 bytes para el nonce
 
-        let local_cipher =
-            Aes256Gcm::new_from_slice(&local_master_key).expect("Tamaño de clave local inválido");
-        let remote_cipher =
-            Aes256Gcm::new_from_slice(&remote_master_key).expect("Tamaño de clave remota inválido");
+        let local_cipher = Aes256Gcm::new_from_slice(&local_master_key)
+            .map_err(|e| format!("Clave local SRTP inválida ({} bytes): {}", local_master_key.len(), e))?;
+        let remote_cipher = Aes256Gcm::new_from_slice(&remote_master_key)
+            .map_err(|e| format!("Clave remota SRTP inválida ({} bytes): {}", remote_master_key.len(), e))?;
 
         // Para el salt, tomamos los primeros 12 bytes del master salt
         let local_salt_key = local_master_salt[..12].to_vec();
@@ -228,7 +228,10 @@ impl SrtpContext {
             .remote_cipher
             .decrypt(nonce_array, aad_payload)
             .map_err(|_| {
-                let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+                let max_seq = match self.remote_max_seq.get(&ssrc) {
+                    Some(seq) => *seq,
+                    None => 0,
+                };
                 self.logger
                     .error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━".to_string());
                 self.logger
@@ -278,8 +281,14 @@ impl SrtpContext {
     }
 
     fn estimate_roc(&self, ssrc: u32, seq: u16) -> u32 {
-        let roc = *self.remote_rocs.get(&ssrc).unwrap_or(&0);
-        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+        let roc = match self.remote_rocs.get(&ssrc) {
+            Some(r) => *r,
+            None => 0,
+        };
+        let max_seq = match self.remote_max_seq.get(&ssrc) {
+            Some(s) => *s,
+            None => 0,
+        };
 
         if max_seq < 32768 {
             if seq > 32768 + max_seq && roc > 0 {
@@ -293,8 +302,14 @@ impl SrtpContext {
     }
 
     fn update_roc(&mut self, ssrc: u32, seq: u16) {
-        let roc = *self.remote_rocs.get(&ssrc).unwrap_or(&0);
-        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+        let roc = match self.remote_rocs.get(&ssrc) {
+            Some(r) => *r,
+            None => 0,
+        };
+        let max_seq = match self.remote_max_seq.get(&ssrc) {
+            Some(s) => *s,
+            None => 0,
+        };
 
         if max_seq > 32768 && seq < max_seq - 32768 {
             self.remote_rocs.insert(ssrc, roc + 1);
@@ -316,7 +331,10 @@ impl SrtpContext {
 
     // ✅ NUEVO: Obtener ROC actual de un SSRC
     pub fn get_roc(&self, ssrc: u32) -> u32 {
-        *self.remote_rocs.get(&ssrc).unwrap_or(&0)
+        match self.remote_rocs.get(&ssrc) {
+            Some(r) => *r,
+            None => 0,
+        }
     }
 
     // ✅ NUEVO: Forzar incremento de ROC (para recovery)
@@ -340,7 +358,10 @@ impl SrtpContext {
     // ✅ NUEVO: Obtener información de debug
     pub fn debug_info(&self, ssrc: u32) -> String {
         let roc = self.get_roc(ssrc);
-        let max_seq = *self.remote_max_seq.get(&ssrc).unwrap_or(&0);
+        let max_seq = match self.remote_max_seq.get(&ssrc) {
+            Some(seq) => *seq,
+            None => 0,
+        };
         format!(
             "SSRC={} ROC={} max_seq={}",
             ssrc, roc, max_seq

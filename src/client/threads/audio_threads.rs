@@ -76,7 +76,10 @@ pub fn audio_capture_thread(
 
         logger.info(format!(
             "[AUDIO] Input dev: {:?}, Format: {:?}",
-            device.name().unwrap_or_default(),
+            match device.name() {
+                Ok(n) => n,
+                Err(_) => String::new(),
+            },
             sample_format
         ));
 

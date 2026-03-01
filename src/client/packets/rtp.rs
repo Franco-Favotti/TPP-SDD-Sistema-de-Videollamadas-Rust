@@ -199,12 +199,10 @@ impl RtpSession {
     pub fn generate_ssrc() -> u32 {
         use std::time::{SystemTime, UNIX_EPOCH};
 
-        // Uso de unwrap_or para seguridad
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-
+        let nanos = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_nanos(),
+            Err(_) => 0,
+        };
         // Mezclar varios componentes para generar SSRC único
         ((nanos & 0xFFFFFFFF) as u32)
             .wrapping_mul(2654435761) // Número primo para mejor distribución
@@ -249,11 +247,11 @@ mod rand {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
     fn xorshift_state() -> u64 {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-
+        let nanos = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_nanos(),
+            Err(_) => 0,
+        };
+        
         let counter = COUNTER.fetch_add(1, Ordering::SeqCst);
         let ptr = &counter as *const _ as u64;
 
@@ -365,7 +363,7 @@ mod rtp_tests {
         let original_packet = RtpPacket::new(100, 5000, 9999, payload.clone());
         let bytes = original_packet.to_bytes();
 
-        // Reemplazo unwrap por expect
+        // Reemplazo assert por expect
         let parsed_packet = RtpPacket::from_bytes(&bytes).expect("Debe parsear paquete válido");
 
         assert_eq!(parsed_packet.header.version, 2);

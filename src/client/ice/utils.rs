@@ -6,10 +6,10 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 pub fn generate_random_bytes<const N: usize>() -> [u8; N] {
     let mut result = [0u8; N];
 
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos(),
+        Err(_) => 0,
+    };
 
     let counter = COUNTER.fetch_add(1, Ordering::SeqCst);
     let ptr_addr = &result as *const _ as usize;

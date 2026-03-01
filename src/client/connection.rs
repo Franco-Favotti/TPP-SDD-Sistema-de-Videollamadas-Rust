@@ -47,7 +47,7 @@ impl Connection {
                         "[SDP] Advertencia: no se pudo obtener IP local. Usando 0.0.0.0"
                             .to_string(),
                     );
-                    "0.0.0.0".parse().expect("0.0.0.0 siempre válida")
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
                 }
             },
         };

@@ -1,4 +1,5 @@
 use crate::logger::Logger;
+use crate::sync_utils::secure_lock;
 use std::sync::{Arc, Mutex};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,17 +25,17 @@ impl SctpTransport {
     
     /// Marca el canal como listo después del handshake DTLS
     pub fn mark_ready(&self) {
-        *self.is_ready.lock().unwrap() = true;
+        *secure_lock(&self.is_ready) = true;
         self.logger.info("[SCTP Transport] Canal listo para transmitir".to_string());
     }
     
     /// Enviar datos SCTP (serán enviados por DTLS)
     pub fn send(&self, data: Vec<u8>) -> Result<(), String> {
-        if !*self.is_ready.lock().unwrap() {
+        if !*secure_lock(&self.is_ready) {
             return Err("Canal SCTP no está listo".to_string());
         }
         
-        let mut queue = self.outgoing_queue.lock().unwrap();
+        let mut queue = secure_lock(&self.outgoing_queue);
         
         const MAX_QUEUE_SIZE: usize = 500;
         
@@ -64,13 +65,13 @@ impl SctpTransport {
     
     /// Obtener datos pendientes para enviar por DTLS
     pub fn poll_outgoing(&self) -> Option<Vec<u8>> {
-        let result = self.outgoing_queue.lock().unwrap().pop_front();
+        let result = secure_lock(&self.outgoing_queue).pop_front();
         
-        if result.is_some() {
+        if let Some(ref data) = result {
             self.logger.info(format!(
                 "[SCTP Transport] poll_outgoing devolvió {} bytes (quedan: {})",
-                result.as_ref().unwrap().len(),
-                self.outgoing_queue.lock().unwrap().len()
+                data.len(),
+                secure_lock(&self.outgoing_queue).len()
             ));
         } else {
             self.has_pending.store(false, Ordering::Release);
@@ -92,7 +93,7 @@ impl SctpTransport {
     }
 
     pub fn push_front(&self, data: Vec<u8>) {
-        let mut queue = self.outgoing_queue.lock().unwrap();
+        let mut queue = secure_lock(&self.outgoing_queue);
         queue.push_front(data);
         self.has_pending.store(true, Ordering::Release);
         

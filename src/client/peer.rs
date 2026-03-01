@@ -187,8 +187,13 @@ impl PeerState {
                                 remote_ufrag
                             ));
 
-                            let dtls_socket = socket.try_clone()
-                                .expect("No se pudo clonar el socket");
+                            let dtls_socket = match socket.try_clone() {
+                                Ok(s) => s,
+                                Err(e) => {
+                                    logger_clone.error(format!("[DTLS] No se pudo clonar el socket: {}", e));
+                                    return;
+                                }
+                            };
                             
                             let is_client = ice_agent_clone.local_sdp.ice_ufrag > remote_ufrag;
                             
@@ -391,7 +396,7 @@ impl PeerState {
 
                                             logger_clone.info("[DTLS] Contextos SRTP send/recv inicializados".to_string());
 
-                                            /*let mut ctx_lock = srtp_context_clone.lock().unwrap();
+                                            /*let mut ctx_lock = srtp_context_clone.lock();
                                             *ctx_lock = Some(context);*/
                                             
                                             /*logger_clone.info(
@@ -685,7 +690,7 @@ impl PeerState {
                     }
                 }
             })
-            .expect("Failed to spawn DTLS thread");
+            .map_err(|e| Error::CriticalIO(format!("No se pudo lanzar el thread DTLS: {}", e)))?;
 
         Ok(peer_id)
     }

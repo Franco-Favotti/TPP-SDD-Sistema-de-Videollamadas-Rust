@@ -236,9 +236,9 @@ impl eframe::App for GuiApp {
                         }
 
                         if self.user_list_screen.is_none() {
-                            let u = self.username.as_ref().unwrap().clone();
-                            let sc = self.server_client.clone().unwrap();
-                            self.user_list_screen = Some(UserListScreen::new(u, &self.server_addr, sc, self.logger.clone()));
+                            if let (Some(u), Some(sc)) = (self.username.clone(), self.server_client.clone()) {
+                                self.user_list_screen = Some(UserListScreen::new(u, &self.server_addr, sc, self.logger.clone()));
+                            }
                         }
 
                         if let Some(screen) = &mut self.user_list_screen {
