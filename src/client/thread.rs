@@ -86,7 +86,7 @@ pub fn rtp_sender_thread(
                 match socket_sctp.send_to(&bytes, addr) {
                     Ok(_) => {
                         sctp_sent += 1;
-                        if sctp_sent % 500 == 0 {
+                        if sctp_sent.is_multiple_of(500) {
                             logger_sctp
                                 .info(format!("[SCTP SENDER] {} chunks enviados", sctp_sent));
                         }
@@ -252,7 +252,7 @@ pub fn rtp_sender_thread(
         }
 
         stats_counter += 1;
-        if stats_counter % 2000 == 0 {
+        if stats_counter.is_multiple_of(2000) {
             let total = rtcp_queue.len() + audio_queue.len() + video_queue.len();
 
             if total > 30 || sctp_blocked > 0 {

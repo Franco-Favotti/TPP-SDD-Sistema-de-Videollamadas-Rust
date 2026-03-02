@@ -41,7 +41,7 @@ impl SctpTransport {
         const MAX_QUEUE_SIZE: usize = 500;
 
         if queue.len() >= MAX_QUEUE_SIZE {
-            if queue.len() % 100 == 0 {
+            if queue.len().is_multiple_of(100) {
                 self.logger.info(format!(
                     "[SCTP Transport] Cola en {} elementos (máx: {})",
                     queue.len(),

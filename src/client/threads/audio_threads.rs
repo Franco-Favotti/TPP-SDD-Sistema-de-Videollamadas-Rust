@@ -260,8 +260,10 @@ pub fn rtp_handler_audio_thread(
                 if let Some(peer) = state.get_peer_by_addr_mut(&addr) {
                     peer.ssrcs.insert(ssrc);
 
-                    let stats = peer.remote_stats.entry(ssrc).or_insert_with(|| {
-                        RemoteRtcpStats {
+                    let stats = peer
+                        .remote_stats
+                        .entry(ssrc)
+                        .or_insert_with(|| RemoteRtcpStats {
                             base_seq: seq as u32,
                             highest_seq: seq as u32,
                             packets_received: 0,
@@ -273,8 +275,7 @@ pub fn rtp_handler_audio_thread(
                             clock_rate: 48_000,
                             first_arrival: arrival,
                             first_rtp_timestamp: timestamp,
-                        }
-                    });
+                        });
 
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
@@ -285,17 +286,13 @@ pub fn rtp_handler_audio_thread(
                             let current_roc = ctx.get_roc(ssrc);
 
                             // Detectar rollover natural
-                            let rollover_detected =
-                                max_seq_16bit > 60000 && seq < 5000;
+                            let rollover_detected = max_seq_16bit > 60000 && seq < 5000;
 
                             if rollover_detected {
                                 let new_roc = ctx.increment_roc(ssrc);
                                 logger.info(format!(
                                     "[SRTP AUDIO] ROLLOVER natural: {} → {} | ROC {} → {}",
-                                    max_seq_16bit,
-                                    seq,
-                                    current_roc,
-                                    new_roc
+                                    max_seq_16bit, seq, current_roc, new_roc
                                 ));
                             }
 
@@ -310,16 +307,13 @@ pub fn rtp_handler_audio_thread(
 
                                     logger.error(format!(
                                         "[SRTP AUDIO FAIL] count={} seq={} max_seq={}",
-                                        peer.srtp_auth_failures,
-                                        seq,
-                                        max_seq_16bit
+                                        peer.srtp_auth_failures, seq, max_seq_16bit
                                     ));
 
                                     // Recovery en 50 fallos
                                     if peer.srtp_auth_failures == 50 {
                                         logger.error(
-                                            "[SRTP AUDIO] 50 fallos - intentando ROC+1"
-                                                .to_string(),
+                                            "[SRTP AUDIO] 50 fallos - intentando ROC+1".to_string(),
                                         );
 
                                         let new_roc = ctx.increment_roc(ssrc);
@@ -334,10 +328,7 @@ pub fn rtp_handler_audio_thread(
                                         let retry_header = retry_pkt.header.to_bytes();
 
                                         if ctx
-                                            .unprotect_rtp(
-                                                &mut retry_pkt.payload,
-                                                &retry_header,
-                                            )
+                                            .unprotect_rtp(&mut retry_pkt.payload, &retry_header)
                                             .is_ok()
                                         {
                                             logger.info(
