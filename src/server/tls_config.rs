@@ -36,3 +36,15 @@ pub fn create_tls_acceptor(
     logger.info("[TLS] Configuración TLS cargada exitosamente".to_string());
     Ok(acceptor)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_create_tls_acceptor_missing_files() {
+        let logger = Logger::new("tls_test", false).unwrap();
+        let result = create_tls_acceptor("non_existent_cert.pem", "non_existent_key.pem", &logger);
+        assert!(result.is_err());
+    }
+}

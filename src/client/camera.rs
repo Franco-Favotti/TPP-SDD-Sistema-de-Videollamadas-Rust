@@ -40,6 +40,10 @@ impl VideoConfig {
         }
     }
 
+    pub fn capture_frame(&self) -> Result<RgbFrame, String> {
+        Err("No implementado".to_string())
+    }
+
     #[inline]
     pub fn rtp_timestamp_step(&self) -> u32 {
         Self::CLOCK_RATE / self.fps
@@ -163,7 +167,7 @@ fn try_camera(index: CameraIndex, resolution: Resolution, logger: &Logger) -> Op
     }
 }
 
-pub fn rgb_to_i420(frame: &RgbFrame) -> Vec<u8> {
+pub fn rgb_to_i420(frame: &RgbFrame) -> Result<Vec<u8>, String> {
     let w = frame.width;
     let h = frame.height;
     let rgb = frame.buffer.clone();
@@ -179,7 +183,7 @@ pub fn rgb_to_i420(frame: &RgbFrame) -> Vec<u8> {
         YuvStandardMatrix::Bt601,
         yuv::YuvConversionMode::Balanced,
     )
-    .unwrap();
+    .map_err(|e| format!("Error convirtiendo RGB a YUV420: {:?}", e))?;
 
     let mut out = Vec::with_capacity((w * h * 3 / 2) as usize);
 
@@ -195,10 +199,10 @@ pub fn rgb_to_i420(frame: &RgbFrame) -> Vec<u8> {
         BufferStoreMut::Borrowed(slice) => out.extend_from_slice(slice),
         BufferStoreMut::Owned(vec) => out.extend_from_slice(vec),
     }
-    out
+    Ok(out)
 }
 
-pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
+pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> Result<RgbFrame, String> {
     let planes = decoded.planes();
     let y_plane = planes.y;
     let y_stride = planes.y_stride();
@@ -210,7 +214,7 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
             uv_planes.v,
             uv_planes.v_stride(),
         ),
-        _ => panic!("Formato UV no soportado (entrelazado)"),
+        _ => return Err("Formato UV no soportado (entrelazado)".to_string()),
     };
 
     let y_stride_u32 = y_stride as u32;
@@ -239,14 +243,14 @@ pub fn i420_to_rgb_vpx(decoded: &YUVImageData<'_, u8>, ssrc: u32) -> RgbFrame {
         yuv::YuvRange::Limited,
         yuv::YuvStandardMatrix::Bt601,
     )
-    .expect("Error convirtiendo YUV a RGB");
+    .map_err(|e| format!("Error convirtiendo YUV a RGB: {:?}", e))?;
 
-    RgbFrame {
+    Ok(RgbFrame {
         buffer: rgb.into(),
         width,
         height,
         ssrc: Some(ssrc),
-    }
+    })
 }
 
 pub fn start_camera(
@@ -303,10 +307,13 @@ pub fn start_camera(
     let mut hardware_errors = 0;
 
     while call_running.load(Ordering::SeqCst) {
-        let cam_ref = cam_ref.as_mut().unwrap();
+        let cam = match cam_ref.as_mut() {
+            Some(c) => c,
+            None => break,
+        };
         let is_running = controller.is_running();
 
-        let raw_frame_result = cam_ref.frame();
+        let raw_frame_result = cam.frame();
 
         let data: Arc<[u8]> = if is_running {
             match raw_frame_result {

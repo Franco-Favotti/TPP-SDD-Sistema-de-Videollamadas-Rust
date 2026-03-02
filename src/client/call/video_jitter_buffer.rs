@@ -18,10 +18,6 @@ fn seq_less_than(a: u16, b: u16) -> bool {
     diff < 32768
 }
 
-fn seq_greater_than(a: u16, b: u16) -> bool {
-    !seq_less_than(a, b) && a != b
-}
-
 fn seq_distance(from: u16, to: u16) -> u16 {
     to.wrapping_sub(from)
 }
@@ -68,19 +64,19 @@ pub struct FrameBucket {
     first_arrival: Instant,
 }
 
-pub struct JitterBuffer {
+pub struct VideoJitterBuffer {
     frames: HashMap<(u32, u32), FrameBucket>,
     timeout: Duration,
     ordered_timestamps: VecDeque<(u32, u32)>,
     last_emitted_ts: HashMap<u32, u32>,
     frames_emitted: HashMap<u32, u32>,
     next_expected_seq: HashMap<u32, u16>,
-    last_emitted_end_seq: HashMap<u32, u16>,
+    last_emitted_end_seq: HashMap<u32, u16>, // FIX SRTP
     max_frames_in_buffer: usize,
     max_packets_per_frame: usize,
 }
 
-impl JitterBuffer {
+impl VideoJitterBuffer {
     pub fn new(timeout_ms: u64) -> Self {
         Self {
             frames: HashMap::new(),
@@ -90,7 +86,7 @@ impl JitterBuffer {
             frames_emitted: HashMap::new(),
             next_expected_seq: HashMap::new(),
             last_emitted_end_seq: HashMap::new(),
-            max_frames_in_buffer: 50, // Aumentado para mayor tolerancia
+            max_frames_in_buffer: 50,
             max_packets_per_frame: 600,
         }
     }
@@ -100,20 +96,17 @@ impl JitterBuffer {
         let seq = pkt.header.sequence_number;
         let key = (ssrc, ts);
 
+        // FIX SRTP: descartar paquetes viejos
+        if let Some(last_end) = self.last_emitted_end_seq.get(&ssrc) {
+            if !seq_less_than(*last_end, seq) {
+                return;
+            }
+        }
+
         if self.frames.len() >= self.max_frames_in_buffer {
             self.cleanup_oldest_frame();
         }
 
-        self.next_expected_seq.entry(ssrc).or_insert(seq);
-
-        if let Some(expected_seq) = self.next_expected_seq.get(&ssrc) {
-            if seq_greater_than(seq, *expected_seq) && seq_distance(*expected_seq, seq) > 1000 {
-                self.flush_ssrc(ssrc);
-                self.next_expected_seq.insert(ssrc, seq.wrapping_sub(1));
-            }
-        }
-
-        let is_new = !self.frames.contains_key(&key);
         let bucket = self.frames.entry(key).or_insert_with(|| FrameBucket {
             packets: BTreeMap::new(),
             has_marker: false,
@@ -122,7 +115,11 @@ impl JitterBuffer {
             first_arrival: Instant::now(),
         });
 
-        if bucket.first_seq.is_none() || seq_less_than(seq, bucket.first_seq.unwrap()) {
+        let first_seq = match bucket.first_seq {
+            Some(s) => s,
+            None => seq,
+        };
+        if bucket.first_seq.is_none() || seq_less_than(seq, first_seq) {
             bucket.first_seq = Some(seq);
         }
 
@@ -136,10 +133,9 @@ impl JitterBuffer {
         if pkt.header.marker {
             bucket.has_marker = true;
             bucket.last_seq = Some(seq);
-            self.next_expected_seq.insert(ssrc, seq.wrapping_add(1));
         }
 
-        if is_new {
+        if !self.ordered_timestamps.contains(&key) {
             self.ordered_timestamps.push_back(key);
         }
     }
@@ -156,13 +152,24 @@ impl JitterBuffer {
             }
 
             if let (Some(first), Some(last)) = (bucket.first_seq, bucket.last_seq) {
-                let expected_packets = seq_span(first, last) as usize;
-                let received_packets = bucket.packets.len();
+                // FIX SRTP: no permitir volver atrás
+                if let Some(prev_end) = self.last_emitted_end_seq.get(&ssrc) {
+                    if !seq_less_than(*prev_end, first) {
+                        rejected_keys.push(*key);
+                        continue;
+                    }
+                }
 
-                if received_packets != expected_packets {
+                let expected_packets = seq_span(first, last) as usize;
+
+                let is_complete = bucket.packets.len() == expected_packets;
+                let timed_out = bucket.first_arrival.elapsed() > self.timeout;
+
+                if !is_complete && !timed_out {
                     continue;
                 }
-                if !has_continuous_sequence(bucket) {
+
+                if !has_continuous_sequence(bucket) && !timed_out {
                     continue;
                 }
 
@@ -170,7 +177,6 @@ impl JitterBuffer {
                     if is_valid_vp8_start(&first_pkt.payload) {
                         candidates.push((ssrc, timestamp));
                     } else {
-                        println!("[JITTER WARN] Frame SSRC {} TS {} rechazado: Header VP8 inválido (Posible pérdida de inicio)", ssrc, timestamp);
                         rejected_keys.push(*key);
                     }
                 }
@@ -190,28 +196,23 @@ impl JitterBuffer {
         let (ssrc, timestamp) = candidates[0];
         let key = (ssrc, timestamp);
 
-        if let Some(bucket) = self.frames.remove(&key) {
-            let count = self.frames_emitted.entry(ssrc).or_insert(0);
-            *count += 1;
-            self.last_emitted_ts.insert(ssrc, timestamp);
-            self.ordered_timestamps.retain(|k| k != &key);
+        let bucket = self.frames.remove(&key)?;
+        self.ordered_timestamps.retain(|k| k != &key);
 
-            let current_start_seq = bucket.first_seq.unwrap();
-            let current_end_seq = bucket.last_seq.unwrap();
+        let start_seq = bucket.first_seq?;
+        let end_seq = bucket.last_seq?;
 
-            let is_discontinuous = if let Some(last_end) = self.last_emitted_end_seq.get(&ssrc) {
-                let distance = seq_distance(*last_end, current_start_seq);
-                distance != 1
-            } else {
-                true
-            };
+        let discontinuity = match self.last_emitted_end_seq.get(&ssrc) {
+            Some(prev) => seq_distance(*prev, start_seq) != 1,
+            None => true,
+        };
 
-            self.last_emitted_end_seq.insert(ssrc, current_end_seq);
-            let frame_data = assemble_frame(ssrc, bucket).1;
-            return Some((ssrc, frame_data, is_discontinuous));
-        }
+        self.last_emitted_end_seq.insert(ssrc, end_seq);
+        self.last_emitted_ts.insert(ssrc, timestamp);
+        *self.frames_emitted.entry(ssrc).or_insert(0) += 1;
 
-        None
+        let frame = assemble_frame(ssrc, bucket).1;
+        Some((ssrc, frame, discontinuity))
     }
 
     fn cleanup_oldest_frame(&mut self) {
@@ -234,30 +235,6 @@ impl JitterBuffer {
         for key in to_remove {
             self.frames.remove(&key);
             self.ordered_timestamps.retain(|k| k != &key);
-        }
-    }
-
-    pub fn stats(&self) -> JitterBufferStats {
-        let total_frames = self.frames.len();
-        let mut total_packets = 0;
-        let mut complete_frames = 0;
-
-        for bucket in self.frames.values() {
-            total_packets += bucket.packets.len();
-            if bucket.has_marker {
-                if let (Some(first), Some(last)) = (bucket.first_seq, bucket.last_seq) {
-                    let expected = seq_span(first, last) as usize;
-                    if bucket.packets.len() == expected {
-                        complete_frames += 1;
-                    }
-                }
-            }
-        }
-
-        JitterBufferStats {
-            total_frames,
-            complete_frames,
-            total_packets,
         }
     }
 
@@ -292,4 +269,92 @@ fn assemble_frame(ssrc: u32, bucket: FrameBucket) -> (u32, Vec<u8>) {
         data.extend_from_slice(&pkt.payload);
     }
     (ssrc, data)
+}
+
+#[cfg(test)]
+mod video_jitter_buffer_tests {
+    use super::*;
+    use crate::client::packets::rtp::RtpPacket;
+
+    fn create_rtp_packet(
+        seq: u16,
+        ts: u32,
+        ssrc: u32,
+        marker: bool,
+        payload: Vec<u8>,
+    ) -> RtpPacket {
+        let mut pkt = RtpPacket::new(seq, ts, ssrc, payload);
+        pkt.header.marker = marker;
+        pkt
+    }
+
+    #[test]
+    fn test_seq_helpers() {
+        assert_eq!(seq_span(10, 15), 6);
+        assert_eq!(seq_span(65530, 5), 12);
+
+        assert!(seq_less_than(10, 20));
+        assert!(seq_less_than(65530, 5));
+        assert!(!seq_less_than(20, 10));
+
+        assert_eq!(seq_distance(10, 20), 10);
+        assert_eq!(seq_distance(65530, 5), 11);
+    }
+
+    #[test]
+    fn test_is_valid_vp8_start() {
+        let mut kf = vec![0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a, 0x00, 0x00, 0x00, 0x00];
+        assert!(is_valid_vp8_start(&kf));
+
+        let kf_short = vec![0x00, 0x00, 0x00, 0x9d, 0x01, 0x2a];
+        assert!(!is_valid_vp8_start(&kf_short));
+
+        kf[3] = 0x9e;
+        assert!(!is_valid_vp8_start(&kf));
+
+        let nkf = vec![0x01, 0x00, 0x00];
+        assert!(is_valid_vp8_start(&nkf));
+    }
+
+    #[test]
+    fn test_video_jitter_buffer_insert_and_get() {
+        let mut jb = VideoJitterBuffer::new(100);
+
+        let payload1 = vec![0x01, 0x11, 0x22];
+        let pkt1 = create_rtp_packet(100, 5000, 1234, false, payload1.clone());
+
+        let payload2 = vec![0x33, 0x44];
+        let pkt2 = create_rtp_packet(101, 5000, 1234, true, payload2.clone());
+
+        jb.insert(1234, pkt1);
+        assert!(jb.get_frame_ready().is_none());
+
+        jb.insert(1234, pkt2);
+
+        let frame_ready = jb.get_frame_ready();
+        assert!(frame_ready.is_some());
+        let (ssrc, data, is_discontinuous) = frame_ready.unwrap();
+        assert_eq!(ssrc, 1234);
+        assert!(is_discontinuous);
+
+        let mut expected_data = payload1;
+        expected_data.extend_from_slice(&payload2);
+        assert_eq!(data, expected_data);
+    }
+
+    #[test]
+    fn test_video_jitter_buffer_flush_reset() {
+        let mut jb = VideoJitterBuffer::new(100);
+
+        let pkt1 = create_rtp_packet(100, 5000, 1234, true, vec![0x01, 0x11, 0x22]);
+        jb.insert(1234, pkt1);
+
+        jb.flush_ssrc(1234);
+        assert!(jb.frames.is_empty());
+
+        let pkt2 = create_rtp_packet(101, 6000, 5678, true, vec![0x01, 0x11, 0x22]);
+        jb.insert(5678, pkt2);
+        jb.reset();
+        assert!(jb.frames.is_empty());
+    }
 }

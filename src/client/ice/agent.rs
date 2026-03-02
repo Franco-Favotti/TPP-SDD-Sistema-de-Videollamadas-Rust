@@ -1,5 +1,6 @@
 use crate::client::sdp::Sdp;
 use crate::errors::Error;
+use crate::sync_utils::secure_lock;
 use crate::{
     client::ice::{
         candidate::{CandidatePair, CheckState},
@@ -9,7 +10,7 @@ use crate::{
     logger::Logger,
 };
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
@@ -55,20 +56,13 @@ impl IceAgent {
         })
     }
 
-    fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-        match mutex.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-
     pub fn set_stun_response_channel(&self, rx: std::sync::mpsc::Receiver<Vec<u8>>) {
-        let mut guard = Self::secure_lock(&self.stun_response_rx);
+        let mut guard = secure_lock(&self.stun_response_rx);
         *guard = Some(rx);
     }
 
     pub fn generate_candidate_pairs(&self) -> Result<(), Error> {
-        let mut pairs = Self::secure_lock(&self.candidate_pairs);
+        let mut pairs = secure_lock(&self.candidate_pairs);
         pairs.clear();
 
         for local in &self.local_sdp.candidates {
@@ -108,14 +102,14 @@ impl IceAgent {
 
     pub fn start_connectivity_checks(&self) -> Result<(), Error> {
         {
-            let mut state = Self::secure_lock(&self.state);
+            let mut state = secure_lock(&self.state);
             *state = IceState::Checking;
         }
 
         self.logger
             .info("[ICE] Iniciando connectivity checks...".to_string());
 
-        let pairs = Self::secure_lock(&self.candidate_pairs).clone();
+        let pairs = secure_lock(&self.candidate_pairs).clone();
 
         for (i, pair) in pairs.iter().enumerate() {
             self.logger.info(format!(
@@ -128,11 +122,11 @@ impl IceAgent {
                     self.logger.info(format!("[ICE] Par {} funciona", i));
 
                     {
-                        let mut state = Self::secure_lock(&self.state);
+                        let mut state = secure_lock(&self.state);
                         *state = IceState::Connected;
                     }
                     {
-                        let mut selected = Self::secure_lock(&self.selected_pair);
+                        let mut selected = secure_lock(&self.selected_pair);
                         *selected = Some(pair.clone());
                     }
                     return Ok(());
@@ -145,7 +139,7 @@ impl IceAgent {
         }
 
         {
-            let mut state = Self::secure_lock(&self.state);
+            let mut state = secure_lock(&self.state);
             *state = IceState::Failed;
         }
 
@@ -171,7 +165,7 @@ impl IceAgent {
         self.logger
             .info(format!("[ICE] Enviado {} bytes a {}", n, remote_addr));
 
-        let rx_guard = Self::secure_lock(&self.stun_response_rx);
+        let rx_guard = secure_lock(&self.stun_response_rx);
         let rx = rx_guard
             .as_ref()
             .ok_or_else(|| Error::ConnectionFailed("Canal STUN no configurado".to_string()))?;
@@ -207,7 +201,7 @@ impl IceAgent {
     }
 
     pub fn get_selected_socket(&self) -> Result<Arc<UdpSocket>, Error> {
-        let guard = Self::secure_lock(&self.selected_pair);
+        let guard = secure_lock(&self.selected_pair);
         if guard.is_none() {
             return Err(Error::ConnectionFailed(
                 "No hay par de candidatos seleccionado".to_string(),
@@ -217,7 +211,7 @@ impl IceAgent {
     }
 
     pub fn get_remote_addr(&self) -> Result<SocketAddr, Error> {
-        let guard = Self::secure_lock(&self.selected_pair);
+        let guard = secure_lock(&self.selected_pair);
         guard
             .as_ref()
             .map(|p| SocketAddr::new(p.remote.address, p.remote.port))
@@ -284,7 +278,7 @@ mod ice_agent_tests {
         let logger = create_test_logger();
 
         let agent = IceAgent::new_with_socket(local_sdp, remote_sdp, true, socket, logger).unwrap();
-        let state = IceAgent::secure_lock(&agent.state);
+        let state = secure_lock(&agent.state);
         assert!(matches!(*state, IceState::New));
     }
 
@@ -299,7 +293,7 @@ mod ice_agent_tests {
         let result = agent.generate_candidate_pairs();
 
         assert!(result.is_ok());
-        let pairs = IceAgent::secure_lock(&agent.candidate_pairs);
+        let pairs = secure_lock(&agent.candidate_pairs);
         assert!(!pairs.is_empty());
     }
 

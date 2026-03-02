@@ -1,4 +1,4 @@
-use crate::client::rtcp::rtcp::{RtcpHeader, RtcpPacketType};
+use crate::client::rtcp::packet::{RtcpHeader, RtcpPacketType};
 
 #[derive(Debug, Clone)]
 pub struct ByePacket {
@@ -10,7 +10,13 @@ pub struct ByePacket {
 impl ByePacket {
     ///Crea un paquete RTCP BYE listo para enviar
     pub fn new_bye(ssrc: u32, reason: Option<String>) -> Self {
-        let reason_bytes = reason.as_ref().map(|r| r.len() + 1).unwrap_or(0);
+        let reason_bytes = {
+            let mut l = 0;
+            if let Some(r) = &reason {
+                l = r.len() + 1;
+            }
+            l
+        };
 
         let total_bytes = 4 + 4 + reason_bytes;
 
@@ -54,7 +60,11 @@ impl ByePacket {
         let report_count = first & 0x1F;
         let length = u16::from_be_bytes([bytes[2], bytes[3]]);
 
-        let ssrc = u32::from_be_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
+        let ssrc = {
+            let mut b = [0; 4];
+            b.copy_from_slice(&bytes[4..8]);
+            u32::from_be_bytes(b)
+        };
 
         let mut reason = None;
         let mut offset: usize = 8;
@@ -107,5 +117,30 @@ impl ByePacket {
             }
         }
         bytes
+    }
+}
+
+#[cfg(test)]
+mod bye_tests {
+    use super::*;
+
+    #[test]
+    fn test_bye_packet_new() {
+        let packet = ByePacket::new_bye(1234, Some("Leaving".to_string()));
+        assert_eq!(packet.ssrc, 1234);
+        assert_eq!(packet.reason, Some("Leaving".to_string()));
+        assert_eq!(packet.header.version, 2);
+        assert_eq!(packet.header.report_count, 1);
+        assert!(matches!(packet.header.packet_type, RtcpPacketType::Bye));
+    }
+
+    #[test]
+    fn test_bye_packet_to_from_bytes() {
+        let original = ByePacket::new_bye(5678, Some("Test Reason".to_string()));
+        let bytes = original.to_bytes();
+        let decoded = ByePacket::from_bytes(&bytes);
+
+        assert_eq!(decoded.ssrc, 5678);
+        assert_eq!(decoded.reason, Some("Test Reason".to_string()));
     }
 }

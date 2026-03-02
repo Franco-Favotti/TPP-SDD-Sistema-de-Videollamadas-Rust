@@ -215,7 +215,7 @@ impl ServerMessage {
 
             ServerMessage::UserListResponse { users } => {
                 buffer.push(MessageType::UserListResponse.to_u8());
-                let count = users.len() as u16;
+                let count: u16 = users.len().min(u16::MAX as usize) as u16;
                 buffer.extend_from_slice(&count.to_be_bytes());
                 for (username, status) in users {
                     write_string(&mut buffer, username);
@@ -395,9 +395,9 @@ impl ServerMessage {
 
 fn write_string(buffer: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
-    let len = bytes.len() as u16;
+    let len: u16 = bytes.len().min(u16::MAX as usize) as u16;
     buffer.extend_from_slice(&len.to_be_bytes());
-    buffer.extend_from_slice(bytes);
+    buffer.extend_from_slice(&bytes[..len as usize]);
 }
 
 fn read_string(data: &[u8], cursor: &mut usize) -> io::Result<String> {
@@ -425,7 +425,6 @@ fn read_string(data: &[u8], cursor: &mut usize) -> io::Result<String> {
 }
 
 // ===== Tests =====
-/*
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,18 +445,17 @@ mod tests {
     fn test_register_message_serialization() {
         let msg = ServerMessage::Register {
             username: "alice".to_string(),
-            sdp: "v=0 o=alice...".to_string(),
+            password: "supersecretpassword1".to_string(),
         };
 
         let bytes = msg.to_bytes();
-        let decoded = ServerMessage::from_bytes(&bytes).unwrap();
+        let decoded = ServerMessage::from_bytes(&bytes);
 
-        match decoded {
-            ServerMessage::Register { username, sdp } => {
-                assert_eq!(username, "alice");
-                assert_eq!(sdp, "v=0 o=alice...");
-            }
-            _ => panic!("Wrong message type"),
+        if let Ok(ServerMessage::Register { username, password }) = decoded {
+            assert_eq!(username, "alice");
+            assert_eq!(password, "supersecretpassword1");
+        } else {
+            panic!("Wrong message type");
         }
     }
 
@@ -474,19 +472,19 @@ mod tests {
         };
 
         let bytes = msg.to_bytes();
-        let decoded = ServerMessage::from_bytes(&bytes).unwrap();
+        let decoded = ServerMessage::from_bytes(&bytes);
 
-        match decoded {
-            ServerMessage::UserListResponse {
-                users: decoded_users,
-            } => {
-                assert_eq!(decoded_users.len(), 3);
-                assert_eq!(decoded_users[0].0, "alice");
-                assert_eq!(decoded_users[0].1, UserStatus::Available);
-                assert_eq!(decoded_users[1].0, "bob");
-                assert_eq!(decoded_users[1].1, UserStatus::Busy);
-            }
-            _ => panic!("Wrong message type"),
+        if let Ok(ServerMessage::UserListResponse {
+            users: decoded_users,
+        }) = decoded
+        {
+            assert_eq!(decoded_users.len(), 3);
+            assert_eq!(decoded_users[0].0, "alice");
+            assert_eq!(decoded_users[0].1, UserStatus::Available);
+            assert_eq!(decoded_users[1].0, "bob");
+            assert_eq!(decoded_users[1].1, UserStatus::Busy);
+        } else {
+            panic!("Wrong message type");
         }
     }
 
@@ -498,8 +496,8 @@ mod tests {
         assert_eq!(bytes.len(), 1);
         assert_eq!(bytes[0], MessageType::GetUserList.to_u8());
 
-        let decoded = ServerMessage::from_bytes(&bytes).unwrap();
-        assert!(matches!(decoded, ServerMessage::GetUserList));
+        let decoded = ServerMessage::from_bytes(&bytes);
+        assert!(matches!(decoded, Ok(ServerMessage::GetUserList)));
     }
 
     #[test]
@@ -509,13 +507,12 @@ mod tests {
         };
 
         let bytes = msg.to_bytes();
-        let decoded = ServerMessage::from_bytes(&bytes).unwrap();
+        let decoded = ServerMessage::from_bytes(&bytes);
 
-        match decoded {
-            ServerMessage::Error { message } => {
-                assert_eq!(message, "Usuario no encontrado");
-            }
-            _ => panic!("Wrong message type"),
+        if let Ok(ServerMessage::Error { message }) = decoded {
+            assert_eq!(message, "Usuario no encontrado");
+        } else {
+            panic!("Wrong message type");
         }
     }
 
@@ -532,5 +529,45 @@ mod tests {
         let result = ServerMessage::from_bytes(&bytes);
         assert!(result.is_err());
     }
+
+    #[test]
+    fn test_login_message_serialization() {
+        let msg = ServerMessage::Login {
+            username: "bob".to_string(),
+            password: "pass".to_string(),
+            sdp: "v=0\r\no=- 0 0 IN IP4 127.0.0.1".to_string(),
+        };
+        let bytes = msg.to_bytes();
+        let decoded = ServerMessage::from_bytes(&bytes).unwrap();
+        if let ServerMessage::Login {
+            username,
+            password,
+            sdp,
+        } = decoded
+        {
+            assert_eq!(username, "bob");
+            assert_eq!(password, "pass");
+            assert_eq!(sdp, "v=0\r\no=- 0 0 IN IP4 127.0.0.1");
+        } else {
+            panic!("Wrong message type");
+        }
+    }
+
+    #[test]
+    fn test_accept_call_serialization() {
+        let msg = ServerMessage::AcceptCall {
+            from: "alice".to_string(),
+            to: "bob".to_string(),
+            sdp: "dummy_sdp".to_string(),
+        };
+        let bytes = msg.to_bytes();
+        let decoded = ServerMessage::from_bytes(&bytes).unwrap();
+        if let ServerMessage::AcceptCall { from, to, sdp } = decoded {
+            assert_eq!(from, "alice");
+            assert_eq!(to, "bob");
+            assert_eq!(sdp, "dummy_sdp");
+        } else {
+            panic!("Wrong message type");
+        }
+    }
 }
-*/

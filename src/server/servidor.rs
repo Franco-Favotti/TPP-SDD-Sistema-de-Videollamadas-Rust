@@ -4,7 +4,7 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Sender},
-        Arc, Mutex, MutexGuard,
+        Arc, Mutex,
     },
     thread,
     time::Duration,
@@ -14,6 +14,7 @@ use native_tls::{TlsAcceptor, TlsStream};
 
 use crate::server::storage;
 use crate::server::tls_config;
+use crate::sync_utils::secure_lock;
 use crate::{
     logger::Logger,
     server::protocol::{ServerMessage, UserInfo, UserStatus},
@@ -98,13 +99,6 @@ impl Server {
             }
         }
         Ok(())
-    }
-}
-
-fn secure_lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    match mutex.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
     }
 }
 
@@ -333,7 +327,10 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             if can_call {
                 if let Some(caller) = users_guard.get(&from) {
-                    let caller_sdp = caller.sdp.clone().unwrap_or_else(|| "".to_string());
+                    let caller_sdp = match caller.sdp.clone() {
+                        Some(sdp) => sdp,
+                        None => "".to_string(),
+                    };
 
                     if let Some(u) = users_guard.get_mut(&from) {
                         u.status = UserStatus::Busy;
@@ -350,7 +347,12 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                             from: from.clone(),
                             sdp: caller_sdp,
                         };
-                        let _ = target_sender.send(notification);
+                        if let Err(e) = target_sender.send(notification) {
+                            ctx.logger.error(format!(
+                                "[Servidor] Error notificando llamada a {}: {}",
+                                to, e
+                            ));
+                        }
                     }
                     drop(conn_guard);
 
@@ -382,7 +384,12 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
                     from: to.clone(),
                     sdp,
                 };
-                let _ = caller_sender.send(notification);
+                if let Err(e) = caller_sender.send(notification) {
+                    ctx.logger.error(format!(
+                        "[Servidor] Error notificando aceptación a {}: {}",
+                        from, e
+                    ));
+                }
             }
             Some(ServerMessage::Success {
                 message: "Llamada aceptada".to_string(),
@@ -401,7 +408,13 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             let conn_guard = secure_lock(ctx.connections);
             if let Some(caller_sender) = conn_guard.get(&from) {
-                let _ = caller_sender.send(ServerMessage::CallRejected { from: to.clone() });
+                if let Err(e) = caller_sender.send(ServerMessage::CallRejected { from: to.clone() })
+                {
+                    ctx.logger.error(format!(
+                        "[Servidor] Error notificando rechazo a {}: {}",
+                        from, e
+                    ));
+                }
             }
             drop(conn_guard);
 
@@ -427,9 +440,14 @@ fn process_message(message: ServerMessage, ctx: &mut ServerContext) -> Option<Se
 
             let conn_guard = secure_lock(ctx.connections);
             if let Some(other_sender) = conn_guard.get(&other_user) {
-                let _ = other_sender.send(ServerMessage::CallEnded {
+                if let Err(e) = other_sender.send(ServerMessage::CallEnded {
                     from: username.clone(),
-                });
+                }) {
+                    ctx.logger.error(format!(
+                        "[Servidor] Error notificando fin de llamada a {}: {}",
+                        other_user, e
+                    ));
+                }
             }
             drop(conn_guard);
 
@@ -523,4 +541,130 @@ fn send_message(
     stream.write_all(&data)?;
     stream.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use std::sync::mpsc::channel;
+
+    fn setup_context<'a>(
+        users: &'a Arc<Mutex<HashMap<String, UserInfo>>>,
+        connections: &'a Arc<Mutex<HashMap<String, Sender<ServerMessage>>>>,
+        current_user: &'a mut Option<String>,
+        peer_addr: &'a SocketAddr,
+        stream: &'a Sender<ServerMessage>,
+        logger: &'a Logger,
+    ) -> ServerContext<'a> {
+        ServerContext {
+            users,
+            connections,
+            current_user,
+            peer_addr,
+            stream,
+            logger,
+            max_users: 10,
+        }
+    }
+
+    #[test]
+    fn test_process_message_get_user_list() {
+        let users = Arc::new(Mutex::new(HashMap::new()));
+        let connections = Arc::new(Mutex::new(HashMap::new()));
+        let mut current_user = None;
+        let peer_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+        let (tx, _rx) = channel();
+        let logger = Logger::new("test_get_user_list", false).unwrap();
+
+        let mut ctx = setup_context(
+            &users,
+            &connections,
+            &mut current_user,
+            &peer_addr,
+            &tx,
+            &logger,
+        );
+        let response = process_message(ServerMessage::GetUserList, &mut ctx);
+
+        assert!(matches!(
+            response,
+            Some(ServerMessage::UserListResponse { .. })
+        ));
+    }
+
+    #[test]
+    fn test_process_message_update_status_not_logged_in() {
+        let users = Arc::new(Mutex::new(HashMap::new()));
+        let connections = Arc::new(Mutex::new(HashMap::new()));
+        let mut current_user = None;
+        let peer_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+        let (tx, _rx) = channel();
+        let logger = Logger::new("test_update_status", false).unwrap();
+
+        let mut ctx = setup_context(
+            &users,
+            &connections,
+            &mut current_user,
+            &peer_addr,
+            &tx,
+            &logger,
+        );
+
+        let msg = ServerMessage::UpdateStatus {
+            username: "alice".to_string(),
+            status: UserStatus::Busy,
+        };
+
+        let response = process_message(msg, &mut ctx);
+
+        if let Some(ServerMessage::Error { message }) = response {
+            assert_eq!(message, "Usuario no logueado");
+        } else {
+            panic!("Expected error");
+        }
+    }
+
+    #[test]
+    fn test_process_message_update_status_logged_in() {
+        let users = Arc::new(Mutex::new(HashMap::new()));
+        {
+            let mut u = users.lock().unwrap();
+            u.insert(
+                "alice".to_string(),
+                UserInfo {
+                    username: "alice".to_string(),
+                    status: UserStatus::Available,
+                    sdp: None,
+                    stream: None,
+                },
+            );
+        }
+        let connections = Arc::new(Mutex::new(HashMap::new()));
+        let mut current_user = Some("alice".to_string());
+        let peer_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 8080);
+        let (tx, _rx) = channel();
+        let logger = Logger::new("test_update_status_ok", false).unwrap();
+
+        let mut ctx = setup_context(
+            &users,
+            &connections,
+            &mut current_user,
+            &peer_addr,
+            &tx,
+            &logger,
+        );
+
+        let msg = ServerMessage::UpdateStatus {
+            username: "alice".to_string(),
+            status: UserStatus::Busy,
+        };
+
+        let response = process_message(msg, &mut ctx);
+
+        assert!(matches!(response, Some(ServerMessage::Success { .. })));
+
+        let u = users.lock().unwrap();
+        assert_eq!(u.get("alice").unwrap().status, UserStatus::Busy);
+    }
 }

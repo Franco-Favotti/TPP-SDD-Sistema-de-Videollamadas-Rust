@@ -12,7 +12,10 @@ use crate::{client::sdp::Sdp, errors::Error};
 #[derive(Clone)]
 pub struct Connection {
     pub sdp_local: Sdp,
-    pub rtp_session: Arc<RtpSession>,
+
+    pub rtp_session_video: Arc<RtpSession>,
+    pub rtp_session_audio: Arc<RtpSession>,
+
     pub socket: Arc<UdpSocket>,
     pub username: String,
     pub dtls_cert: DtlsCertificateWrapper,
@@ -44,7 +47,7 @@ impl Connection {
                         "[SDP] Advertencia: no se pudo obtener IP local. Usando 0.0.0.0"
                             .to_string(),
                     );
-                    "0.0.0.0".parse().expect("0.0.0.0 siempre válida")
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
                 }
             },
         };
@@ -80,10 +83,12 @@ impl Connection {
         let socket_timeout = config.get_int("socket_timeout_ms", 200) as u64;
         socket
             .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
-            .expect("No se pudo setear el timeout al socket");
+            .map_err(|e| {
+                Error::BindFailed(format!("No se pudo setear timeout al socket: {}", e))
+            })?;
 
         let socket = Arc::new(socket);
-        let dtls_cert = DtlsCertificateWrapper::generate();
+        let dtls_cert = DtlsCertificateWrapper::generate().map_err(Error::CriticalIO)?;
 
         let mut sdp_local = Sdp::generate(
             local_ip,
@@ -112,18 +117,30 @@ impl Connection {
             sdp_local.add_candidate(pub_ip, pub_port, "srflx", &logger);
         }
 
-        let ssrc = RtpSession::generate_ssrc();
-        let rtp_session = Arc::new(RtpSession::new(ssrc, 8000));
+        // SSRC independiente para video y audio
+        let video_ssrc = RtpSession::generate_ssrc();
+        let audio_ssrc = RtpSession::generate_ssrc();
+
+        // Video usa clock 90kHz (estándar RTP video)
+        let rtp_session_video = Arc::new(RtpSession::new(video_ssrc, 90_000));
+
+        // Audio usa clock 48kHz (Opus)
+        let rtp_session_audio = Arc::new(RtpSession::new(audio_ssrc, 48_000));
+
+        logger.info(format!("[RTP] SSRC Video: {}", video_ssrc));
+        logger.info(format!("[RTP] SSRC Audio: {}", audio_ssrc));
 
         logger.info("\n╔═══════════════════════════════════════════════════════════╗".to_string());
         logger.info("║          TU SDP LOCAL (Generado automáticamente)          ║".to_string());
         logger.info("╚═══════════════════════════════════════════════════════════╝\n".to_string());
         logger.info(format!("\nSDP local generado:\n{}", sdp_local));
-        logger.info(format!("[RTP] SSRC generado: {}\n", ssrc));
+        logger.info(format!("[RTP] SSRC Video generado: {}\n", video_ssrc));
+        logger.info(format!("[RTP] SSRC Audio generado: {}\n", audio_ssrc));
 
         Ok(Connection {
             sdp_local,
-            rtp_session,
+            rtp_session_video,
+            rtp_session_audio,
             socket,
             username,
             dtls_cert,
@@ -135,10 +152,16 @@ impl Connection {
         self.username = username.clone();
         let old_candidates = self.sdp_local.candidates.clone();
 
-        let local_addr = self
-            .socket
-            .local_addr()
-            .expect("Socket debe tener dirección local");
+        let local_addr = match self.socket.local_addr() {
+            Ok(a) => a,
+            Err(e) => {
+                self.logger.error(format!(
+                    "[SDP] No se pudo obtener dirección local del socket: {}",
+                    e
+                ));
+                return;
+            }
+        };
 
         self.sdp_local = Sdp::generate(
             local_addr.ip(),

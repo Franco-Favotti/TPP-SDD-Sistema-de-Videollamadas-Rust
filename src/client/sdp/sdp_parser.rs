@@ -434,7 +434,6 @@ mod sdp_parser_tests {
         assert_eq!(sdp.ice_options[0], "trickle");
         assert_eq!(sdp.ice_options[1], "renomination");
     }
-    /*
     ///Prueba de parseo SDP con múltiples candidatos
     #[test]
     fn test_parse_sdp_with_multiple_candidates() {
@@ -449,7 +448,8 @@ mod sdp_parser_tests {
                        a=candidate:1 1 UDP 2130706431 192.168.1.1 5000 typ host\n\
                        a=candidate:2 1 UDP 2130706430 192.168.1.2 5001 typ host\n";
 
-        let sdp = parse_sdp_from_string(sdp_str).unwrap();
+        let logger = Logger::new("test_parser_mult", false).unwrap();
+        let sdp = parse_sdp_from_string(sdp_str, &logger).unwrap();
         assert_eq!(sdp.candidates.len(), 2);
         assert_eq!(sdp.candidates[0].port, 5000);
         assert_eq!(sdp.candidates[1].port, 5001);
@@ -468,8 +468,8 @@ mod sdp_parser_tests {
                        a=ice-pwd:password123\n\
                        a=candidate:1 1 UDP 2130706431 192.168.1.1 5000 typ host\n";
 
-        let result = parse_sdp_from_string(sdp_str);
+        let logger = Logger::new("test_parser_empty", false).unwrap();
+        let result = parse_sdp_from_string(sdp_str, &logger);
         assert!(result.is_ok());
     }
-    */
 }

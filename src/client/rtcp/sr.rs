@@ -1,4 +1,4 @@
-use crate::client::rtcp::rtcp::{ReceptionReportBlock, RtcpHeader, RtcpPacketType};
+use crate::client::rtcp::packet::{ReceptionReportBlock, RtcpHeader, RtcpPacketType};
 
 #[derive(Debug, Default, Clone)]
 pub struct LocalRtcpStats {
@@ -89,19 +89,39 @@ impl SrPacket {
 
         let mut idx = 4;
 
-        let ssrc = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let ssrc = {
+            let mut b = [0; 4];
+            b.copy_from_slice(&bytes[idx..idx + 4]);
+            u32::from_be_bytes(b)
+        };
         idx += 4;
 
-        let ntp_timestamp = u64::from_be_bytes(bytes[idx..idx + 8].try_into().unwrap_or([0; 8]));
+        let ntp_timestamp = {
+            let mut b = [0; 8];
+            b.copy_from_slice(&bytes[idx..idx + 8]);
+            u64::from_be_bytes(b)
+        };
         idx += 8;
 
-        let rtp_timestamp = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let rtp_timestamp = {
+            let mut b = [0; 4];
+            b.copy_from_slice(&bytes[idx..idx + 4]);
+            u32::from_be_bytes(b)
+        };
         idx += 4;
 
-        let packet_count = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let packet_count = {
+            let mut b = [0; 4];
+            b.copy_from_slice(&bytes[idx..idx + 4]);
+            u32::from_be_bytes(b)
+        };
         idx += 4;
 
-        let octet_count = u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4]));
+        let octet_count = {
+            let mut b = [0; 4];
+            b.copy_from_slice(&bytes[idx..idx + 4]);
+            u32::from_be_bytes(b)
+        };
         idx += 4;
 
         let sender_info = RtcpSenderInfo {
@@ -118,18 +138,46 @@ impl SrPacket {
                 break;
             }
 
+            let ssrc_rb = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx..idx + 4]);
+                u32::from_be_bytes(b)
+            };
+
+            let highest_seq = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 8..idx + 12]);
+                u32::from_be_bytes(b)
+            };
+
+            let jitter = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 12..idx + 16]);
+                u32::from_be_bytes(b)
+            };
+
+            let lsr = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 16..idx + 20]);
+                u32::from_be_bytes(b)
+            };
+
+            let dlsr = {
+                let mut b = [0; 4];
+                b.copy_from_slice(&bytes[idx + 20..idx + 24]);
+                u32::from_be_bytes(b)
+            };
+
             let rb = ReceptionReportBlock {
-                ssrc: u32::from_be_bytes(bytes[idx..idx + 4].try_into().unwrap_or([0; 4])),
+                ssrc: ssrc_rb,
                 fraction_lost: bytes[idx + 4],
                 cumulative_lost: (((bytes[idx + 5] as i32) << 16)
                     | ((bytes[idx + 6] as i32) << 8)
                     | (bytes[idx + 7] as i32)),
-                highest_seq: u32::from_be_bytes(
-                    bytes[idx + 8..idx + 12].try_into().unwrap_or([0; 4]),
-                ),
-                jitter: u32::from_be_bytes(bytes[idx + 12..idx + 16].try_into().unwrap_or([0; 4])),
-                lsr: u32::from_be_bytes(bytes[idx + 16..idx + 20].try_into().unwrap_or([0; 4])),
-                dlsr: u32::from_be_bytes(bytes[idx + 20..idx + 24].try_into().unwrap_or([0; 4])),
+                highest_seq,
+                jitter,
+                lsr,
+                dlsr,
             };
 
             reports.push(rb);
@@ -148,5 +196,43 @@ impl SrPacket {
             sender_info,
             reports,
         }
+    }
+}
+
+#[cfg(test)]
+mod sr_tests {
+    use super::*;
+
+    #[test]
+    fn test_sr_packet_to_from_bytes() {
+        let sender_info = RtcpSenderInfo {
+            ntp_timestamp: 112233,
+            rtp_timestamp: 445566,
+            packet_count: 100,
+            octet_count: 200,
+        };
+
+        let original = SrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 0,
+                packet_type: RtcpPacketType::Sr,
+                length: 6,
+            },
+            ssrc: 9999,
+            sender_info,
+            reports: vec![],
+        };
+
+        let bytes = original.to_bytes();
+        let decoded = SrPacket::from_bytes(&bytes);
+
+        assert_eq!(decoded.ssrc, 9999);
+        assert_eq!(decoded.sender_info.ntp_timestamp, 112233);
+        assert_eq!(decoded.sender_info.rtp_timestamp, 445566);
+        assert_eq!(decoded.sender_info.packet_count, 100);
+        assert_eq!(decoded.sender_info.octet_count, 200);
+        assert_eq!(decoded.reports.len(), 0);
     }
 }

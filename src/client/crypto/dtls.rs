@@ -1,20 +1,21 @@
+use dimpl::certificate::generate_self_signed_certificate;
+use dimpl::DtlsCertificate;
 use sha2::{Digest, Sha256};
-use webrtc_dtls::crypto::Certificate;
 
 #[derive(Clone, Debug)]
 pub struct DtlsCertificateWrapper {
-    pub cert: Certificate,
+    pub cert: DtlsCertificate,
     pub fingerprint: String,
 }
 
 impl DtlsCertificateWrapper {
-    pub fn generate() -> Self {
-        // Genera par de claves + certificado X.509 auto-firmado
-        let cert = Certificate::generate_self_signed(vec!["bogosoft".into()])
-            .expect("FALLO CRÍTICO: No se pudo generar certificado DTLS");
+    pub fn generate() -> Result<Self, String> {
+        // Genera par de claves + certificado X.509 auto-firmado usando dimpl
+        let cert = generate_self_signed_certificate()
+            .map_err(|e| format!("No se pudo generar certificado DTLS: {}", e))?;
 
-        // Obtener certificado en DER
-        let der = &cert.certificate[0].as_ref();
+        // Obtener certificado en DER para fingerprint
+        let der = &cert.certificate;
         let mut hasher = Sha256::new();
         hasher.update(der);
         let hash = hasher.finalize();
@@ -24,6 +25,21 @@ impl DtlsCertificateWrapper {
             .collect::<Vec<_>>()
             .join(":");
 
-        Self { cert, fingerprint }
+        Ok(Self { cert, fingerprint })
+    }
+}
+
+#[cfg(test)]
+mod dtls_tests {
+    use super::*;
+
+    #[test]
+    fn test_dtls_certificate_generate() {
+        let cert_wrapper = DtlsCertificateWrapper::generate();
+        assert!(cert_wrapper.is_ok());
+
+        let wrapper = cert_wrapper.unwrap();
+        assert!(!wrapper.fingerprint.is_empty());
+        assert!(wrapper.fingerprint.contains(':'));
     }
 }

@@ -172,17 +172,15 @@ pub fn update_remote_rtcp_stats(
     // 3) JITTER (RFC 3550)
     let arrival_secs =
         (arrival.duration_since(stats.first_arrival).as_nanos() as f64) / 1_000_000_000.0;
+    let arrival_rtp = (arrival_secs * stats.clock_rate as f64) as i64;
 
-    let arrival_rtp_units = (arrival_secs * stats.clock_rate as f64) as i64;
-    let timestamp_i64 = (timestamp.wrapping_sub(stats.first_rtp_timestamp)) as i64;
+    let transit = arrival_rtp - timestamp as i64;
 
-    let transit = arrival_rtp_units - timestamp_i64;
-    let d = (transit - stats.transit).abs();
-
+    let d = transit - stats.transit;
     stats.transit = transit;
 
     let jitter_i64 = stats.jitter as i64;
-    let new_jitter = jitter_i64 + ((d - jitter_i64) / 16);
+    let new_jitter = jitter_i64 + ((d.abs() - jitter_i64) / 16);
     stats.jitter = new_jitter.clamp(0, u32::MAX as i64) as u32;
 
     // 4) CUMULATIVE LOST
@@ -197,9 +195,10 @@ pub fn update_remote_rtcp_stats(
 }
 
 pub fn now_ntp() -> u64 {
-    let unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or(std::time::Duration::from_secs(0));
+    let unix = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d,
+        Err(_) => std::time::Duration::from_secs(0),
+    };
 
     let seconds = unix.as_secs() + 2_208_988_800; // offset NTP
     let fraction = ((unix.subsec_nanos() as u64) << 32) / 1_000_000_000;
@@ -208,9 +207,14 @@ pub fn now_ntp() -> u64 {
 }
 
 pub fn compute_dlsr(stats: &RemoteRtcpStats) -> u32 {
-    let delay = Instant::now() - stats.last_sr_arrival;
-    let ms = delay.as_millis() as u32;
-    (ms * 65536) / 1000
+    let delay = Instant::now().saturating_duration_since(stats.last_sr_arrival);
+    let secs = delay.as_secs();
+    let subsec = delay.subsec_nanos() as u64;
+
+    // delay en unidades de 1/65536 segundos
+    let dlsr = (secs * 65_536) + ((subsec * 65_536) / 1_000_000_000);
+
+    dlsr.min(u32::MAX as u64) as u32
 }
 
 pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
@@ -226,86 +230,20 @@ pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
 pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
     let mut blocks = Vec::new();
 
-    if let Some(stats) = &peer.remote_stats {
-        if let Some(ssrc) = peer.ssrc {
-            blocks.push(ReceptionReportBlock {
-                ssrc,
-                fraction_lost: calc_fraction_lost(stats),
-                cumulative_lost: stats.cumulative_lost,
-                highest_seq: stats.highest_seq,
-                jitter: stats.jitter,
-                lsr: stats.last_sr_ntp,
-                dlsr: compute_dlsr(stats),
-            });
-        }
+    for (ssrc, stats) in &peer.remote_stats {
+        blocks.push(ReceptionReportBlock {
+            ssrc: *ssrc,
+            fraction_lost: calc_fraction_lost(stats),
+            cumulative_lost: stats.cumulative_lost,
+            highest_seq: stats.highest_seq,
+            jitter: stats.jitter,
+            lsr: stats.last_sr_ntp,
+            dlsr: compute_dlsr(stats),
+        });
     }
 
     blocks
 }
-
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//     use std::net::UdpSocket;
-
-//     ///Crea un paquete RTCP BYE sin razón y verifica los valores por defecto.
-//     #[test]
-//     fn test_new_bye_without_reason() {
-//         let ssrc = 0x12345678;
-//         let packet = RtcpPacket::new_bye(ssrc, None);
-
-//         assert_eq!(packet.header.version, 2);
-//         assert!(!packet.header.padding);
-//         assert_eq!(packet.header.report_count, 1);
-//         assert_eq!(packet.header.packet_type, RtcpPacketType::Bye);
-//         assert_eq!(packet.ssrc, ssrc);
-//         assert_eq!(packet.reason, None);
-//     }
-
-//     ///Crea un paquete RTCP BYE con una razón y verifica que se calcule correctamente la longitud.
-//     #[test]
-//     fn test_new_bye_with_reason() {
-//         let reason = Some("Cierre de sesion".to_string());
-//         let packet = RtcpPacket::new_bye(0x11223344, reason.clone());
-
-//         assert_eq!(packet.header.packet_type, RtcpPacketType::Bye);
-//         assert_eq!(packet.reason, reason);
-
-//         let total_bytes = 4 + 4 + ("Cierre de sesion".len() + 1);
-//         let expected_length = (total_bytes.div_ceil(4) - 1) as u16;
-//         assert_eq!(packet.header.length, expected_length);
-//     }
-
-//     ///Verifica que la serialización genere los bytes esperados (sin razón).
-//     #[test]
-//     fn test_to_bytes_no_reason() {
-//         let packet = RtcpPacket::new_bye(0xAABBCCDD, None);
-//         let bytes = packet.to_bytes();
-
-//         assert_eq!(bytes[0], 0b10000001);
-
-//         assert_eq!(bytes[1], 203);
-
-//         assert_eq!(&bytes[4..8], &0xAABBCCDDu32.to_be_bytes());
-//     }
-
-//     ///Verifica que la serialización incluya la razón con padding a múltiplos de 4.
-//     #[test]
-//     fn test_to_bytes_with_reason_padding() {
-//         let reason = Some("Bye".to_string());
-//         let packet = RtcpPacket::new_bye(0x01020304, reason.clone());
-//         let bytes = packet.to_bytes();
-
-//         assert_eq!(bytes[0] >> 6, 2);
-//         assert_eq!(bytes[1], 203);
-
-//         let reason_len = bytes[8] as usize;
-//         assert_eq!(reason_len, 3);
-//         let reason_str = std::str::from_utf8(&bytes[9..9 + reason_len]).unwrap();
-//         assert_eq!(reason_str, "Bye");
-
-//         assert_eq!(bytes.len() % 4, 0);
-//     }
 
 //     ///Prueba que se pueda reconstruir correctamente un paquete desde bytes
 //     #[test]
@@ -339,21 +277,20 @@ pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
 //     ///Test del envío real usando un socket UDP local
 //     #[test]
 //     fn test_send_bye_over_udp() {
-//         let recv_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-//         let local_addr = recv_socket.local_addr().unwrap();
+//         let recv_socket = UdpSocket::bind("127.0.0.1:0");
+//         let local_addr = recv_socket.local_addr();
 
-//         let send_socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+//         let send_socket = UdpSocket::bind("127.0.0.1:0");
 
 //         send_bye(
 //             &send_socket,
 //             &local_addr.to_string(),
 //             0x10203040,
 //             Some("Test".into()),
-//         )
-//         .unwrap();
+//         );
 
 //         let mut buf = [0u8; 1500];
-//         let (size, _) = recv_socket.recv_from(&mut buf).unwrap();
+//         let (size, _) = recv_socket.recv_from(&mut buf);
 //         let received = &buf[..size];
 
 //         assert!(RtcpPacket::is_rtcp(received));
