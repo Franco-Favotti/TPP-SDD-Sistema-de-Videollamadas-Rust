@@ -69,6 +69,11 @@ pub struct Sdp {
     pub ice_options: Vec<String>,
     pub candidates: Vec<IceCandidate>,
     pub fingerprint: String,
+
+    //Data Channel SCTP
+    pub sctp_port: u16,          // puerto SCTP
+    pub has_data_channel: bool,  // si el peer soporta data channels
+
 }
 
 impl Sdp {
@@ -161,6 +166,9 @@ impl Sdp {
 
             candidates: vec![],
             fingerprint,
+
+            sctp_port: port,
+            has_data_channel: true,  // habilitado por defecto
         };
 
         let c = IceCandidate::new(local_ip, port, "host");
@@ -192,6 +200,9 @@ impl Sdp {
             ice_options: Vec::new(),
             candidates: Vec::new(),
             fingerprint: String::new(),
+            sctp_port: 0,
+            has_data_channel: false,
+        
         }
     }
 
@@ -249,6 +260,12 @@ impl fmt::Display for Sdp {
                 candidate.port,
                 candidate.typ
             )?;
+        }
+
+        if self.has_data_channel {
+            writeln!(f, "m=application {} DTLS/SCTP {}", self.sctp_port, self.sctp_port)?;
+            writeln!(f, "a=sctpmap:{} webrtc-datachannel 1024", self.sctp_port)?;
+            writeln!(f, "a=sctp-port:{}", self.sctp_port)?;
         }
 
         Ok(())

@@ -710,44 +710,24 @@ pub fn rtp_handler_thread(
 // ============================================
 
 pub fn sctp_receiver_thread(
-    sctp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+    sctp_rx:      Receiver<(SocketAddr, Vec<u8>)>,
     sctp_manager: Arc<SctpChannelManager>,
-    logger: Logger,
+    logger:       Logger,
 ) {
     thread::spawn(move || {
-        logger.info("[SCTP RX] Thread iniciado - esperando mensajes".to_string());
+        logger.info("[SCTP RX] Thread iniciado".to_string());
 
         let mut message_count = 0;
 
         for (addr, payload) in sctp_rx {
             message_count += 1;
 
-            logger.info(format!(
-                "[SCTP RX] Mensaje #{}: {} bytes desde {}",
-                message_count,
-                payload.len(),
-                addr
-            ));
-
-            // Debug: Mostrar tipo de mensaje
-            let type_hint = if payload.len() >= 8 {
-                match &payload[0..4] {
-                    b"File" => "Probablemente FileOffer/FileData",
-                    b"Text" => "Probablemente TextMessage",
-                    _ => "Binario desconocido",
-                }
-            } else {
-                "Payload muy corto"
-            };
-
-            logger.info(format!("[SCTP RX] Tipo detectado: {}", type_hint));
-
-            // Deserializar directamente
-            match bincode::deserialize::<SctpMessage>(&payload) {
+            // Deserialización manual (reemplaza bincode::deserialize)
+            match SctpMessage::from_bytes(&payload) {
                 Ok(msg) => {
                     logger.info(format!(
-                        "[SCTP RX] ✓ Deserialización exitosa: {:?}",
-                        std::mem::discriminant(&msg)
+                        "[SCTP RX] Mensaje #{} recibido desde {}",
+                        message_count, addr
                     ));
 
                     SctpChannelManager::handle_incoming_message(
@@ -765,26 +745,19 @@ pub fn sctp_receiver_thread(
                         message_count, e
                     ));
 
-                    // Debug: Mostrar primeros bytes en hexadecimal
-                    let preview: Vec<String> = payload
-                        .iter()
-                        .take(32)
+                    let preview: Vec<String> = payload.iter()
+                        .take(16)
                         .map(|b| format!("{:02X}", b))
                         .collect();
-
-                    logger.error(format!("[SCTP RX] Primeros bytes: {}", preview.join(" ")));
-
-                    // Intentar detectar si es un paquete fragmentado o corrupto
-                    if payload.len() < 10 {
-                        logger
-                            .error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
-                    }
+                    logger.error(format!(
+                        "[SCTP RX] Primeros bytes: {}", preview.join(" ")
+                    ));
                 }
             }
         }
 
         logger.info(format!(
-            "[SCTP RX] Thread finalizado - procesados {} mensajes",
+            "[SCTP RX] Thread finalizado — {} mensajes procesados",
             message_count
         ));
     });

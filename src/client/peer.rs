@@ -275,8 +275,6 @@ impl PeerState {
                                                 "[DTLS] ✓ Handshake completado".to_string()
                                             );
 
-                                            sctp_transport.mark_ready();
-
                                             logger_clone.info(format!(
                                                 "[DTLS] Notificando al manager (dirección: {:p})",
                                                 Arc::as_ptr(&sctp_manager_clone)

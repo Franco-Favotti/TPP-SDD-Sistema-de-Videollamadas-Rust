@@ -163,6 +163,15 @@ fn parse_ice_sdp(value: &str, sdp: &mut Sdp) -> Result<(), String> {
                 .map_err(|e| format!("Error parseando candidato: {}", e))?;
             sdp.candidates.push(candidate);
         }
+        
+        v if v.starts_with("sctpmap:") => {
+            sdp.has_data_channel = true;
+        }
+        v if v.starts_with("sctp-port:") => {
+            if let Ok(port) = v.trim_start_matches("sctp-port:").parse::<u16>() {
+                sdp.sctp_port = port;
+            }
+        }
         _ => {}
     }
 
