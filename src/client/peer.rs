@@ -26,6 +26,7 @@ pub struct PeerId(pub String);
 pub struct PeerInfo {
     pub id: PeerId,
     pub remote_addr: SocketAddr,
+    pub sctp_remote_addr: Option<SocketAddr>,
     pub ice_ufrag: String,
     pub last_seen: Instant,
     pub is_active: bool,
@@ -61,6 +62,7 @@ pub struct PeerInfo {
 pub struct PeerState {
     pub local_sdp: Sdp,
     pub socket: Arc<UdpSocket>,
+    pub sctp_socket: Arc<UdpSocket>,
     pub peers: HashMap<PeerId, PeerInfo>,
     pub stun_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
     pub last_event: Option<(String, Instant)>,
@@ -72,12 +74,14 @@ impl PeerState {
     pub fn new(
         local_sdp: Sdp,
         socket: Arc<UdpSocket>,
+        sctp_socket: Arc<UdpSocket>,
         dtls_cert: DtlsCertificateWrapper,
         logger: Logger,
     ) -> Self {
         PeerState {
             local_sdp,
             socket,
+            sctp_socket,
             peers: HashMap::new(),
             stun_tx: None,
             last_event: None,
@@ -99,11 +103,12 @@ impl PeerState {
         self.stun_tx = Some(stun_tx);
 
         let socket = self.socket.clone();
-        let ice_agent = Arc::new(IceAgent::new_with_socket(
+        let ice_agent = Arc::new(IceAgent::new_with_sockets(
             self.local_sdp.clone(),
             remote_sdp.clone(),
             true,
-            socket.clone(),
+            self.socket.clone(),
+            self.sctp_socket.clone(),
             self.logger.clone(),
         )?);
 
@@ -112,7 +117,7 @@ impl PeerState {
         ice_agent.generate_candidate_pairs()?;
 
         let remote_addr = remote_sdp
-            .get_candidate_addr()
+            .get_rtp_candidate_addr()
             .ok_or(Error::ConnectionFailed(
                 "No hay candidatos remotos".to_string(),
             ))?;
@@ -134,6 +139,7 @@ impl PeerState {
         let peer_info = PeerInfo {
             id: peer_id.clone(),
             remote_addr,
+            sctp_remote_addr: None, // Se actualizará más adelante
             ice_ufrag: remote_sdp.ice_ufrag.clone(),
             last_seen: Instant::now(),
             is_active: false,
@@ -157,6 +163,14 @@ impl PeerState {
             remote_sdp.ice_ufrag, remote_addr
         ));
 
+        let sctp_remote_addr = remote_sdp
+            .get_sctp_candidate_addr()
+            .unwrap_or_else(|| SocketAddr::new(remote_addr.ip(), remote_sdp.sctp_port));
+
+        if let Some(peer_mut) = self.peers.get_mut(&peer_id) {
+            peer_mut.sctp_remote_addr = Some(sctp_remote_addr);
+        }
+
         let ice_agent_clone = ice_agent.clone();
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
         let cert_wrapper = self.dtls_cert.clone();
@@ -164,6 +178,7 @@ impl PeerState {
         let sctp_tx_clone = sctp_rx.clone();
         let peer_state_clone = peer_state_ref.clone();
         let sctp_manager_clone = sctp_manager.clone();
+        let sctp_socket_clone = self.sctp_socket.clone(); // Usar SCTP Socket para DTLS
 
         let _dtls_thread = thread::Builder::new()
             .name(format!("dtls-{}", remote_ufrag))
@@ -182,10 +197,10 @@ impl PeerState {
                                 remote_ufrag
                             ));
 
-                            let dtls_socket = match socket.try_clone() {
+                            let dtls_socket = match sctp_socket_clone.try_clone() {
                                 Ok(s) => s,
                                 Err(e) => {
-                                    logger_clone.error(format!("[DTLS] No se pudo clonar el socket: {}", e));
+                                    logger_clone.error(format!("[DTLS] No se pudo clonar el socket SCTP: {}", e));
                                     return;
                                 }
                             };
@@ -223,6 +238,16 @@ impl PeerState {
                                 {
                                     peer.sctp_transport = Some(sctp_transport.clone());
 
+                                    if let Some(sctp_addr) = peer.sctp_remote_addr {
+                                        let cmd = crate::client::sctp_channel::SctpCommand::AddPeer {
+                                            remote_addr: sctp_addr,
+                                            is_client,
+                                        };
+                                        if let Err(e) = sctp_manager_clone.command_tx.send(cmd) {
+                                            logger_clone.error(format!("[DTLS] Error enviando AddPeer a SCTP: {}", e));
+                                        }
+                                    }
+
                                     logger_clone.info(format!(
                                         "[DTLS] ✓ sctp_transport guardado en peer '{}' (active={})",
                                         peer.ice_ufrag,
@@ -257,7 +282,7 @@ impl PeerState {
                                                 bytes.len()
                                             ));
 
-                                            if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
+                                            if let Err(e) = dtls_socket.send_to(bytes, sctp_remote_addr) {
                                                 logger_clone.error(format!(
                                                     "[DTLS] Error enviando: {:?}",
                                                     e
@@ -449,7 +474,7 @@ impl PeerState {
                                                                 // Flush agresivo para vaciar la cola DTLS
                                                                 let mut flushed = 0;
                                                                 while let Output::Packet(bytes) = dtls.poll_output(&mut out_buf) {
-                                                                    if dtls_socket.send_to(bytes, remote_addr).is_err() {
+                                                                    if dtls_socket.send_to(bytes, sctp_remote_addr).is_err() {
                                                                         break;
                                                                     }
                                                                     flushed += 1;
@@ -487,7 +512,7 @@ impl PeerState {
                                             let mut flushed = 0;
 
                                             while let Output::Packet(bytes) = dtls.poll_output(&mut out_buf) {
-                                                if let Err(e) = dtls_socket.send_to(bytes, remote_addr) {
+                                                if let Err(e) = dtls_socket.send_to(bytes, sctp_remote_addr) {
                                                     logger_clone.error(format!(
                                                         "[DTLS] Error flushing: {:?}",
                                                         e
@@ -683,11 +708,11 @@ impl PeerState {
     }
 
     pub fn get_peer_by_addr(&self, addr: &SocketAddr) -> Option<&PeerInfo> {
-        self.peers.values().find(|p| p.remote_addr == *addr)
+        self.peers.values().find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
     }
 
     pub fn get_peer_by_addr_mut(&mut self, addr: &SocketAddr) -> Option<&mut PeerInfo> {
-        self.peers.values_mut().find(|p| p.remote_addr == *addr)
+        self.peers.values_mut().find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
     }
 
     /// Busca un peer que tenga registrado el SSRC especificado.
@@ -785,11 +810,12 @@ pub type SharedPeerState = Arc<Mutex<PeerState>>;
 pub fn create_peer_state(
     local_sdp: Sdp,
     socket: Arc<UdpSocket>,
+    sctp_socket: Arc<UdpSocket>,
     dlts_cert: DtlsCertificateWrapper,
     logger: Logger,
 ) -> SharedPeerState {
     Arc::new(Mutex::new(PeerState::new(
-        local_sdp, socket, dlts_cert, logger,
+        local_sdp, socket, sctp_socket, dlts_cert, logger,
     )))
 }
 
@@ -805,8 +831,9 @@ mod peer_tests {
         let logger = Logger::new("test_logger", false).unwrap();
         let sdp = Sdp::default();
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
+        let sctp_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
         let cert = DtlsCertificateWrapper::generate().unwrap();
-        PeerState::new(sdp, socket, cert, logger)
+        PeerState::new(sdp, socket, sctp_socket, cert, logger)
     }
 
     fn insert_dummy_peer(state: &mut PeerState, id_str: &str, port: u16) -> PeerId {
@@ -816,6 +843,7 @@ mod peer_tests {
         let info = PeerInfo {
             id: peer_id.clone(),
             remote_addr: addr,
+            sctp_remote_addr: Some(addr),
             ice_ufrag: id_str.to_string(),
             last_seen: Instant::now(),
             is_active: false,

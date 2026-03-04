@@ -40,6 +40,7 @@ impl CallSession {
         let peer_state = create_peer_state(
             local_sdp.clone(),
             connection.socket.clone(),
+            connection.sctp_socket.clone(),
             connection.dtls_cert.clone(),
             logger.clone(),
         );
@@ -48,10 +49,12 @@ impl CallSession {
 
         // PASO 1: Crear UN SOLO SctpChannelManager
         let (sctp_event_tx, sctp_event_rx) = std::sync::mpsc::channel();
+        let (command_tx, command_rx) = std::sync::mpsc::channel();
         let sctp_manager = Arc::new(SctpChannelManager::new(
             sctp_event_tx,
             peer_state.clone(),
             logger.clone(),
+            command_tx.clone(),
         ));
 
         logger.info(format!(
@@ -104,13 +107,14 @@ impl CallSession {
         ));
 
         // PASO 5: Iniciar thread receptor SCTP con el MISMO manager
-        logger.info("[CallSession] Iniciando SCTP receiver thread ÚNICO...".to_string());
-        crate::client::thread::sctp_receiver_thread(
+        logger.info("[CallSession] Iniciando SCTP runner thread ÚNICO...".to_string());
+        crate::client::thread::sctp_runner_thread(
             sctp_rx,
+            command_rx,
             sctp_manager.clone(), // ← MISMO manager
             logger.clone(),
         );
-        logger.info("[CallSession] SCTP receiver thread iniciado".to_string());
+        logger.info("[CallSession] SCTP runner thread iniciado".to_string());
 
         logger.info("Spawneando threads del motor RTC...".to_string());
         engine.spawn_threads(receivers);

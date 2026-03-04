@@ -273,7 +273,6 @@ pub fn rtp_handler_audio_thread(
 
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
-                            // 🔵 LOG CRÍTICO: RTP que llega al SRTP recv
                             logger.error(format!(
                                 "[SRTP RECV] addr={} seq={} ssrc={} ts={}",
                                 addr,

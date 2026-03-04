@@ -709,83 +709,178 @@ pub fn rtp_handler_thread(
 // SCTP RECEIVER THREAD
 // ============================================
 
-pub fn sctp_receiver_thread(
-    sctp_rx: Receiver<(SocketAddr, Vec<u8>)>,
+pub fn sctp_runner_thread(
+    sctp_rx: std::sync::mpsc::Receiver<(SocketAddr, Vec<u8>)>,
+    command_rx: std::sync::mpsc::Receiver<crate::client::sctp_channel::SctpCommand>,
     sctp_manager: Arc<SctpChannelManager>,
     logger: Logger,
 ) {
+    use std::time::{Duration, Instant};
+    use sctp_proto::{Endpoint, EndpointConfig, ServerConfig, ClientConfig, Event, AssociationHandle, Association, DatagramEvent};
+
     thread::spawn(move || {
-        logger.info("[SCTP RX] Thread iniciado - esperando mensajes".to_string());
+        logger.info("[SCTP RUNNER] Thread iniciado".to_string());
 
-        let mut message_count = 0;
+        let config = Arc::new(EndpointConfig::default());
+        let server_config = Arc::new(ServerConfig::default());
+        let mut endpoint = Endpoint::new(config, Some(server_config));
+        
+        let mut associations = std::collections::HashMap::<AssociationHandle, Association>::new();
 
-        for (addr, payload) in sctp_rx {
-            message_count += 1;
-
-            logger.info(format!(
-                "[SCTP RX] Mensaje #{}: {} bytes desde {}",
-                message_count,
-                payload.len(),
-                addr
-            ));
-
-            // Debug: Mostrar tipo de mensaje
-            let type_hint = if payload.len() >= 8 {
-                match &payload[0..4] {
-                    b"File" => "Probablemente FileOffer/FileData",
-                    b"Text" => "Probablemente TextMessage",
-                    _ => "Binario desconocido",
-                }
-            } else {
-                "Payload muy corto"
-            };
-
-            logger.info(format!("[SCTP RX] Tipo detectado: {}", type_hint));
-
-            // Deserializar directamente
-            match bincode::deserialize::<SctpMessage>(&payload) {
-                Ok(msg) => {
-                    logger.info(format!(
-                        "[SCTP RX] ✓ Deserialización exitosa: {:?}",
-                        std::mem::discriminant(&msg)
-                    ));
-
-                    SctpChannelManager::handle_incoming_message(
-                        msg,
-                        sctp_manager.event_tx.clone(),
-                        logger.clone(),
-                        sctp_manager.active_receives.clone(),
-                        sctp_manager.pending_sends.clone(),
-                        sctp_manager.clone(),
-                    );
-                }
-                Err(e) => {
-                    logger.error(format!(
-                        "[SCTP RX] Error deserializando mensaje #{}: {}",
-                        message_count, e
-                    ));
-
-                    // Debug: Mostrar primeros bytes en hexadecimal
-                    let preview: Vec<String> = payload
-                        .iter()
-                        .take(32)
-                        .map(|b| format!("{:02X}", b))
-                        .collect();
-
-                    logger.error(format!("[SCTP RX] Primeros bytes: {}", preview.join(" ")));
-
-                    // Intentar detectar si es un paquete fragmentado o corrupto
-                    if payload.len() < 10 {
-                        logger
-                            .error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
+        loop {
+            while let Ok((addr, payload)) = sctp_rx.try_recv() {
+                if let Some((handle, datagram_event)) = endpoint.handle(
+                    Instant::now(),
+                    addr,
+                    None,
+                    None,
+                    bytes::Bytes::from(payload),
+                ) {
+                    match datagram_event {
+                        DatagramEvent::NewAssociation(new_assoc) => {
+                            logger.info(format!("[SCTP] New association from {}", addr));
+                            associations.insert(handle, new_assoc);
+                            
+                            let _ = sctp_manager.on_channel_ready();
+                        }
+                        DatagramEvent::AssociationEvent(assoc_event) => {
+                            if let Some(assoc) = associations.get_mut(&handle) {
+                                assoc.handle_event(assoc_event);
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        logger.info(format!(
-            "[SCTP RX] Thread finalizado - procesados {} mensajes",
-            message_count
-        ));
+            while let Ok(cmd) = command_rx.try_recv() {
+                use crate::client::sctp_channel::SctpCommand;
+                match cmd {
+                    SctpCommand::SendMessage(msg) => {
+                        let bytes = msg.to_bytes();
+                        if let Some(assoc) = associations.values_mut().next() {
+                            let mut stream_res = assoc.stream(0);
+                            if stream_res.is_err() {
+                                if let Ok(new_stream) = assoc.open_stream(0, sctp_proto::PayloadProtocolIdentifier::Binary) {
+                                    logger.info("[SCTP SENDER] Stream 0 abierto exitosamente".to_string());
+                                }
+                                stream_res = assoc.stream(0);
+                            }
+                            
+                            if let Ok(mut stream) = stream_res {
+                                match stream.write(&bytes) {
+                                    Ok(n) => logger.info(format!("[SCTP SENDER] Escritos {} bytes a stream 0", n)),
+                                    Err(e) => logger.error(format!("[SCTP SENDER] Error escribiendo a stream 0: {:?}", e)),
+                                }
+                            } else {
+                                logger.error("[SCTP SENDER] No se pudo abrir stream 0".to_string());
+                            }
+                        } else {
+                            logger.error("[SCTP] Cannot send msg: no active association".to_string());
+                        }
+                    },
+                    SctpCommand::AddPeer { remote_addr, is_client } => {
+                        if is_client {
+                            let client_config = ClientConfig::default();
+                            if let Ok((handle, assoc)) = endpoint.connect(client_config, remote_addr) {
+                                logger.info(format!("[SCTP] Connecting to {}", remote_addr));
+                                associations.insert(handle, assoc);
+                            } else {
+                                logger.error(format!("[SCTP] Failed to connect to {}", remote_addr));
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Timers
+            let now = Instant::now();
+            for assoc in associations.values_mut() {
+                assoc.handle_timeout(now);
+            }
+
+            // Endpoint events
+            let hdls: Vec<AssociationHandle> = associations.keys().copied().collect();
+            for handle in hdls {
+                if let Some(assoc) = associations.get_mut(&handle) {
+                    while let Some(endpoint_event) = assoc.poll_endpoint_event() {
+                        if let Some(assoc_event) = endpoint.handle_event(handle, endpoint_event) {
+                            assoc.handle_event(assoc_event);
+                        }
+                    }
+                }
+            }
+
+            // Transmit Packets to DTLS SctpTransport
+            while let Some(transmit) = endpoint.poll_transmit() {
+                if let sctp_proto::Payload::RawEncode(chunks) = transmit.payload {
+                    for chunk in chunks {
+                        if let Ok(state) = sctp_manager.peer_state.lock() {
+                            if let Some(peer) = state.get_peer_by_addr(&transmit.remote) {
+                                if let Some(transport) = &peer.sctp_transport {
+                                    let _ = transport.send(chunk.to_vec());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            for assoc in associations.values_mut() {
+                while let Some(transmit) = assoc.poll_transmit(now) {
+                    if let sctp_proto::Payload::RawEncode(chunks) = transmit.payload {
+                        for chunk in chunks {
+                            if let Ok(state) = sctp_manager.peer_state.lock() {
+                                if let Some(peer) = state.get_peer_by_addr(&transmit.remote) {
+                                    if let Some(transport) = &peer.sctp_transport {
+                                        let _ = transport.send(chunk.to_vec());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Read App Data from Streams
+            for (_handle, assoc) in associations.iter_mut() {
+                while let Some(event) = assoc.poll() {
+                    match event {
+                        Event::Connected => {
+                            logger.info("[SCTP] Association connected!!".to_string());
+                            let _ = sctp_manager.on_channel_ready();
+                        }
+                        Event::Stream(sctp_proto::StreamEvent::Readable { id }) => {
+                            if let Ok(mut stream) = assoc.stream(id) {
+                                while let Ok(Some(chunks)) = stream.read() {
+                                    let mut full_payload = vec![0u8; chunks.len()];
+                                    if let Ok(_) = chunks.read(&mut full_payload) {
+                                        if !full_payload.is_empty() {
+                                            match crate::client::sctp_channel::SctpMessage::from_bytes(&full_payload) {
+                                                Ok(msg) => {
+                                                    SctpChannelManager::handle_incoming_message(
+                                                        msg,
+                                                        sctp_manager.event_tx.clone(),
+                                                        logger.clone(),
+                                                        sctp_manager.active_receives.clone(),
+                                                        sctp_manager.pending_sends.clone(),
+                                                        sctp_manager.clone(),
+                                                    );
+                                                }
+                                                Err(e) => {
+                                                    logger.error(format!("[SCTP RX] Error deserializing: {}", e));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(10));
+        }
     });
 }

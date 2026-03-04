@@ -46,7 +46,7 @@ pub enum SctpEvent {
 // MENSAJES INTERNOS DEL PROTOCOLO
 // ============================================================================
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub enum SctpMessage {
     FileOffer {
         file_id: String,
@@ -72,6 +72,124 @@ pub enum SctpMessage {
     },
 }
 
+impl SctpMessage {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        match self {
+            SctpMessage::FileOffer { file_id, filename, file_size, mime_type } => {
+                bytes.push(0); // enum tag
+                Self::write_string(&mut bytes, file_id);
+                Self::write_string(&mut bytes, filename);
+                bytes.extend_from_slice(&file_size.to_be_bytes());
+                Self::write_string(&mut bytes, mime_type);
+            }
+            SctpMessage::FileAccept { file_id } => {
+                bytes.push(1);
+                Self::write_string(&mut bytes, file_id);
+            }
+            SctpMessage::FileReject { file_id } => {
+                bytes.push(2);
+                Self::write_string(&mut bytes, file_id);
+            }
+            SctpMessage::FileData { file_id, data } => {
+                bytes.push(3);
+                Self::write_string(&mut bytes, file_id);
+                Self::write_bytes(&mut bytes, data);
+            }
+            SctpMessage::FileComplete { file_id } => {
+                bytes.push(4);
+                Self::write_string(&mut bytes, file_id);
+            }
+            SctpMessage::TextMessage { text } => {
+                bytes.push(5);
+                Self::write_string(&mut bytes, text);
+            }
+        }
+        bytes
+    }
+
+    pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
+        if data.is_empty() {
+            return Err("Empty data".to_string());
+        }
+        let tag = data[0];
+        let mut offset = 1;
+        match tag {
+            0 => {
+                let file_id = Self::read_string(data, &mut offset)?;
+                let filename = Self::read_string(data, &mut offset)?;
+                let file_size = Self::read_u64(data, &mut offset)?;
+                let mime_type = Self::read_string(data, &mut offset)?;
+                Ok(SctpMessage::FileOffer { file_id, filename, file_size, mime_type })
+            }
+            1 => {
+                let file_id = Self::read_string(data, &mut offset)?;
+                Ok(SctpMessage::FileAccept { file_id })
+            }
+            2 => {
+                let file_id = Self::read_string(data, &mut offset)?;
+                Ok(SctpMessage::FileReject { file_id })
+            }
+            3 => {
+                let file_id = Self::read_string(data, &mut offset)?;
+                let file_data = Self::read_bytes(data, &mut offset)?;
+                Ok(SctpMessage::FileData { file_id, data: file_data })
+            }
+            4 => {
+                let file_id = Self::read_string(data, &mut offset)?;
+                Ok(SctpMessage::FileComplete { file_id })
+            }
+            5 => {
+                let text = Self::read_string(data, &mut offset)?;
+                Ok(SctpMessage::TextMessage { text })
+            }
+            _ => Err(format!("Unknown SctpMessage tag: {}", tag)),
+        }
+    }
+
+    fn write_string(buf: &mut Vec<u8>, s: &str) {
+        Self::write_bytes(buf, s.as_bytes());
+    }
+
+    fn read_string(data: &[u8], offset: &mut usize) -> Result<String, String> {
+        let bytes = Self::read_bytes(data, offset)?;
+        String::from_utf8(bytes).map_err(|e| format!("Invalid UTF-8: {}", e))
+    }
+
+    fn write_bytes(buf: &mut Vec<u8>, b: &[u8]) {
+        let len = b.len() as u32;
+        buf.extend_from_slice(&len.to_be_bytes());
+        buf.extend_from_slice(b);
+    }
+
+    fn read_bytes(data: &[u8], offset: &mut usize) -> Result<Vec<u8>, String> {
+        if *offset + 4 > data.len() {
+            return Err("Not enough data to read length".to_string());
+        }
+        let mut len_bytes = [0u8; 4];
+        len_bytes.copy_from_slice(&data[*offset..*offset + 4]);
+        let len = u32::from_be_bytes(len_bytes) as usize;
+        *offset += 4;
+
+        if *offset + len > data.len() {
+            return Err("Not enough data to read contents".to_string());
+        }
+        let res = data[*offset..*offset + len].to_vec();
+        *offset += len;
+        Ok(res)
+    }
+
+    fn read_u64(data: &[u8], offset: &mut usize) -> Result<u64, String> {
+        if *offset + 8 > data.len() {
+            return Err("Not enough data to read u64".to_string());
+        }
+        let mut val_bytes = [0u8; 8];
+        val_bytes.copy_from_slice(&data[*offset..*offset + 8]);
+        *offset += 8;
+        Ok(u64::from_be_bytes(val_bytes))
+    }
+}
+
 // ============================================================================
 // ESTRUCTURAS INTERNAS
 // ============================================================================
@@ -92,9 +210,19 @@ pub struct ActiveReceive {
     pub _started_at: Instant,
 }
 
+use std::net::SocketAddr;
+
 // ============================================================================
-// MANAGER PRINCIPAL
+// MANAGER PRINCIPAL Y COMANDOS
 // ============================================================================
+
+pub enum SctpCommand {
+    SendMessage(SctpMessage),
+    AddPeer {
+        remote_addr: SocketAddr,
+        is_client: bool,
+    },
+}
 
 pub struct SctpChannelManager {
     pub event_tx: Sender<SctpEvent>,
@@ -102,7 +230,8 @@ pub struct SctpChannelManager {
     logger: Logger,
     pub pending_sends: Arc<Mutex<HashMap<String, PendingSend>>>,
     pub active_receives: Arc<Mutex<HashMap<String, ActiveReceive>>>,
-    is_ready: Arc<AtomicBool>, //
+    is_ready: Arc<AtomicBool>,
+    pub command_tx: Sender<SctpCommand>,
 }
 
 impl std::fmt::Debug for SctpChannelManager {
@@ -113,15 +242,20 @@ impl std::fmt::Debug for SctpChannelManager {
             .field("logger", &self.logger)
             .field("data_channel", &"<RtcDataChannel>")
             .field("pending_sends", &self.pending_sends)
-            .field("active_receives", &self.active_receives)
+            .field("is_ready", &self.is_ready)
+            .field("command_tx", &"<Sender>")
             .finish()
     }
 }
 
 impl SctpChannelManager {
-    pub fn new(event_tx: Sender<SctpEvent>, peer_state: SharedPeerState, logger: Logger) -> Self {
-        //  Log ANTES de crear la instancia
-        logger.info("[SCTP] Creando  SctpChannelManager...".to_string());
+    pub fn new(
+        event_tx: Sender<SctpEvent>,
+        peer_state: SharedPeerState,
+        logger: Logger,
+        command_tx: Sender<SctpCommand>,
+    ) -> Self {
+        logger.info("[SCTP] Creando SctpChannelManager...".to_string());
 
         let instance = Self {
             event_tx,
@@ -130,9 +264,9 @@ impl SctpChannelManager {
             pending_sends: Arc::new(Mutex::new(HashMap::new())),
             active_receives: Arc::new(Mutex::new(HashMap::new())),
             is_ready: Arc::new(AtomicBool::new(false)),
+            command_tx,
         };
 
-        //  Log dirección de memoria para debugging
         logger.info(format!(
             "[SCTP] Manager creado en dirección: {:p}",
             &instance as *const _
@@ -319,18 +453,17 @@ impl SctpChannelManager {
     // ========================================================================
 
     fn save_file(filename: &str, data: &[u8], logger: &Logger) -> Result<PathBuf, String> {
-        let downloads_dir = match dirs::download_dir().or_else(|| {
-            dirs::home_dir().map(|h| {
+        let downloads_dir = match std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+            Ok(home_path) => {
+                let h = PathBuf::from(home_path);
                 let descargas = h.join("Descargas");
                 if descargas.exists() {
                     descargas
                 } else {
                     h.join("Downloads")
                 }
-            })
-        }) {
-            Some(dir) => dir,
-            None => PathBuf::from("./downloads"),
+            }
+            Err(_) => PathBuf::from("./downloads"),
         };
 
         logger.info(format!("[SCTP] Directorio: {:?}", downloads_dir));
@@ -387,7 +520,12 @@ impl SctpChannelManager {
             self as *const _
         ));
 
-        let file_id = uuid::Uuid::new_v4().to_string();
+        // Generar un ID "único" basado en tiempo y un poco de entropía local en vez de UUID
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or(Duration::from_secs(0))
+            .as_nanos();
+        let file_id = format!("{:x}", timestamp);
 
         self.logger
             .info(format!("[SCTP] Preparando: {:?}", file_path));
@@ -403,7 +541,7 @@ impl SctpChannelManager {
 
         let file_size = metadata.len();
 
-        if file_size > 100_000_000 {
+        if file_size > 500_000_000 {
             return Err(format!(
                 "Archivo demasiado grande: {:.2} MB (máximo 100 MB)",
                 file_size as f64 / 1_048_576.0
@@ -745,104 +883,16 @@ impl SctpChannelManager {
     // ========================================================================
 
     fn send_message(&self, msg: SctpMessage) -> Result<(), String> {
-        //  Log dirección para debugging
-        self.logger.info(format!(
-            "[SCTP] send_message() llamado en manager {:p}",
-            self as *const _
-        ));
-
-        //  Verificar estado
         let is_ready = self.is_ready.load(Ordering::SeqCst);
-
-        self.logger
-            .info(format!("[SCTP] Estado del canal: is_ready = {}", is_ready));
-
         if !is_ready {
-            self.logger
-                .error("[SCTP] send_message: Canal NO está listo".to_string());
-            return Err(
-                "Canal SCTP no está listo - espera a que DTLS complete el handshake".to_string(),
-            );
+            self.logger.error("[SCTP] send_message: Canal NO está listo".to_string());
+            return Err("Canal SCTP no está listo".to_string());
         }
 
-        self.logger
-            .info("[SCTP] ✓ Canal verificado como listo".to_string());
-
-        let bin = bincode::serialize(&msg).map_err(|e| {
-            self.logger
-                .error(format!("[SCTP] Error serializando: {}", e));
-            format!("Error serializando: {}", e)
-        })?;
-
-        self.logger.info(format!(
-            "[SCTP] ✓ Mensaje serializado: {} bytes (tipo: {:?})",
-            bin.len(),
-            std::mem::discriminant(&msg)
-        ));
-
-        let state = self.peer_state.lock().map_err(|e| {
-            self.logger
-                .error(format!("[SCTP] Error lockeando peer_state: {}", e));
-            format!("Error de lock: {}", e)
-        })?;
-
-        self.logger.info(format!(
-            "[SCTP] Buscando peer activo entre {} peers",
-            state.peers.len()
-        ));
-
-        for (_peer_id, peer) in state.peers.iter() {
-            self.logger.info(format!(
-                "[SCTP] Evaluando peer '{}': active={}, has_transport={}",
-                peer.ice_ufrag,
-                peer.is_active,
-                peer.sctp_transport.is_some()
-            ));
-
-            if !peer.is_active {
-                continue;
-            }
-
-            if let Some(transport) = &peer.sctp_transport {
-                self.logger.info(format!(
-                    "[SCTP] ✓ Usando transport de peer '{}'",
-                    peer.ice_ufrag
-                ));
-
-                return transport
-                    .send(bin)
-                    .map_err(|e| {
-                        self.logger
-                            .error(format!("[SCTP] transport.send() falló: {}", e));
-                        format!("Error en transport.send(): {}", e)
-                    })
-                    .map(|_| {
-                        self.logger.info(format!(
-                            "[SCTP] ✓✓✓ Mensaje enviado exitosamente por peer '{}'",
-                            peer.ice_ufrag
-                        ));
-                    });
-            } else {
-                self.logger.error(format!(
-                    "[SCTP] Peer '{}' activo pero sin sctp_transport",
-                    peer.ice_ufrag
-                ));
-            }
-        }
-
-        self.logger
-            .error("[SCTP] No se encontró ningún peer activo con transport disponible".to_string());
-
-        for (_peer_id, peer) in state.peers.iter() {
-            self.logger.error(format!(
-                "[SCTP DEBUG] Peer '{}': active={}, has_transport={}",
-                peer.ice_ufrag,
-                peer.is_active,
-                peer.sctp_transport.is_some()
-            ));
-        }
-
-        Err("No hay peer activo con transport disponible".to_string())
+        self.command_tx.send(SctpCommand::SendMessage(msg)).map_err(|e| {
+            self.logger.error(format!("[SCTP] send_message falló al encolar comando: {}", e));
+            format!("Error enviando comando al sctp_runner_thread: {}", e)
+        })
     }
 }
 
@@ -855,6 +905,7 @@ impl Clone for SctpChannelManager {
             pending_sends: self.pending_sends.clone(),
             active_receives: self.active_receives.clone(),
             is_ready: self.is_ready.clone(),
+            command_tx: self.command_tx.clone(),
         }
     }
 }
