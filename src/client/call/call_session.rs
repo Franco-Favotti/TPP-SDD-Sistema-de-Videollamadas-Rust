@@ -106,16 +106,6 @@ impl CallSession {
             Arc::as_ptr(&engine.sctp_manager)
         ));
 
-        // PASO 5: Iniciar thread receptor SCTP con el MISMO manager
-        logger.info("[CallSession] Iniciando SCTP runner thread ÚNICO...".to_string());
-        crate::client::thread::sctp_runner_thread(
-            sctp_rx,
-            command_rx,
-            sctp_manager.clone(), // ← MISMO manager
-            logger.clone(),
-        );
-        logger.info("[CallSession] SCTP runner thread iniciado".to_string());
-
         logger.info("Spawneando threads del motor RTC...".to_string());
         engine.spawn_threads(receivers);
         engine.start_camera();

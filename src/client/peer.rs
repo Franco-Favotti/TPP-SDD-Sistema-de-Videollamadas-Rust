@@ -18,6 +18,7 @@ use crate::{
     logger::Logger,
 };
 use dimpl::SrtpProfile;
+use sctp_proto::{ClientConfig, Endpoint, EndpointConfig, ServerConfig};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PeerId(pub String);
@@ -52,7 +53,8 @@ pub struct PeerInfo {
 
     pub sctp_manager: Option<Arc<SctpChannelManager>>,
 
-    pub srtp_auth_failures: u32, // NUEVO: contador de fallos SRTP
+    pub srtp_auth_failures: u32, // NUEVO: contador de fallos SRTP (uso de audio)
+    pub srtp_video_auth_failures: u32, // Para fallos en video
     pub srtp_roc: u32,
 
     pub sctp_transport: Option<Arc<SctpTransport>>,
@@ -152,6 +154,7 @@ impl PeerState {
             sctp_tx: sctp_tx_for_peer,
             dtls_app_tx: Some(dtls_app_tx),
             srtp_auth_failures: 0,
+            srtp_video_auth_failures: 0,
             srtp_roc: 0,
             sctp_manager: Some(sctp_manager.clone()),
             sctp_transport: None,
@@ -211,7 +214,7 @@ impl PeerState {
                                 "[DTLS] Role: {}",
                                 if is_client { "Client" } else { "Server" }
                             ));
-
+                            
                             use dimpl::{Config, Dtls, Output};
 
                             let config = Arc::new(Config::default());
@@ -221,9 +224,19 @@ impl PeerState {
                             // FIX #1: Buffer de 64KB (NO 2KB)
                             let mut out_buf = vec![0u8; 65536];
 
+                            // Configurar SCTP
+                            let endpoint_cfg = Arc::new(EndpointConfig::new());
+                            let mut endpoint = if is_client {
+                                Endpoint::new(endpoint_cfg.clone(), None)
+                            } else {
+                                let server_cfg = Arc::new(ServerConfig::default());
+                                Endpoint::new(endpoint_cfg.clone(), Some(server_cfg))
+                            };
+                            
                             // Crear transport SCTP
                             let sctp_transport = Arc::new(SctpTransport::new(
-                                logger_clone.clone()
+                                logger_clone.clone(),
+                                endpoint
                             ));
 
                             logger_clone.info(format!(
@@ -237,16 +250,6 @@ impl PeerState {
                                     .find(|p| p.ice_ufrag == remote_ufrag)
                                 {
                                     peer.sctp_transport = Some(sctp_transport.clone());
-
-                                    if let Some(sctp_addr) = peer.sctp_remote_addr {
-                                        let cmd = crate::client::sctp_channel::SctpCommand::AddPeer {
-                                            remote_addr: sctp_addr,
-                                            is_client,
-                                        };
-                                        if let Err(e) = sctp_manager_clone.command_tx.send(cmd) {
-                                            logger_clone.error(format!("[DTLS] Error enviando AddPeer a SCTP: {}", e));
-                                        }
-                                    }
 
                                     logger_clone.info(format!(
                                         "[DTLS] ✓ sctp_transport guardado en peer '{}' (active={})",
@@ -262,6 +265,7 @@ impl PeerState {
                                 logger_clone.error(format!("[DTLS] Error en inicialización: {:?}", e));
                                 return;
                             }
+
 
                             let mut fragment_buffer: Vec<u8> = Vec::new();
                             let mut fragment_timeout = Instant::now();
@@ -299,42 +303,24 @@ impl PeerState {
                                             logger_clone.info(
                                                 "[DTLS] ✓ Handshake completado".to_string()
                                             );
-
-                                            sctp_transport.mark_ready();
-
-                                            logger_clone.info(format!(
-                                                "[DTLS] Notificando al manager (dirección: {:p})",
-                                                Arc::as_ptr(&sctp_manager_clone)
-                                            ));
-
-                                            if let Err(e) = sctp_manager_clone.on_channel_ready() {
-                                                logger_clone.error(format!(
-                                                    "[SCTP] Error notificando ready: {}",
-                                                    e
-                                                ));
-                                            } else {
-                                                logger_clone.info(
-                                                    "[DTLS] ✓ Manager notificado exitosamente".to_string()
-                                                );
+                                            
+                                            if is_client {
+                                                let mut endpoint = crate::sync_utils::secure_lock(&sctp_transport.endpoint);
+                                                let client_config = ClientConfig::default();
+                                                match endpoint.connect(client_config, sctp_remote_addr) {
+                                                    Ok((handle, assoc)) => {
+                                                        sctp_transport.set_association(handle, assoc);
+                                                        logger_clone.info("[SCTP] Iniciando proceso de handhshake SCTP (Client)".to_string());
+                                                    }
+                                                    Err(e) => {
+                                                        logger_clone.error(format!("[SCTP] Error conectando SCTP: {:?}", e));
+                                                    }
+                                                }
                                             }
                                         }
 
                                         Output::ApplicationData(data) => {
-                                            logger_clone.info(format!(
-                                                "[DTLS] Application data recibido: {} bytes",
-                                                data.len()
-                                            ));
-
-                                            if let Err(e) = sctp_tx_clone.send((remote_addr, data.to_vec())) {
-                                                logger_clone.error(format!(
-                                                    "[DTLS] ❌ Error enviando a SCTP channel: {:?}",
-                                                    e
-                                                ));
-                                            } else {
-                                                logger_clone.info(
-                                                    "[DTLS] ✓ Datos enviados a SCTP manager exitosamente".to_string()
-                                                );
-                                            }
+                                            sctp_transport.handle_incoming(Instant::now(), sctp_remote_addr, data.to_vec());
                                         }
 
                                         Output::PeerCert(_) => {
@@ -654,6 +640,74 @@ impl PeerState {
                                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                                         logger_clone.error("[DTLS] Canal desconectado".to_string());
                                         return;
+                                    }
+                                }
+                                
+                                // ============================================================
+                                // FASE 4: Procesar SCTP Tick & Events
+                                // ============================================================
+                                sctp_transport.handle_timeout(Instant::now());
+                                sctp_transport.handle_endpoint_event();
+                                
+                                sctp_transport.poll_transmit(Instant::now());
+                                
+                                while let Some(event) = sctp_transport.poll_events() {
+                                    match event {
+                                        sctp_proto::Event::Connected => {
+                                            logger_clone.info("[SCTP] ✓ Handshake SCTP completado".to_string());
+                                            logger_clone.info(format!(
+                                                "[SCTP] Notificando al manager (dirección: {:p})",
+                                                Arc::as_ptr(&sctp_manager_clone)
+                                            ));
+
+                                            if let Err(e) = sctp_manager_clone.on_channel_ready() {
+                                                logger_clone.error(format!(
+                                                    "[SCTP] Error notificando ready: {}",
+                                                    e
+                                                ));
+                                            } else {
+                                                logger_clone.info(
+                                                    "[SCTP] ✓ Manager notificado exitosamente".to_string()
+                                                );
+                                            }
+                                        }
+                                        sctp_proto::Event::Stream(sctp_proto::StreamEvent::Readable { id }) => {
+                                            let mut assoc_guard = crate::sync_utils::secure_lock(&sctp_transport.assoc);
+                                            if let Some(ref mut assoc) = *assoc_guard {
+                                                if let Ok(mut stream) = assoc.stream(id) {
+                                                    while let Ok(Some(chunks)) = stream.read_sctp() {
+                                                        let mut local_buf = vec![0u8; chunks.len()];
+                                                        if let Ok(amount) = chunks.read(&mut local_buf) {
+                                                            let buf = &local_buf[..amount];
+                                                            if !buf.is_empty() {
+                                                                match crate::client::sctp_channel::SctpMessage::from_bytes(buf) {
+                                                                    Ok(msg) => {
+                                                                        crate::client::sctp_channel::SctpChannelManager::handle_incoming_message(
+                                                                            msg,
+                                                                            sctp_manager_clone.event_tx.clone(),
+                                                                            logger_clone.clone(),
+                                                                            sctp_manager_clone.active_receives.clone(),
+                                                                            sctp_manager_clone.pending_sends.clone(),
+                                                                            sctp_manager_clone.clone(),
+                                                                        );
+                                                                    }
+                                                                    Err(e) => {
+                                                                        logger_clone.error(format!("[SCTP] ❌ Error deserializando mensaje: {:?}", e));
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        sctp_proto::Event::HandshakeFailed { reason } => {
+                                            logger_clone.error(format!("[SCTP] Handshake falló: {:?}", reason));
+                                        }
+                                        sctp_proto::Event::AssociationLost { reason, id } => {
+                                            logger_clone.error(format!("[SCTP] Asociación perdida ({:?}): {:?}", id, reason));
+                                        }
+                                        _ => {}
                                     }
                                 }
                             }

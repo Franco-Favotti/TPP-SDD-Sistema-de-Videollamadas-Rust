@@ -266,13 +266,54 @@ pub fn rtp_handler_video_thread(
 
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
+                    let max_seq_16bit = (stats.highest_seq & 0xFFFF) as u16;
+
                     // -------- SRTP (ANTES del jitter buffer) --------
                     if let Ok(mut ctx_opt) = peer.srtp_recv.lock() {
                         if let Some(ctx) = ctx_opt.as_mut() {
+                            let current_roc = ctx.get_roc(ssrc);
+                            let rollover_detected = max_seq_16bit > 60000 && seq < 5000;
+
+                            if rollover_detected {
+                                let new_roc = ctx.increment_roc(ssrc);
+                                logger.info(format!(
+                                    "[SRTP VIDEO] 🔄 ROLLOVER: max_seq={} → seq={} | ROC {} → {}",
+                                    max_seq_16bit, seq, current_roc, new_roc
+                                ));
+                            }
+
                             let header_bytes = pkt.header.to_bytes();
-                            if ctx.unprotect_rtp(&mut pkt.payload, &header_bytes).is_err() {
-                                logger.error("[VIDEO] SRTP unprotect failed".to_string());
-                                continue;
+                            match ctx.unprotect_rtp(&mut pkt.payload, &header_bytes) {
+                                Ok(_) => {
+                                    peer.srtp_video_auth_failures = 0;
+                                }
+                                Err(_) => {
+                                    peer.srtp_video_auth_failures += 1;
+
+                                    if peer.srtp_video_auth_failures == 50 {
+                                        logger.error("[SRTP VIDEO] 50 fallos - intentando ROC+1".to_string());
+                                        let new_roc = ctx.increment_roc(ssrc);
+                                        logger.info(format!("[SRTP VIDEO] Recovery: ROC={} | {}", new_roc, ctx.debug_info(ssrc)));
+
+                                        let mut retry_pkt = pkt.clone();
+                                        let header_bytes_retry = retry_pkt.header.to_bytes();
+
+                                        if ctx.unprotect_rtp(&mut retry_pkt.payload, &header_bytes_retry).is_ok() {
+                                            logger.info("[SRTP VIDEO] ✓ Recovery exitoso".to_string());
+                                            peer.srtp_video_auth_failures = 0;
+
+                                            if rtp_jitter_tx.send((ssrc, retry_pkt)).is_err() {
+                                                logger.error("[VIDEO] Video jitter buffer desconectado tras recovery".to_string());
+                                            }
+                                        }
+                                    } else if peer.srtp_video_auth_failures % 100 == 0 {
+                                        logger.error(format!(
+                                            "[SRTP VIDEO] {} fallos | Seq={} | {}",
+                                            peer.srtp_video_auth_failures, seq, ctx.debug_info(ssrc)
+                                        ));
+                                    }
+                                    continue;
+                                }
                             }
                         }
                     }

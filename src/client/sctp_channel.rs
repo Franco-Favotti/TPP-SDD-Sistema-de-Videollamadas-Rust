@@ -889,10 +889,27 @@ impl SctpChannelManager {
             return Err("Canal SCTP no está listo".to_string());
         }
 
-        self.command_tx.send(SctpCommand::SendMessage(msg)).map_err(|e| {
-            self.logger.error(format!("[SCTP] send_message falló al encolar comando: {}", e));
-            format!("Error enviando comando al sctp_runner_thread: {}", e)
-        })
+        let bytes = msg.to_bytes();
+        let state = crate::sync_utils::secure_lock(&self.peer_state);
+        let active_peers = state.get_active_peers();
+        let mut sent = false;
+        
+        for peer in active_peers {
+            if let Some(transport) = &peer.sctp_transport {
+                if let Err(e) = transport.send(bytes.clone()) {
+                    self.logger.error(format!("[SCTP] Error sending message to {} : {}", peer.remote_addr, e));
+                } else {
+                    sent = true;
+                }
+            }
+        }
+        
+        if !sent {
+            self.logger.error("[SCTP] send_message falló: No active sender transports found.".to_string());
+            return Err("Error enviando SCTP message a los peers".to_string());
+        }
+        
+        Ok(())
     }
 }
 

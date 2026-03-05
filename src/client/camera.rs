@@ -335,9 +335,7 @@ pub fn start_camera(
                 }
                 Err(e) => {
                     hardware_errors += 1;
-                    if hardware_errors == 1 || hardware_errors % 100 == 0 {
-                        logger.error(format!("[HW ERROR] Fallo al leer de la cámara: {:?}", e));
-                    }
+                    logger.error(format!("[HW ERROR] Fallo al leer de la cámara (total {}): {:?}", hardware_errors, e));
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
                 }
