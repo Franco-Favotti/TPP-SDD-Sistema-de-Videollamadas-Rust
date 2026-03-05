@@ -29,7 +29,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-
 pub struct JitterBufferConfig {
     pub jitter_delay_ms: u64,
     pub local_ssrc: u32,
@@ -711,4 +710,3 @@ pub fn rtp_handler_thread(
 
     logger.info("[THREAD] Thread rtp_handler finalizado".to_string());
 }
-

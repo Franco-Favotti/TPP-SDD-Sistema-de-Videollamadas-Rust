@@ -1,12 +1,12 @@
+use crate::client::dcep::DcepMessage;
 use crate::logger::Logger;
 use crate::sync_utils::secure_lock;
 use bytes::Bytes;
-use sctp_proto::{Association, AssociationHandle, Endpoint, EndpointEvent, Event as SctpEvent, Payload, Transmit};
+use sctp_proto::{Association, AssociationHandle, Endpoint, Event as SctpEvent, Payload};
 use std::collections::VecDeque;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::net::SocketAddr;
+use std::sync::Mutex;
 use std::time::Instant;
-use crate::client::dcep::DcepMessage;
 
 /// Transport layer para SCTP sobre DTLS
 #[derive(Debug)]
@@ -52,10 +52,17 @@ impl SctpTransport {
         if let Some(ref mut assoc) = *assoc_guard {
             let mut stream_res = assoc.stream(0);
             if stream_res.is_err() {
-                if let Ok(_) = assoc.open_stream(0, sctp_proto::PayloadProtocolIdentifier::Binary) {
-                    self.logger.info("[SCTP SENDER] Stream 0 abierto exitosamente".to_string());
+                if assoc
+                    .open_stream(0, sctp_proto::PayloadProtocolIdentifier::Binary)
+                    .is_ok()
+                {
+                    self.logger
+                        .info("[SCTP SENDER] Stream 0 abierto exitosamente".to_string());
                 } else {
-                    self.logger.error("[SCTP SENDER] Error al intentar abrir stream 0 por primera vez".to_string());
+                    self.logger.error(
+                        "[SCTP SENDER] Error al intentar abrir stream 0 por primera vez"
+                            .to_string(),
+                    );
                 }
                 stream_res = assoc.stream(0);
             }
@@ -64,20 +71,25 @@ impl SctpTransport {
                 Ok(mut stream) => {
                     // Si el DCEP Handshake no ha sucedido en el stream 0 para envíos, lo mandamos
                     if !is_dcep_ready {
-                        self.logger.info("[DCEP] Enviando DATA_CHANNEL_OPEN por Stream 0".to_string());
-                        
+                        self.logger
+                            .info("[DCEP] Enviando DATA_CHANNEL_OPEN por Stream 0".to_string());
+
                         let dcep_open = DcepMessage::DataChannelOpen {
                             channel_type: 0x00, // Reliable
                             priority: 0,
                             reliability_param: 0,
                             label: String::new(),
                             protocol: String::new(),
-                        }.to_bytes();
-
-                        if let Err(e) = stream.write_sctp(&dcep_open, sctp_proto::PayloadProtocolIdentifier::Dcep) {
-                             self.logger.error(format!("[DCEP] Error enviando OPEN: {:?}", e));
                         }
-                        
+                        .to_bytes();
+
+                        if let Err(e) = stream
+                            .write_sctp(&dcep_open, sctp_proto::PayloadProtocolIdentifier::Dcep)
+                        {
+                            self.logger
+                                .error(format!("[DCEP] Error enviando OPEN: {:?}", e));
+                        }
+
                         dcep_guard.insert(0, true);
                     }
 
@@ -96,18 +108,15 @@ impl SctpTransport {
 
     pub fn handle_incoming(&self, now: Instant, remote: SocketAddr, data: Vec<u8>) {
         self.log_sctp_chunks(&data, true);
-        
+
         let mut endpoint = secure_lock(&self.endpoint);
-        if let Some((handle, event)) = endpoint.handle(
-            now,
-            remote,
-            None,
-            None,
-            Bytes::from(data)
-        ) {
+        if let Some((handle, event)) = endpoint.handle(now, remote, None, None, Bytes::from(data)) {
             match event {
                 sctp_proto::DatagramEvent::NewAssociation(assoc) => {
-                    self.logger.info(format!("[SCTP] Nueva asociación SCTP establecida desde {}", remote));
+                    self.logger.info(format!(
+                        "[SCTP] Nueva asociación SCTP establecida desde {}",
+                        remote
+                    ));
                     self.set_association(handle, assoc);
                 }
                 sctp_proto::DatagramEvent::AssociationEvent(assoc_evt) => {
@@ -127,16 +136,16 @@ impl SctpTransport {
     pub fn poll_outgoing(&self) -> Option<Vec<u8>> {
         secure_lock(&self.outgoing_dtls_queue).pop_front()
     }
-    
+
     pub fn push_front(&self, data: Vec<u8>) {
         secure_lock(&self.outgoing_dtls_queue).push_front(data);
     }
-    
+
     fn log_sctp_chunks(&self, data: &[u8], is_recv: bool) {
         if data.len() < 12 {
             return;
         }
-        
+
         let direction = if is_recv { "Recepción" } else { "Envío" };
         let mut offset = 12;
         let mut chunks_found = Vec::new();
@@ -160,17 +169,25 @@ impl SctpTransport {
                 14 => "SHUTDOWN_COMPLETE",
                 _ => "UNK",
             };
-            
+
             if chunk_name != "UNK" && chunk_name != "DATA" && chunk_name != "SACK" {
                 chunks_found.push(chunk_name.to_string());
             }
 
-            let padding = if chunk_len % 4 == 0 { 0 } else { 4 - (chunk_len % 4) };
+            let padding = if chunk_len % 4 == 0 {
+                0
+            } else {
+                4 - (chunk_len % 4)
+            };
             offset += chunk_len + padding;
         }
 
         if !chunks_found.is_empty() {
-            self.logger.info(format!("[SCTP Tracker] {} de control: {}", direction, chunks_found.join(", ")));
+            self.logger.info(format!(
+                "[SCTP Tracker] {} de control: {}",
+                direction,
+                chunks_found.join(", ")
+            ));
         }
     }
 
@@ -186,7 +203,7 @@ impl SctpTransport {
                 }
             }
         }
-        
+
         let mut endpoint = secure_lock(&self.endpoint);
         while let Some(transmit) = endpoint.poll_transmit() {
             if let Payload::RawEncode(vec_bytes) = transmit.payload {
@@ -206,7 +223,7 @@ impl SctpTransport {
             None
         }
     }
-    
+
     pub fn handle_timeout(&self, now: Instant) {
         let mut assoc_guard = secure_lock(&self.assoc);
         if let Some(ref mut assoc) = *assoc_guard {
@@ -217,11 +234,11 @@ impl SctpTransport {
             }
         }
     }
-    
+
     pub fn handle_endpoint_event(&self) {
         let mut assoc_guard = secure_lock(&self.assoc);
         let handle_guard = secure_lock(&self.assoc_handle);
-        
+
         if let (Some(ref mut assoc), Some(handle)) = (&mut *assoc_guard, *handle_guard) {
             while let Some(event) = assoc.poll_endpoint_event() {
                 let mut endpoint = secure_lock(&self.endpoint);

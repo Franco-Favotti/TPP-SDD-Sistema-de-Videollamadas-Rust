@@ -49,7 +49,7 @@ impl CallSession {
 
         // PASO 1: Crear UN SOLO SctpChannelManager
         let (sctp_event_tx, sctp_event_rx) = std::sync::mpsc::channel();
-        let (command_tx, command_rx) = std::sync::mpsc::channel();
+        let (command_tx, _command_rx) = std::sync::mpsc::channel();
         let sctp_manager = Arc::new(SctpChannelManager::new(
             sctp_event_tx,
             peer_state.clone(),
@@ -63,7 +63,7 @@ impl CallSession {
         ));
 
         // PASO 2: Crear canal para datos SCTP
-        let (sctp_rx_tx, sctp_rx) = std::sync::mpsc::channel();
+        let (sctp_rx_tx, _sctp_rx) = std::sync::mpsc::channel();
 
         // PASO 3: Agregar peer con el MISMO manager
 

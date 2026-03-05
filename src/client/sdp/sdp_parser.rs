@@ -108,7 +108,9 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
             "m" => {
                 let parts: Vec<&str> = value.split_whitespace().collect();
                 if parts.len() >= 4 {
-                    let port = parts[1].parse().map_err(|e| format!("Puerto de media inválido: {}", e))?;
+                    let port = parts[1]
+                        .parse()
+                        .map_err(|e| format!("Puerto de media inválido: {}", e))?;
                     match parts[0] {
                         "video" => {
                             sdp.media_type = parts[0].to_string();
@@ -407,7 +409,10 @@ mod sdp_parser_tests {
     #[test]
     fn test_parse_sdp_line_media() {
         let mut sdp = Sdp::default();
-        let result = parse_sdp_line("m=application 5000 UDP/DTLS/SCTP webrtc-datachannel", &mut sdp);
+        let result = parse_sdp_line(
+            "m=application 5000 UDP/DTLS/SCTP webrtc-datachannel",
+            &mut sdp,
+        );
 
         assert!(result.is_ok());
         assert_eq!(sdp.sctp_port, 5000);

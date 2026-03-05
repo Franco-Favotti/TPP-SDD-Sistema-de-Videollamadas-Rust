@@ -104,7 +104,14 @@ impl Sdp {
     /// ------------------------------------------------------------
     /// Agregar candidato manualmente
     /// ------------------------------------------------------------
-    pub fn add_candidate(&mut self, ip: IpAddr, port: u16, typ: &str, component_id: u32, logger: &Logger) {
+    pub fn add_candidate(
+        &mut self,
+        ip: IpAddr,
+        port: u16,
+        typ: &str,
+        component_id: u32,
+        logger: &Logger,
+    ) {
         let c = IceCandidate::new(ip, port, typ, component_id);
 
         logger.info(format!(
@@ -118,7 +125,13 @@ impl Sdp {
     /// ------------------------------------------------------------
     /// Agregar candidato STUN (server-reflexive)
     /// ------------------------------------------------------------
-    pub fn add_srflx_candidate(&mut self, public_ip: IpAddr, public_port: u16, component_id: u32, logger: &Logger) {
+    pub fn add_srflx_candidate(
+        &mut self,
+        public_ip: IpAddr,
+        public_port: u16,
+        component_id: u32,
+        logger: &Logger,
+    ) {
         let c = IceCandidate::new_srflx(public_ip, public_port, component_id);
         logger.info(format!(
             "[SDP] add_srflx_candidate: {} {}:{}",

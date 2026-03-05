@@ -163,7 +163,10 @@ impl Connection {
                     Some((pub_ip, pub_port))
                 }
                 Err(e) => {
-                    logger.error(format!("[STUN] No se pudo obtener candidato srflx SCTP: {}", e));
+                    logger.error(format!(
+                        "[STUN] No se pudo obtener candidato srflx SCTP: {}",
+                        e
+                    ));
                     None
                 }
             };

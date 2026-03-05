@@ -105,7 +105,6 @@ impl PeerState {
         let (stun_tx, stun_rx) = std::sync::mpsc::channel();
         self.stun_tx = Some(stun_tx);
 
-        let socket = self.socket.clone();
         let ice_agent = Arc::new(IceAgent::new_with_sockets(
             self.local_sdp.clone(),
             remote_sdp.clone(),
@@ -179,7 +178,6 @@ impl PeerState {
         let remote_ufrag = remote_sdp.ice_ufrag.clone();
         let cert_wrapper = self.dtls_cert.clone();
         let logger_clone = self.logger.clone();
-        let sctp_tx_clone = sctp_rx.clone();
         let peer_state_clone = peer_state_ref.clone();
         let sctp_manager_clone = sctp_manager.clone();
         let sctp_socket_clone = self.sctp_socket.clone(); // Usar SCTP Socket para DTLS
@@ -215,7 +213,7 @@ impl PeerState {
                                 "[DTLS] Role: {}",
                                 if is_client { "Client" } else { "Server" }
                             ));
-                            
+
                             use dimpl::{Config, Dtls, Output};
 
                             let config = Arc::new(Config::default());
@@ -227,13 +225,13 @@ impl PeerState {
 
                             // Configurar SCTP
                             let endpoint_cfg = Arc::new(EndpointConfig::new());
-                            let mut endpoint = if is_client {
+                            let endpoint = if is_client {
                                 Endpoint::new(endpoint_cfg.clone(), None)
                             } else {
                                 let server_cfg = Arc::new(ServerConfig::default());
                                 Endpoint::new(endpoint_cfg.clone(), Some(server_cfg))
                             };
-                            
+
                             // Crear transport SCTP
                             let sctp_transport = Arc::new(SctpTransport::new(
                                 logger_clone.clone(),
@@ -304,7 +302,7 @@ impl PeerState {
                                             logger_clone.info(
                                                 "[DTLS] ✓ Handshake completado".to_string()
                                             );
-                                            
+
                                             if is_client {
                                                 let mut endpoint = secure_lock(&sctp_transport.endpoint);
                                                 let client_config = ClientConfig::default();
@@ -643,15 +641,15 @@ impl PeerState {
                                         return;
                                     }
                                 }
-                                
+
                                 // ============================================================
                                 // FASE 4: Procesar SCTP Tick & Events
                                 // ============================================================
                                 sctp_transport.handle_timeout(Instant::now());
                                 sctp_transport.handle_endpoint_event();
-                                
+
                                 sctp_transport.poll_transmit(Instant::now());
-                                
+
                                 while let Some(event) = sctp_transport.poll_events() {
                                     match event {
                                         sctp_proto::Event::Connected => {
@@ -679,7 +677,7 @@ impl PeerState {
                                                     while let Ok(Some(chunks)) = stream.read_sctp() {
                                                         let ppi = chunks.ppi;
                                                         let mut local_buf = vec![0u8; chunks.len()];
-                                                        
+
                                                         if let Ok(amount) = chunks.read(&mut local_buf) {
                                                             let buf = &local_buf[..amount];
                                                             if buf.is_empty() { continue; }
@@ -688,7 +686,7 @@ impl PeerState {
                                                                 match DcepMessage::from_bytes(buf) {
                                                                     DcepMessage::DataChannelOpen { .. } => {
                                                                         logger_clone.info("[DCEP] Recibido DATA_CHANNEL_OPEN. Enviando ACK...".to_string());
-                                                                        
+
                                                                         let ack = DcepMessage::DataChannelAck.to_bytes();
                                                                         if let Err(e) = stream.write_sctp(&ack, sctp_proto::PayloadProtocolIdentifier::Dcep) {
                                                                             logger_clone.error(format!("[DCEP] Error enviando ACK: {:?}", e));
@@ -708,7 +706,7 @@ impl PeerState {
                                                                 }
                                                                 continue;
                                                             }
-                                                            
+
                                                             match SctpMessage::from_bytes(buf) {
                                                                 Ok(msg) => {
                                                                     SctpChannelManager::handle_incoming_message(
@@ -790,11 +788,15 @@ impl PeerState {
     }
 
     pub fn get_peer_by_addr(&self, addr: &SocketAddr) -> Option<&PeerInfo> {
-        self.peers.values().find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
+        self.peers
+            .values()
+            .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
     }
 
     pub fn get_peer_by_addr_mut(&mut self, addr: &SocketAddr) -> Option<&mut PeerInfo> {
-        self.peers.values_mut().find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
+        self.peers
+            .values_mut()
+            .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
     }
 
     /// Busca un peer que tenga registrado el SSRC especificado.
@@ -897,7 +899,11 @@ pub fn create_peer_state(
     logger: Logger,
 ) -> SharedPeerState {
     Arc::new(Mutex::new(PeerState::new(
-        local_sdp, socket, sctp_socket, dlts_cert, logger,
+        local_sdp,
+        socket,
+        sctp_socket,
+        dlts_cert,
+        logger,
     )))
 }
 
@@ -939,6 +945,7 @@ mod peer_tests {
             dtls_app_tx: None,
             sctp_manager: None,
             srtp_auth_failures: 0,
+            srtp_video_auth_failures: 0,
             srtp_roc: 0,
             sctp_transport: None,
         };

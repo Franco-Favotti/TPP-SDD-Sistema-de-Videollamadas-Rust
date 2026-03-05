@@ -291,15 +291,29 @@ pub fn rtp_handler_video_thread(
                                     peer.srtp_video_auth_failures += 1;
 
                                     if peer.srtp_video_auth_failures == 50 {
-                                        logger.error("[SRTP VIDEO] 50 fallos - intentando ROC+1".to_string());
+                                        logger.error(
+                                            "[SRTP VIDEO] 50 fallos - intentando ROC+1".to_string(),
+                                        );
                                         let new_roc = ctx.increment_roc(ssrc);
-                                        logger.info(format!("[SRTP VIDEO] Recovery: ROC={} | {}", new_roc, ctx.debug_info(ssrc)));
+                                        logger.info(format!(
+                                            "[SRTP VIDEO] Recovery: ROC={} | {}",
+                                            new_roc,
+                                            ctx.debug_info(ssrc)
+                                        ));
 
                                         let mut retry_pkt = pkt.clone();
                                         let header_bytes_retry = retry_pkt.header.to_bytes();
 
-                                        if ctx.unprotect_rtp(&mut retry_pkt.payload, &header_bytes_retry).is_ok() {
-                                            logger.info("[SRTP VIDEO] ✓ Recovery exitoso".to_string());
+                                        if ctx
+                                            .unprotect_rtp(
+                                                &mut retry_pkt.payload,
+                                                &header_bytes_retry,
+                                            )
+                                            .is_ok()
+                                        {
+                                            logger.info(
+                                                "[SRTP VIDEO] ✓ Recovery exitoso".to_string(),
+                                            );
                                             peer.srtp_video_auth_failures = 0;
 
                                             if rtp_jitter_tx.send((ssrc, retry_pkt)).is_err() {
@@ -309,7 +323,9 @@ pub fn rtp_handler_video_thread(
                                     } else if peer.srtp_video_auth_failures % 100 == 0 {
                                         logger.error(format!(
                                             "[SRTP VIDEO] {} fallos | Seq={} | {}",
-                                            peer.srtp_video_auth_failures, seq, ctx.debug_info(ssrc)
+                                            peer.srtp_video_auth_failures,
+                                            seq,
+                                            ctx.debug_info(ssrc)
                                         ));
                                     }
                                     continue;

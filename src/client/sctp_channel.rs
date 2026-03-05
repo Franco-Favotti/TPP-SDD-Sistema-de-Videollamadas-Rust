@@ -76,7 +76,12 @@ impl SctpMessage {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
         match self {
-            SctpMessage::FileOffer { file_id, filename, file_size, mime_type } => {
+            SctpMessage::FileOffer {
+                file_id,
+                filename,
+                file_size,
+                mime_type,
+            } => {
                 bytes.push(0); // enum tag
                 Self::write_string(&mut bytes, file_id);
                 Self::write_string(&mut bytes, filename);
@@ -120,7 +125,12 @@ impl SctpMessage {
                 let filename = Self::read_string(data, &mut offset)?;
                 let file_size = Self::read_u64(data, &mut offset)?;
                 let mime_type = Self::read_string(data, &mut offset)?;
-                Ok(SctpMessage::FileOffer { file_id, filename, file_size, mime_type })
+                Ok(SctpMessage::FileOffer {
+                    file_id,
+                    filename,
+                    file_size,
+                    mime_type,
+                })
             }
             1 => {
                 let file_id = Self::read_string(data, &mut offset)?;
@@ -133,7 +143,10 @@ impl SctpMessage {
             3 => {
                 let file_id = Self::read_string(data, &mut offset)?;
                 let file_data = Self::read_bytes(data, &mut offset)?;
-                Ok(SctpMessage::FileData { file_id, data: file_data })
+                Ok(SctpMessage::FileData {
+                    file_id,
+                    data: file_data,
+                })
             }
             4 => {
                 let file_id = Self::read_string(data, &mut offset)?;
@@ -885,7 +898,8 @@ impl SctpChannelManager {
     fn send_message(&self, msg: SctpMessage) -> Result<(), String> {
         let is_ready = self.is_ready.load(Ordering::SeqCst);
         if !is_ready {
-            self.logger.error("[SCTP] send_message: Canal NO está listo".to_string());
+            self.logger
+                .error("[SCTP] send_message: Canal NO está listo".to_string());
             return Err("Canal SCTP no está listo".to_string());
         }
 
@@ -893,22 +907,26 @@ impl SctpChannelManager {
         let state = crate::sync_utils::secure_lock(&self.peer_state);
         let active_peers = state.get_active_peers();
         let mut sent = false;
-        
+
         for peer in active_peers {
             if let Some(transport) = &peer.sctp_transport {
                 if let Err(e) = transport.send(bytes.clone()) {
-                    self.logger.error(format!("[SCTP] Error sending message to {} : {}", peer.remote_addr, e));
+                    self.logger.error(format!(
+                        "[SCTP] Error sending message to {} : {}",
+                        peer.remote_addr, e
+                    ));
                 } else {
                     sent = true;
                 }
             }
         }
-        
+
         if !sent {
-            self.logger.error("[SCTP] send_message falló: No active sender transports found.".to_string());
+            self.logger
+                .error("[SCTP] send_message falló: No active sender transports found.".to_string());
             return Err("Error enviando SCTP message a los peers".to_string());
         }
-        
+
         Ok(())
     }
 }
