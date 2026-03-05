@@ -17,6 +17,7 @@ pub struct Connection {
     pub rtp_session_audio: Arc<RtpSession>,
 
     pub socket: Arc<UdpSocket>,
+    pub sctp_socket: Arc<UdpSocket>,
     pub username: String,
     pub dtls_cert: DtlsCertificateWrapper,
     pub logger: Logger,
@@ -75,24 +76,59 @@ impl Connection {
 
         let local_port = local_addr.port();
         logger.info(format!(
-            "[SDP] Socket binded en {}:{}",
+            "[SDP] Socket RTP binded en {}:{}",
             local_addr.ip(),
             local_port
+        ));
+
+        let sctp_socket = match UdpSocket::bind(socket_addr) {
+            Ok(s) => s,
+            Err(e) => {
+                return Err(Error::BindFailed(format!(
+                    "No se pudo bindear el socket SCTP: {}",
+                    e
+                )));
+            }
+        };
+
+        let sctp_local_addr = match sctp_socket.local_addr() {
+            Ok(a) => a,
+            Err(e) => {
+                return Err(Error::BindFailed(format!(
+                    "No se pudo obtener dirección local SCTP: {}",
+                    e
+                )));
+            }
+        };
+
+        let sctp_local_port = sctp_local_addr.port();
+        logger.info(format!(
+            "[SDP] Socket SCTP binded en {}:{}",
+            sctp_local_addr.ip(),
+            sctp_local_port
         ));
 
         let socket_timeout = config.get_int("socket_timeout_ms", 200) as u64;
         socket
             .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
             .map_err(|e| {
-                Error::BindFailed(format!("No se pudo setear timeout al socket: {}", e))
+                Error::BindFailed(format!("No se pudo setear timeout al socket RTP: {}", e))
+            })?;
+
+        sctp_socket
+            .set_read_timeout(Some(Duration::from_millis(socket_timeout)))
+            .map_err(|e| {
+                Error::BindFailed(format!("No se pudo setear timeout al socket SCTP: {}", e))
             })?;
 
         let socket = Arc::new(socket);
+        let sctp_socket = Arc::new(sctp_socket);
         let dtls_cert = DtlsCertificateWrapper::generate().map_err(Error::CriticalIO)?;
 
         let mut sdp_local = Sdp::generate(
             local_ip,
             local_port,
+            sctp_local_port,
             &username,
             dtls_cert.fingerprint.clone(),
         );
@@ -113,8 +149,31 @@ impl Connection {
             };
 
         if let Some((pub_ip, pub_port)) = srflx_candidate {
-            logger.info("[SDP] Agregando candidato srflx al SDP…".to_string());
-            sdp_local.add_candidate(pub_ip, pub_port, "srflx", &logger);
+            logger.info("[SDP] Agregando candidato srflx RTP al SDP…".to_string());
+            sdp_local.add_srflx_candidate(pub_ip, pub_port, 1, &logger);
+        }
+
+        let sctp_srflx_candidate =
+            match Self::get_public_addr_from_socket(&sctp_socket, &stun_server, &logger) {
+                Ok((pub_ip, pub_port)) => {
+                    logger.info(format!(
+                        "[STUN] Candidato srflx SCTP obtenido: {}:{}",
+                        pub_ip, pub_port
+                    ));
+                    Some((pub_ip, pub_port))
+                }
+                Err(e) => {
+                    logger.error(format!(
+                        "[STUN] No se pudo obtener candidato srflx SCTP: {}",
+                        e
+                    ));
+                    None
+                }
+            };
+
+        if let Some((pub_ip, pub_port)) = sctp_srflx_candidate {
+            logger.info("[SDP] Agregando candidato srflx SCTP al SDP…".to_string());
+            sdp_local.add_srflx_candidate(pub_ip, pub_port, 3, &logger);
         }
 
         // SSRC independiente para video y audio
@@ -142,6 +201,7 @@ impl Connection {
             rtp_session_video,
             rtp_session_audio,
             socket,
+            sctp_socket,
             username,
             dtls_cert,
             logger,
@@ -156,7 +216,18 @@ impl Connection {
             Ok(a) => a,
             Err(e) => {
                 self.logger.error(format!(
-                    "[SDP] No se pudo obtener dirección local del socket: {}",
+                    "[SDP] No se pudo obtener dirección local del socket RTP: {}",
+                    e
+                ));
+                return;
+            }
+        };
+
+        let sctp_local_addr = match self.sctp_socket.local_addr() {
+            Ok(a) => a,
+            Err(e) => {
+                self.logger.error(format!(
+                    "[SDP] No se pudo obtener dirección local del socket SCTP: {}",
                     e
                 ));
                 return;
@@ -166,6 +237,7 @@ impl Connection {
         self.sdp_local = Sdp::generate(
             local_addr.ip(),
             local_addr.port(),
+            sctp_local_addr.port(),
             &username,
             self.dtls_cert.fingerprint.clone(),
         );

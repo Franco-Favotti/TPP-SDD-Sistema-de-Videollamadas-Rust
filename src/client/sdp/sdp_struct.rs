@@ -20,13 +20,12 @@ pub struct IceCandidate {
 
 impl IceCandidate {
     /// Crea un nuevo candidato ICE con prioridad correcta RFC 5245
-    pub fn new(address: IpAddr, port: u16, typ: &str) -> Self {
-        let component = 1;
+    pub fn new(address: IpAddr, port: u16, typ: &str, component_id: u32) -> Self {
         Self {
             foundation: Sdp::foundation_for(typ),
-            component_id: component,
+            component_id,
             transport: "UDP".into(),
-            priority: Sdp::compute_priority(component, typ),
+            priority: Sdp::compute_priority(component_id, typ),
             address,
             port,
             typ: typ.into(),
@@ -36,8 +35,8 @@ impl IceCandidate {
     }
 
     /// Crea un candidato server-reflexive (STUN)
-    pub fn new_srflx(public_ip: IpAddr, public_port: u16) -> Self {
-        Self::new(public_ip, public_port, "srflx")
+    pub fn new_srflx(public_ip: IpAddr, public_port: u16, component_id: u32) -> Self {
+        Self::new(public_ip, public_port, "srflx", component_id)
     }
 }
 
@@ -52,11 +51,16 @@ pub struct Sdp {
     pub start_time: String,
     pub stop_time: String,
 
-    // VIDEO / DATA
+    // VIDEO
     pub media_type: String,
     pub media_port: u16,
     pub media_proto: String,
     pub media_fmt: String,
+
+    // SCTP / DATA
+    pub sctp_port: u16,
+    pub sctp_proto: String,
+    pub sctp_fmt: String,
 
     // AUDIO
     pub audio_port: u16,
@@ -100,8 +104,15 @@ impl Sdp {
     /// ------------------------------------------------------------
     /// Agregar candidato manualmente
     /// ------------------------------------------------------------
-    pub fn add_candidate(&mut self, ip: IpAddr, port: u16, typ: &str, logger: &Logger) {
-        let c = IceCandidate::new(ip, port, typ);
+    pub fn add_candidate(
+        &mut self,
+        ip: IpAddr,
+        port: u16,
+        typ: &str,
+        component_id: u32,
+        logger: &Logger,
+    ) {
+        let c = IceCandidate::new(ip, port, typ, component_id);
 
         logger.info(format!(
             "[SDP] add_candidate: {} {}:{} ({})",
@@ -114,8 +125,14 @@ impl Sdp {
     /// ------------------------------------------------------------
     /// Agregar candidato STUN (server-reflexive)
     /// ------------------------------------------------------------
-    pub fn add_srflx_candidate(&mut self, public_ip: IpAddr, public_port: u16, logger: &Logger) {
-        let c = IceCandidate::new_srflx(public_ip, public_port);
+    pub fn add_srflx_candidate(
+        &mut self,
+        public_ip: IpAddr,
+        public_port: u16,
+        component_id: u32,
+        logger: &Logger,
+    ) {
+        let c = IceCandidate::new_srflx(public_ip, public_port, component_id);
         logger.info(format!(
             "[SDP] add_srflx_candidate: {} {}:{}",
             c.foundation, c.address, c.port
@@ -123,7 +140,13 @@ impl Sdp {
         self.candidates.push(c);
     }
 
-    pub fn generate(local_ip: IpAddr, port: u16, username: &str, fingerprint: String) -> Self {
+    pub fn generate(
+        local_ip: IpAddr,
+        rtp_port: u16,
+        sctp_port: u16,
+        username: &str,
+        fingerprint: String,
+    ) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         // Manejo seguro de tiempo
@@ -145,11 +168,15 @@ impl Sdp {
             stop_time: "0".into(),
 
             media_type: "video".into(),
-            media_port: port,
+            media_port: rtp_port,
             media_proto: "RTP/SAVP".into(),
             media_fmt: "96".into(), // VP8
 
-            audio_port: port,
+            sctp_port,
+            sctp_proto: "UDP/DTLS/SCTP".into(),
+            sctp_fmt: "webrtc-datachannel".into(),
+
+            audio_port: rtp_port,
             audio_proto: "RTP/SAVP".into(),
             audio_fmt: "111".into(), // Opus
 
@@ -163,8 +190,10 @@ impl Sdp {
             fingerprint,
         };
 
-        let c = IceCandidate::new(local_ip, port, "host");
-        sdp.candidates.push(c);
+        let c_rtp = IceCandidate::new(local_ip, rtp_port, "host", 1);
+        let c_sctp = IceCandidate::new(local_ip, sctp_port, "host", 3);
+        sdp.candidates.push(c_rtp);
+        sdp.candidates.push(c_sctp);
 
         sdp
     }
@@ -183,6 +212,9 @@ impl Sdp {
             media_port: 0,
             media_proto: String::new(),
             media_fmt: String::new(),
+            sctp_port: 0,
+            sctp_proto: String::new(),
+            sctp_fmt: String::new(),
             audio_port: 0,
             audio_proto: String::new(),
             audio_fmt: String::new(),
@@ -195,9 +227,17 @@ impl Sdp {
         }
     }
 
-    pub fn get_candidate_addr(&self) -> Option<SocketAddr> {
+    pub fn get_rtp_candidate_addr(&self) -> Option<SocketAddr> {
         self.candidates
-            .first()
+            .iter()
+            .find(|c| c.component_id == 1)
+            .map(|c| SocketAddr::new(c.address, c.port))
+    }
+
+    pub fn get_sctp_candidate_addr(&self) -> Option<SocketAddr> {
+        self.candidates
+            .iter()
+            .find(|c| c.component_id == 3)
             .map(|c| SocketAddr::new(c.address, c.port))
     }
 }
@@ -230,6 +270,14 @@ impl fmt::Display for Sdp {
         writeln!(f, "a=rtpmap:111 opus/48000/2")?;
         writeln!(f, "a=fmtp:111 minptime=10;useinbandfec=1")?;
         writeln!(f, "a=sendrecv")?;
+
+        // -------- SCTP --------
+        writeln!(
+            f,
+            "m=application {} {} {}",
+            self.sctp_port, self.sctp_proto, self.sctp_fmt
+        )?;
+        writeln!(f, "a=sctp-port:5000")?;
 
         writeln!(f, "a=fingerprint:SHA-256 {}\n", self.fingerprint)?;
         writeln!(f, "c=IN IP4 {}", self.connection_address)?;
@@ -292,11 +340,11 @@ mod sdp_struct_tests {
         let username = "a";
         let fp = "fingerprint_dummy".to_string();
 
-        let sdp = Sdp::generate(local_ip, port, username, fp);
+        let sdp = Sdp::generate(local_ip, port, port + 1, username, fp);
 
         assert_eq!(sdp.origin_username, "a");
         assert_eq!(sdp.media_port, port);
-        assert_eq!(sdp.candidates.len(), 1);
+        assert_eq!(sdp.candidates.len(), 2);
     }
     #[test]
     fn test_sdp_generate_candidate() {
@@ -305,7 +353,7 @@ mod sdp_struct_tests {
         let username = "b";
         let fp = "fp".to_string();
 
-        let sdp = Sdp::generate(local_ip, port, username, fp);
+        let sdp = Sdp::generate(local_ip, port, port + 1, username, fp);
 
         let candidate = &sdp.candidates[0];
         assert_eq!(candidate.address, local_ip);
@@ -314,7 +362,7 @@ mod sdp_struct_tests {
     }
 
     #[test]
-    fn test_sdp_get_candidate_addr_some() {
+    fn test_sdp_get_rtp_candidate_addr_some() {
         let mut sdp = Sdp::empty();
         sdp.candidates.push(IceCandidate {
             foundation: "1".to_string(),
@@ -328,7 +376,7 @@ mod sdp_struct_tests {
             related_port: None,
         });
 
-        let addr = sdp.get_candidate_addr();
+        let addr = sdp.get_rtp_candidate_addr();
         assert!(addr.is_some());
         assert_eq!(addr.unwrap().port(), 5000);
     }
@@ -336,14 +384,14 @@ mod sdp_struct_tests {
     #[test]
     fn test_sdp_get_candidate_addr_none() {
         let sdp = Sdp::empty();
-        let addr = sdp.get_candidate_addr();
+        let addr = sdp.get_rtp_candidate_addr();
         assert!(addr.is_none());
     }
 
     #[test]
     fn test_sdp_display_format() {
         let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
-        let sdp = Sdp::generate(local_ip, 5000, "a", "fp".to_string());
+        let sdp = Sdp::generate(local_ip, 5000, 5001, "a", "fp".to_string());
 
         let sdp_str = sdp.to_string();
 
@@ -412,7 +460,7 @@ mod sdp_struct_tests {
     #[test]
     fn test_sdp_clone() {
         let local_ip: IpAddr = "192.168.1.1".parse().unwrap();
-        let sdp = Sdp::generate(local_ip, 5000, "a", "fp".to_string());
+        let sdp = Sdp::generate(local_ip, 5000, 5001, "a", "fp".to_string());
 
         let cloned = sdp.clone();
         assert_eq!(sdp.origin_username, cloned.origin_username);

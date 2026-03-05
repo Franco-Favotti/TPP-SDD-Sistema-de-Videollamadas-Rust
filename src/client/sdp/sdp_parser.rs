@@ -108,12 +108,33 @@ fn parse_sdp_line(line: &str, sdp: &mut Sdp) -> Result<(), String> {
             "m" => {
                 let parts: Vec<&str> = value.split_whitespace().collect();
                 if parts.len() >= 4 {
-                    sdp.media_type = parts[0].to_string();
-                    sdp.media_port = parts[1]
+                    let port = parts[1]
                         .parse()
                         .map_err(|e| format!("Puerto de media inválido: {}", e))?;
-                    sdp.media_proto = parts[2].to_string();
-                    sdp.media_fmt = parts[3].to_string();
+                    match parts[0] {
+                        "video" => {
+                            sdp.media_type = parts[0].to_string();
+                            sdp.media_port = port;
+                            sdp.media_proto = parts[2].to_string();
+                            sdp.media_fmt = parts[3].to_string();
+                        }
+                        "audio" => {
+                            sdp.audio_port = port;
+                            sdp.audio_proto = parts[2].to_string();
+                            sdp.audio_fmt = parts[3].to_string();
+                        }
+                        "application" => {
+                            sdp.sctp_port = port;
+                            sdp.sctp_proto = parts[2].to_string();
+                            sdp.sctp_fmt = parts[3].to_string();
+                        }
+                        _ => {
+                            sdp.media_type = parts[0].to_string();
+                            sdp.media_port = port;
+                            sdp.media_proto = parts[2].to_string();
+                            sdp.media_fmt = parts[3].to_string();
+                        }
+                    }
                 }
             }
 
@@ -246,7 +267,9 @@ mod sdp_parser_tests {
          o=alice 123456 1 IN IP4 192.168.1.1\n\
          s=Test Session\n\
          t=0 0\n\
-         m=application 5000 UDP 0\n\
+         m=application 5000 UDP/DTLS/SCTP webrtc-datachannel\n\
+         m=video 5000 RTP/SAVP 96\n\
+         m=audio 5000 RTP/SAVP 111\n\
          c=IN IP4 192.168.1.1\n\
          a=ice-ufrag:user_alice\n\
          a=ice-pwd:password123\n\
@@ -386,11 +409,15 @@ mod sdp_parser_tests {
     #[test]
     fn test_parse_sdp_line_media() {
         let mut sdp = Sdp::default();
-        let result = parse_sdp_line("m=application 5000 UDP 0", &mut sdp);
+        let result = parse_sdp_line(
+            "m=application 5000 UDP/DTLS/SCTP webrtc-datachannel",
+            &mut sdp,
+        );
 
         assert!(result.is_ok());
-        assert_eq!(sdp.media_type, "application");
-        assert_eq!(sdp.media_port, 5000);
+        assert_eq!(sdp.sctp_port, 5000);
+        assert_eq!(sdp.sctp_proto, "UDP/DTLS/SCTP");
+        assert_eq!(sdp.sctp_fmt, "webrtc-datachannel");
     }
 
     ///Prueba de la línea de conexión

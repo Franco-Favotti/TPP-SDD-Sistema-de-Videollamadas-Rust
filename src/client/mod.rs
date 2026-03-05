@@ -2,6 +2,7 @@ pub mod call;
 pub mod camera;
 pub mod connection;
 pub mod crypto;
+pub mod dcep;
 pub mod ice;
 pub mod interfaz;
 pub mod packets;

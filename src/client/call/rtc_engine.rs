@@ -434,7 +434,19 @@ impl RtcEngine {
             let running = running.clone();
             let socket = socket.clone();
             let l = logger.clone();
-            std::thread::spawn(move || socket_reader_thread(running, socket, route_tx, l));
+            let route_tx_clone = route_tx.clone();
+            std::thread::spawn(move || socket_reader_thread(running, socket, route_tx_clone, l));
+        }
+
+        // SCTP Socket → router
+        {
+            let running = running.clone();
+            let sctp_socket = self.connection.sctp_socket.clone();
+            let l = logger.clone();
+            let route_tx_clone = route_tx.clone();
+            std::thread::spawn(move || {
+                socket_reader_thread(running, sctp_socket, route_tx_clone, l)
+            });
         }
 
         // Router → RTP / RTCP / STUN

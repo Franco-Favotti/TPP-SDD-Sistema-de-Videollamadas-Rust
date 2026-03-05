@@ -16,12 +16,10 @@ aes-gcm = "0.10"
 native-tls = "0.2"
 cpal = "0.15"
 opus = "0.3"
-dirs = "6.0.0"
-uuid = { version = "1", features = ["v4"]}
-serde = { version = "1", features = ["derive"]}
 mime_guess = "2.0.5"
-bincode = "1.3"
 rfd = "0.17.2"
+sctp-proto = "0.7.1"
+bytes = "1.11.1"
 
 [lib]
 name = "room_rtc"

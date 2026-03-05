@@ -29,9 +29,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::sctp_channel::SctpChannelManager;
-use crate::client::sctp_channel::SctpMessage;
-
 pub struct JitterBufferConfig {
     pub jitter_delay_ms: u64,
     pub local_ssrc: u32,
@@ -303,8 +300,17 @@ pub fn socket_reader_thread(
 ) {
     let mut buf = [0u8; 65536];
     while running.load(Ordering::SeqCst) {
-        if let Ok((n, addr)) = socket.recv_from(&mut buf) {
-            let _ = route_tx.send((addr, buf[..n].to_vec()));
+        match socket.recv_from(&mut buf) {
+            Ok((n, addr)) => {
+                let _ = route_tx.send((addr, buf[..n].to_vec()));
+            }
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::WouldBlock {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
         }
     }
     logger.info("[THREAD] Thread de lectura del socket finalizado correctamente".to_string());
@@ -703,89 +709,4 @@ pub fn rtp_handler_thread(
     }
 
     logger.info("[THREAD] Thread rtp_handler finalizado".to_string());
-}
-
-// ============================================
-// SCTP RECEIVER THREAD
-// ============================================
-
-pub fn sctp_receiver_thread(
-    sctp_rx: Receiver<(SocketAddr, Vec<u8>)>,
-    sctp_manager: Arc<SctpChannelManager>,
-    logger: Logger,
-) {
-    thread::spawn(move || {
-        logger.info("[SCTP RX] Thread iniciado - esperando mensajes".to_string());
-
-        let mut message_count = 0;
-
-        for (addr, payload) in sctp_rx {
-            message_count += 1;
-
-            logger.info(format!(
-                "[SCTP RX] Mensaje #{}: {} bytes desde {}",
-                message_count,
-                payload.len(),
-                addr
-            ));
-
-            // Debug: Mostrar tipo de mensaje
-            let type_hint = if payload.len() >= 8 {
-                match &payload[0..4] {
-                    b"File" => "Probablemente FileOffer/FileData",
-                    b"Text" => "Probablemente TextMessage",
-                    _ => "Binario desconocido",
-                }
-            } else {
-                "Payload muy corto"
-            };
-
-            logger.info(format!("[SCTP RX] Tipo detectado: {}", type_hint));
-
-            // Deserializar directamente
-            match bincode::deserialize::<SctpMessage>(&payload) {
-                Ok(msg) => {
-                    logger.info(format!(
-                        "[SCTP RX] ✓ Deserialización exitosa: {:?}",
-                        std::mem::discriminant(&msg)
-                    ));
-
-                    SctpChannelManager::handle_incoming_message(
-                        msg,
-                        sctp_manager.event_tx.clone(),
-                        logger.clone(),
-                        sctp_manager.active_receives.clone(),
-                        sctp_manager.pending_sends.clone(),
-                        sctp_manager.clone(),
-                    );
-                }
-                Err(e) => {
-                    logger.error(format!(
-                        "[SCTP RX] Error deserializando mensaje #{}: {}",
-                        message_count, e
-                    ));
-
-                    // Debug: Mostrar primeros bytes en hexadecimal
-                    let preview: Vec<String> = payload
-                        .iter()
-                        .take(32)
-                        .map(|b| format!("{:02X}", b))
-                        .collect();
-
-                    logger.error(format!("[SCTP RX] Primeros bytes: {}", preview.join(" ")));
-
-                    // Intentar detectar si es un paquete fragmentado o corrupto
-                    if payload.len() < 10 {
-                        logger
-                            .error("[SCTP RX] Paquete demasiado corto para ser válido".to_string());
-                    }
-                }
-            }
-        }
-
-        logger.info(format!(
-            "[SCTP RX] Thread finalizado - procesados {} mensajes",
-            message_count
-        ));
-    });
 }
