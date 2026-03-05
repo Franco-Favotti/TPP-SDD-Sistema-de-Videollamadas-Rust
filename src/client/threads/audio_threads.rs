@@ -228,7 +228,7 @@ pub fn rtp_audio_packetizer_thread(
     });
 }
 
-// RTP → jitter buffer
+// RTP → jitter buffer, con SRTP recovery integrado
 pub fn rtp_handler_audio_thread(
     rtp_rx: Receiver<(SocketAddr, Vec<u8>)>,
     rtp_jitter_tx: Sender<(u32, RtpPacket)>,
