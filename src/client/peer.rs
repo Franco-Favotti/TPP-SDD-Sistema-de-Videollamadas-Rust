@@ -6,7 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::sctp_channel::SctpChannelManager;
+use crate::client::dcep::DcepMessage;
+use crate::client::sctp_channel::{SctpChannelManager, SctpMessage};
 use crate::client::sctp_transport::SctpTransport;
 use crate::errors::Error;
 use crate::sync_utils::secure_lock;
@@ -305,7 +306,7 @@ impl PeerState {
                                             );
                                             
                                             if is_client {
-                                                let mut endpoint = crate::sync_utils::secure_lock(&sctp_transport.endpoint);
+                                                let mut endpoint = secure_lock(&sctp_transport.endpoint);
                                                 let client_config = ClientConfig::default();
                                                 match endpoint.connect(client_config, sctp_remote_addr) {
                                                     Ok((handle, assoc)) => {
@@ -672,28 +673,55 @@ impl PeerState {
                                             }
                                         }
                                         sctp_proto::Event::Stream(sctp_proto::StreamEvent::Readable { id }) => {
-                                            let mut assoc_guard = crate::sync_utils::secure_lock(&sctp_transport.assoc);
+                                            let mut assoc_guard = secure_lock(&sctp_transport.assoc);
                                             if let Some(ref mut assoc) = *assoc_guard {
                                                 if let Ok(mut stream) = assoc.stream(id) {
                                                     while let Ok(Some(chunks)) = stream.read_sctp() {
+                                                        let ppi = chunks.ppi;
                                                         let mut local_buf = vec![0u8; chunks.len()];
+                                                        
                                                         if let Ok(amount) = chunks.read(&mut local_buf) {
                                                             let buf = &local_buf[..amount];
-                                                            if !buf.is_empty() {
-                                                                match crate::client::sctp_channel::SctpMessage::from_bytes(buf) {
-                                                                    Ok(msg) => {
-                                                                        crate::client::sctp_channel::SctpChannelManager::handle_incoming_message(
-                                                                            msg,
-                                                                            sctp_manager_clone.event_tx.clone(),
-                                                                            logger_clone.clone(),
-                                                                            sctp_manager_clone.active_receives.clone(),
-                                                                            sctp_manager_clone.pending_sends.clone(),
-                                                                            sctp_manager_clone.clone(),
-                                                                        );
+                                                            if buf.is_empty() { continue; }
+
+                                                            if ppi == sctp_proto::PayloadProtocolIdentifier::Dcep {
+                                                                match DcepMessage::from_bytes(buf) {
+                                                                    DcepMessage::DataChannelOpen { .. } => {
+                                                                        logger_clone.info("[DCEP] Recibido DATA_CHANNEL_OPEN. Enviando ACK...".to_string());
+                                                                        
+                                                                        let ack = DcepMessage::DataChannelAck.to_bytes();
+                                                                        if let Err(e) = stream.write_sctp(&ack, sctp_proto::PayloadProtocolIdentifier::Dcep) {
+                                                                            logger_clone.error(format!("[DCEP] Error enviando ACK: {:?}", e));
+                                                                        } else {
+                                                                            let mut dcep_guard = secure_lock(&sctp_transport.dcep_streams);
+                                                                            dcep_guard.insert(id, true);
+                                                                        }
                                                                     }
-                                                                    Err(e) => {
-                                                                        logger_clone.error(format!("[SCTP] ❌ Error deserializando mensaje: {:?}", e));
+                                                                    DcepMessage::DataChannelAck => {
+                                                                        logger_clone.info("[DCEP] Recibido DATA_CHANNEL_ACK. Canal establecido (DCEP Handshake Completado).".to_string());
+                                                                        let mut dcep_guard = secure_lock(&sctp_transport.dcep_streams);
+                                                                        dcep_guard.insert(id, true);
                                                                     }
+                                                                    DcepMessage::Unknown(msg_type) => {
+                                                                        logger_clone.error(format!("[DCEP] Recibido mensaje DCEP desconocido: 0x{:02x}", msg_type));
+                                                                    }
+                                                                }
+                                                                continue;
+                                                            }
+                                                            
+                                                            match SctpMessage::from_bytes(buf) {
+                                                                Ok(msg) => {
+                                                                    SctpChannelManager::handle_incoming_message(
+                                                                        msg,
+                                                                        sctp_manager_clone.event_tx.clone(),
+                                                                        logger_clone.clone(),
+                                                                        sctp_manager_clone.active_receives.clone(),
+                                                                        sctp_manager_clone.pending_sends.clone(),
+                                                                        sctp_manager_clone.clone(),
+                                                                    );
+                                                                }
+                                                                Err(e) => {
+                                                                    logger_clone.error(format!("[SCTP] ❌ Error deserializando mensaje: {:?}", e));
                                                                 }
                                                             }
                                                         }

@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use crate::client::dcep::DcepMessage;
 
 /// Transport layer para SCTP sobre DTLS
 #[derive(Debug)]
@@ -16,6 +17,7 @@ pub struct SctpTransport {
     pub assoc: Mutex<Option<Association>>,
     is_ready: Mutex<bool>,
     outgoing_dtls_queue: Mutex<VecDeque<Vec<u8>>>,
+    pub dcep_streams: Mutex<std::collections::HashMap<u16, bool>>,
 }
 
 impl SctpTransport {
@@ -27,6 +29,7 @@ impl SctpTransport {
             assoc: Mutex::new(None),
             is_ready: Mutex::new(false),
             outgoing_dtls_queue: Mutex::new(VecDeque::new()),
+            dcep_streams: Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -43,12 +46,13 @@ impl SctpTransport {
     /// Enviar datos SCTP
     pub fn send(&self, data: Vec<u8>) -> Result<(), String> {
         let mut assoc_guard = secure_lock(&self.assoc);
+        let mut dcep_guard = secure_lock(&self.dcep_streams);
+        let is_dcep_ready = *dcep_guard.get(&0).unwrap_or(&false);
+
         if let Some(ref mut assoc) = *assoc_guard {
-            let ppi = sctp_proto::PayloadProtocolIdentifier::Binary;
-            
             let mut stream_res = assoc.stream(0);
             if stream_res.is_err() {
-                if let Ok(_) = assoc.open_stream(0, ppi) {
+                if let Ok(_) = assoc.open_stream(0, sctp_proto::PayloadProtocolIdentifier::Binary) {
                     self.logger.info("[SCTP SENDER] Stream 0 abierto exitosamente".to_string());
                 } else {
                     self.logger.error("[SCTP SENDER] Error al intentar abrir stream 0 por primera vez".to_string());
@@ -58,6 +62,26 @@ impl SctpTransport {
 
             match stream_res {
                 Ok(mut stream) => {
+                    // Si el DCEP Handshake no ha sucedido en el stream 0 para envíos, lo mandamos
+                    if !is_dcep_ready {
+                        self.logger.info("[DCEP] Enviando DATA_CHANNEL_OPEN por Stream 0".to_string());
+                        
+                        let dcep_open = DcepMessage::DataChannelOpen {
+                            channel_type: 0x00, // Reliable
+                            priority: 0,
+                            reliability_param: 0,
+                            label: String::new(),
+                            protocol: String::new(),
+                        }.to_bytes();
+
+                        if let Err(e) = stream.write_sctp(&dcep_open, sctp_proto::PayloadProtocolIdentifier::Dcep) {
+                             self.logger.error(format!("[DCEP] Error enviando OPEN: {:?}", e));
+                        }
+                        
+                        dcep_guard.insert(0, true);
+                    }
+
+                    let ppi = sctp_proto::PayloadProtocolIdentifier::Binary;
                     if let Err(e) = stream.write_sctp(&Bytes::from(data), ppi) {
                         return Err(format!("Error escribiendo en SCTP stream: {:?}", e));
                     }
