@@ -174,7 +174,7 @@ impl SctpTransport {
                 chunks_found.push(chunk_name.to_string());
             }
 
-            let padding = if chunk_len % 4 == 0 {
+            let padding = if chunk_len.is_multiple_of(4) {
                 0
             } else {
                 4 - (chunk_len % 4)
