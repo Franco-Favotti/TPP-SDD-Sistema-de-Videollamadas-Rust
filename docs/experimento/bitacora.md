@@ -416,6 +416,487 @@
 - Intervenciones: ninguna.
 - Commit / PR: pendiente (sin commit).
 
+### 2026-10-25 · Paso 3 · Análisis en SonarQube Cloud (0.1.0-baseline)
+- Pedido: configurar el análisis de SonarQube Cloud con un workflow de GitHub
+  Actions, verificar que corra en `feat/indicador_calidad` y registrar las
+  métricas del primer análisis como línea base 0.1.0-baseline.
+- Prompt o spec: seis prompts, en orden (sesión 8c551de5). El primero llegó
+  cortado, sin el contenido del archivo:
+  ```
+  Creá sonar-project.properties en la raíz del repo con este contenido exacto:
+  ```
+  ```
+  Creá sonar-project.properties en la raíz del repo con este contenido exacto:
+  sonar.host.url=https://sonarcloud.io/
+  sonar.organization=franco-favotti
+  sonar.projectKey=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust
+  sonar.projectName=RoomRTC
+  sonar.projectVersion=0.1.0-baseline
+  sonar.sources=src
+  sonar.sourceEncoding=UTF-8
+  sonar.exclusions=certs/,docs/,openspec/**
+  sonar.rust.clippyReport.reportPaths=clippy-report.json
+  sonar.rust.lcov.reportPaths=lcov.info
+
+  Después verificá que lcov.info, clippy-report.json y .sonar/ estén en el
+  .gitignore (si no, agregalos) y mostrame el archivo y git status.
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para registrar el paso 3. Completá la columna
+  0.1.0-baseline de la tabla de SonarQube Cloud con estos valores del tablero:
+  <bugs, vulnerabilidades, security hotspots, code smells, deuda técnica,
+  cobertura, duplicación, complejidad cognitiva y líneas de código>.
+  Indicá también si el Quality Gate pasó y el link al análisis.
+  ```
+  ```
+  Mostrame git status y si existe .github/workflows/calidad.yml.
+  ```
+  ```
+  Verificá el paso 3.4 sin modificar nada:
+  1. Mostrame el bloque "on:" de .github/workflows/calidad.yml. Tiene que tener
+     push y pull_request con branches: [feat/indicador_calidad] y workflow_dispatch.
+  2. Con gh, mostrame las corridas del workflow calidad en la rama
+     feat/indicador_calidad (gh run list --workflow calidad.yml --branch feat/indicador_calidad)
+     y el estado de los jobs check y sonarcloud de la última.
+  3. Si algún job falló, mostrame las líneas del error (gh run view <id> --log-failed).
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para registrar el paso 3. Valores del tablero de
+  SonarQube Cloud (Overall code, 0.1.0-baseline, rama feat/indicador_calidad):
+  bugs 0, vulnerabilidades 0, security hotspots 0, code smells 4,
+  deuda técnica 20 min, cobertura 35.4 %, duplicación 2.7 %,
+  complejidad cognitiva 2429, líneas de código 11213.
+  Nota: SonarQube muestra bugs, vulnerabilidades y code smells como Reliability,
+  Security y Maintainability issues; anotá la equivalencia.
+  Quality Gate (Sonar way): Not computed (primer análisis, sin código nuevo).
+  Link: https://sonarcloud.io/project/overview?id=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust
+  Corrida de Actions: 40228057494 (check y sonarcloud en success).
+  Tarea de SonarQube: AaF0pkSIJ8I9a074Rc8H, Success, 25/10/2026 17:00.
+  ```
+- Resultado:
+  - Claude creó `sonar-project.properties` con el contenido exacto y agregó
+    `lcov.info`, `clippy-report.json` y `.sonar/` al `.gitignore`. Los tres
+    patrones no estaban, y `git check-ignore -v` confirmó el cambio. Claude
+    señaló que `sonar.exclusions=certs/,docs/` no coincide con ningún archivo
+    (Sonar espera patrones como `certs/**`), pero que eso no afecta el
+    análisis porque `sonar.sources=src`. El archivo quedó como se pidió.
+  - `.github/workflows/calidad.yml` (51 líneas) no lo escribió ninguna sesión
+    de Claude Code. Define dos jobs en `ubuntu-24.04` con Rust 1.97.0:
+    - `check`: fmt `--check`, clippy, `mkdir -p logs && cargo test` (con el
+      comentario "logs/ evita la carrera de Logger::new" del paso 2.7) y
+      `cargo valgrind test --lib`.
+    - `sonarcloud`: `cargo llvm-cov --lib --lcov`, clippy con
+      `--message-format=json` y `SonarSource/sonarqube-scan-action@v8` con
+      `secrets.SONAR_TOKEN`.
+  - Paso 3.4: el bloque `on:` tiene `push` y `pull_request` con
+    `branches: [feat/indicador_calidad]` (más
+    `types: [opened, synchronize, reopened]`) y `workflow_dispatch`.
+    `gh run list -R Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust --workflow calidad.yml --branch feat/indicador_calidad`
+    muestra una corrida: 40228057494, `push` sobre 847ceab, `completed success`,
+    8m42s, iniciada el 2026-10-25T19:52:04Z. Los jobs `check` y `sonarcloud`
+    terminaron en `success`, sin pasos fallidos, así que no hizo falta `--log-failed`.
+    Corrida: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/actions/runs/40228057494
+  - Tablero de SonarQube Cloud (valores informados por el usuario; Overall
+    code, rama `feat/indicador_calidad`): ver Mediciones → "SonarQube Cloud",
+    columna 0.1.0-baseline. Sonar muestra bugs, vulnerabilidades y code smells
+    como Reliability, Security y Maintainability issues. Quality Gate
+    (Sonar way): Not computed (primer análisis, sin código nuevo). Tarea de
+    SonarQube AaF0pkSIJ8I9a074Rc8H: Success, 25/10/2026 17:00.
+    Análisis: https://sonarcloud.io/project/overview?id=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust
+  - Diferencias con la línea base local (paso 2.7), sin explicación verificada:
+    la cobertura da 35.4 % en Sonar y 34.99 % en `cargo llvm-cov` local; Sonar
+    cuenta 11213 líneas de código y llvm-cov 8686 líneas instrumentadas. No son
+    la misma métrica, y la corrida de CI usó otro entorno.
+  - Claude no pudo confirmar los valores por su cuenta: la API pública de
+    SonarCloud respondió `HTTP 404 · "Project doesn't exist"` sin token, que es
+    lo esperable para un proyecto privado.
+  - Pendiente: cómo se escribió `calidad.yml` (a mano o con otra
+    herramienta), el alta del proyecto y la organización en SonarQube Cloud,
+    la carga del secreto `SONAR_TOKEN` en GitHub, y qué corresponde a los
+    subpasos 3.1 a 3.3 del plan.
+- Intervenciones:
+  - El primer prompt llegó cortado y el tercero traía un marcador en lugar de
+    los valores. En los dos casos Claude no escribió nada y pidió los datos.
+  - El usuario escribió `calidad.yml` y commiteó y publicó 847ceab fuera de
+    esta conversación.
+  - El primer `gh run list` falló con `HTTP 404`, porque `gh` usaba `upstream`
+    como repo por defecto. Claude lo repitió con `-R` apuntando a `origin`.
+  - Claude advirtió dos cosas:
+    - El job `sonarcloud` en `success` no implica que el Quality Gate haya
+      pasado, porque la acción no lo espera sin `sonar.qualitygate.wait=true`.
+    - `pull_request` con `branches: [feat/indicador_calidad]` solo corre en
+      los PRs que apuntan a esa rama.
+- Commit / PR: 847ceab (`ci: análisis con SonarQube Cloud y controles de calidad`:
+  `calidad.yml`, `.gitignore`, `sonar-project.properties`),
+  https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/commit/847ceab6d028f15ceb38d3c59c2a20f15c167fef.
+  Sin PR.
+
+### 2026-10-25 · Paso 3 (aclaración) · Subpasos 3.1 a 3.4 y trabajo manual
+- Pedido: completar los pendientes de la entrada "Paso 3 · Análisis en SonarQube
+  Cloud (0.1.0-baseline)" con lo que el usuario hizo a mano.
+- Prompt o spec:
+  ```
+  Completá los pendientes del paso 3 con esta información (es lo que hice a mano):
+  - Subpasos del plan: 3.1 vincular GitHub con SonarQube Cloud, 3.2 crear
+    sonar-project.properties, 3.3 crear .github/workflows/calidad.yml, 3.4 commit,
+    push a feat/indicador_calidad, primer análisis y tag v0.1.0-baseline.
+  - 3.1, en sonarcloud.io: importé la organización franco-favotti desde GitHub
+    (plan gratuito), creé el proyecto, desactivé Automatic Analysis y elegí
+    GitHub Actions, New code = Previous version, Quality Gate = Sonar way.
+    Cargué en GitHub el secret SONAR_TOKEN con el token que dio la guía de
+    SonarQube. Renombré la rama principal del proyecto a feat/indicador_calidad
+  - calidad.yml: lo creé copiando el YAML del paso 3.3 del plan a mano
+  - Sí, agregá una entrada nueva que aclare que los pasos 2.1 a 2.7 quedaron en el commit c209124.
+  ```
+- Resultado: los pendientes de la entrada del paso 3 quedan resueltos así
+  (lo marcado "informado por el usuario" no lo verificó Claude):
+  - 3.1 · Vincular GitHub con SonarQube Cloud (manual, en sonarcloud.io):
+    organización `franco-favotti` importada desde GitHub (plan gratuito);
+    proyecto creado; Automatic Analysis desactivado y GitHub Actions elegido
+    como método de análisis; New code = Previous version; Quality Gate = Sonar
+    way; secret `SONAR_TOKEN` cargado en GitHub con el token de la guía de
+    SonarQube (valor <oculto>, no registrado); rama principal del proyecto en
+    Sonar renombrada a `feat/indicador_calidad`. Informado por el usuario.
+    Que la corrida 40228057494 del job `sonarcloud` terminara en `success` es
+    consistente con el token y la vinculación.
+  - 3.2 · `sonar-project.properties`: lo creó Claude (ver la entrada del paso 3).
+  - 3.3 · `.github/workflows/calidad.yml`: el usuario lo creó a mano, copiando
+    el YAML del paso 3.3 del plan. Informado por el usuario.
+  - 3.4 · Commit, push, primer análisis y tag:
+    - Commit 847ceab, del 2026-10-25 16:51:34 -0300.
+    - Push: `git ls-remote --heads origin feat/indicador_calidad` → 847ceab.
+    - Primer análisis: corrida 40228057494 y tarea de SonarQube AaF0pkSIJ8I9a074Rc8H.
+    - Tag `v0.1.0-baseline`: liviano, apunta a 847ceab y está en `origin`
+      (`git ls-remote --tags origin 'v0.1.0*'` →
+      `847ceab6d028f15ceb38d3c59c2a20f15c167fef refs/tags/v0.1.0-baseline`).
+- Intervenciones: los subpasos 3.1, 3.3 y el commit, push y tag de 3.4 los hizo
+  el usuario a mano.
+- Commit / PR: 847ceab (tag `v0.1.0-baseline`), sin PR.
+
+### 2026-10-25 · Pasos 2.1 a 2.7 (aclaración) · Commit de la preparación
+- Pedido: registrar el commit de los pasos 2.1 a 2.7, que en sus entradas
+  figura como "pendiente".
+- Prompt o spec: el mismo prompt de la entrada anterior (último ítem: "Sí,
+  agregá una entrada nueva que aclare que los pasos 2.1 a 2.7 quedaron en el
+  commit c209124.").
+- Resultado: los archivos de los pasos 2.1 a 2.7 quedaron en el commit
+  `c209124 chore: preparacion` (2026-10-25 13:53:41 -0300). `git show --stat c209124`
+  muestra 16 archivos y 10850 inserciones:
+  - `docs/setup/entorno.md` y `rust-toolchain.toml`.
+  - `.claude/skills/roomrtc-env-check/SKILL.md` y `.claude/skills/roomrtc-bitacora/SKILL.md`.
+  - `docs/experimento/bitacora.md` y `docs/experimento/salidas/` (`.gitkeep`,
+    `paso-2.6-roomrtc-env-check.txt` y los 9 archivos de `linea_base/`).
+
+  El campo "Commit / PR" de las entradas 2.1 a 2.7 debe leerse como:
+  c209124,
+  https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/commit/c209124,
+  sin PR. Esas entradas no se modificaron.
+- Intervenciones: el commit y el push los hizo el usuario a mano.
+- Commit / PR: c209124, sin PR.
+
+### 2026-10-25 · Paso 4.1 · Inicialización de OpenSpec
+- Pedido: inicializar OpenSpec en el repo para Claude Code y elegir los
+  workflows que se van a usar en la feature.
+- Prompt o spec: paso hecho a mano en la terminal, sin prompt. Lo que informó el
+  usuario (en el prompt de registro, ver la entrada 4.5): `openspec init`
+  (eligiendo solo Claude Code), `openspec config profile` (Workflows only: los 6
+  del perfil core + verify) y `openspec update`.
+- Resultado (verificado el 2026-10-25 a las 19:30):
+  - `openspec --version` → 1.15.0. `openspec list` → `No active changes found.`
+  - Archivos creados, todos con fecha 2026-10-25 18:37 y sin seguimiento en git:
+    `openspec/specs/.gitkeep`, `openspec/changes/archive/.gitkeep`, 6 comandos en
+    `.claude/commands/opsx/` (`apply`, `archive`, `explore`, `propose`, `sync`,
+    `update`) y 6 skills en `.claude/skills/` (`openspec-apply-change`,
+    `openspec-archive-change`, `openspec-explore`, `openspec-propose`,
+    `openspec-sync-specs`, `openspec-update-change`).
+  - `openspec config list` → `profile: custom (explicit)`, `delivery: both
+    (explicit)`, `workflows: propose, explore, apply, update, sync, archive
+    (explicit)`.
+  - Diferencia con lo informado: **`verify` no está** entre los workflows
+    configurados, y no hay `.claude/commands/opsx/verify.md` ni una skill
+    `openspec-verify`. Los criterios para avanzar de hito
+    (`docs/feature/test_aceptacion_calidad.md`) piden `/opsx:verify` sin CRITICAL.
+- Intervenciones: paso manual del usuario.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 4.2 · openspec/config.yaml y documentos de la feature
+- Pedido: completar la configuración de OpenSpec con el contexto y las reglas
+  del proyecto, y dejar la spec y los tests de aceptación de la feature en
+  `docs/feature/`.
+- Prompt o spec: paso hecho a mano, sin prompt (informado por el usuario en el
+  prompt de registro, ver la entrada 4.5). Contenido de `openspec/config.yaml`
+  (845 bytes, 2026-10-25 18:44), leído del archivo:
+  - `schema: spec-driven`.
+  - `context`: qué es RoomRTC, el stack (eframe/egui, nokhwa, vpx-rs, opus,
+    cpal, dimpl, sctp-proto, native-tls), la feature en curso y la restricción
+    de no modificar `src/server/`, el protocolo de señalización ni el formato
+    de RTCP en el cable.
+  - `rules.specs`: cada requirement usa SHALL y tiene al menos un scenario
+    Given/When/Then, y cada scenario corresponde a un test
+    `calidad_<hito>_<n>_<descripcion>`.
+  - `rules.tasks`: primero las tareas de tests de aceptación del hito y después
+    las de implementación.
+  - `rules.design`: toda función que dependa del tiempo o de umbrales los
+    recibe como parámetro.
+- Resultado: `docs/feature/spec_indicador_calidad.md` (8255 bytes, 18:49) y
+  `docs/feature/test_aceptacion_calidad.md` (9411 bytes, 18:50), sin
+  seguimiento en git. El origen de la copia no se verificó: pendiente.
+- Intervenciones: paso manual del usuario.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 4.3 · CLAUDE.md como constitución del proyecto
+- Pedido: generar `CLAUDE.md` con `/init` y después ajustarlo para que funcione
+  como constitución del proyecto: corto, con reglas concretas y verificables.
+- Prompt o spec: dos prompts, en orden (sesión 8c551de5). El primero fue el
+  comando `/init` (21:51 UTC), sin texto propio:
+  ```
+  /init
+  ```
+  ```
+  Ajustá CLAUDE.md para que funcione como constitución del proyecto. Mantenelo corto.
+  - Qué es RoomRTC y cómo está organizado src/ (servidor, cliente, rtcp, ui).
+  - Comandos: cargo build, cargo test, cargo test calidad_, cargo fmt --all -- --check,
+    cargo clippy --all-targets, cargo valgrind test --lib, cargo llvm-cov --lib --summary-only.
+  - Reglas:
+    * sin unwrap() ni expect() fuera de tests; errores con Result y tipos propios;
+    * todo dato que llega de la red o del otro peer se valida antes de usarse;
+    * no modificar src/server/, src/server/protocol.rs ni el formato de RTCP en el cable;
+    * los tests de la feature se llaman calidad_<hito>_<n>_<descripcion> y no usan red,
+      cámara, tiempo real ni archivos de configuración;
+    * todo cambio de comportamiento pasa por OpenSpec (openspec/).
+  - Referencias: @docs/feature/spec_indicador_calidad.md y @docs/feature/test_aceptacion_calidad.md.
+  Cada regla tiene que ser concreta y verificable.
+  ```
+- Resultado:
+  - `/init`: Claude creó una primera versión larga de `CLAUDE.md` (entorno,
+    comandos, arquitectura del pipeline de threads y flujo SDD). Probó el
+    comando para correr un solo test con `--exact`: corrió 1 test y filtró 106.
+  - Ajuste: Claude reescribió el archivo (82 líneas según `wc -l` de esa
+    sesión; 4319 bytes, 19:02) con cuatro secciones: qué es, comandos, cinco
+    reglas con su forma de verificarse, y referencias.
+  - Verificaciones corridas contra la línea base:
+    - Regla 1: `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      termina con exit 0 (no hay `unwrap()` ni `expect()` fuera de tests).
+    - Regla 3: `git diff --stat v0.1.0-baseline -- src/server/` sale vacío.
+  - Claude quitó de la versión de `/init` el detalle de arquitectura y la nota
+    de que `gh` toma `upstream` por defecto (hay que pasar `-R`), y ofreció
+    volver a agregar esa nota. No hubo respuesta: queda pendiente.
+- Intervenciones: el usuario dictó el contenido y las reglas del ajuste.
+- Commit / PR: pendiente (`CLAUDE.md` sin seguimiento).
+
+### 2026-10-25 · Paso 4.4 · Hooks y permisos de Claude Code
+- Pedido: configurar permisos y hooks de proyecto para que Claude formatee
+  después de cada edición y no termine un turno con tests rotos o errores de
+  clippy.
+- Prompt o spec: paso hecho a mano, sin prompt. Ninguna sesión de Claude Code
+  de este proyecto escribió `.claude/settings.json` ni `.claude/hooks/check.sh`
+  (no hay `Write`/`Edit` sobre esos archivos en los `.jsonl`), así que se
+  crearon fuera de Claude; quién y cómo, pendiente. El usuario informó que hizo
+  `chmod +x .claude/hooks/check.sh` y agregó `.claude/fase-roja` al `.gitignore`.
+- Resultado (leído de los archivos):
+  - `.claude/settings.json` (659 bytes, 19:07):
+    - `allow`: `cargo build`, `cargo test`, `cargo fmt`, `cargo clippy`,
+      `cargo llvm-cov`, `cargo valgrind`, `openspec`, `git status`, `git diff`.
+    - `deny`: `Bash(git push:*)` y `Edit(src/server/**)`.
+    - Hook `PostToolUse` (`Edit|MultiEdit|Write`): `cargo fmt --all 2>/dev/null || true`.
+    - Hook `Stop`: `"$CLAUDE_PROJECT_DIR"/.claude/hooks/check.sh`.
+  - `.claude/hooks/check.sh` (822 bytes, 19:06, permisos 775): si
+    `stop_hook_active` es `true` sale con 0 para evitar bucles; hace
+    `mkdir -p logs`; corre `cargo test --quiet` y `cargo clippy --all-targets --quiet`,
+    y si alguno falla sale con 2 mostrando las últimas 40 líneas. Si existe
+    `.claude/fase-roja`, saltea los tests `calidad_` (fase roja de un hito).
+    `bash -n` no da errores de sintaxis y `jq` está en `/usr/bin/jq`.
+  - `.gitignore`: `git diff` muestra una sola línea nueva, `+.claude/fase-roja`.
+    `git check-ignore -v .claude/fase-roja` → `.gitignore:27:.claude/fase-roja`.
+    El archivo `.claude/fase-roja` no existe todavía.
+  - No se probó el hook en funcionamiento (que bloquee un turno con un test
+    roto): pendiente. En la sesión 9f4d6841 ningún turno fue bloqueado.
+- Intervenciones: paso manual del usuario.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 4.5 · Skill roomrtc-verify
+- Pedido: crear una skill de proyecto que verifique un cambio antes de darlo
+  por terminado, revisarla contra los requisitos, corregirla y probarla sobre el
+  estado actual.
+- Prompt o spec: cinco prompts, en orden. El primero en la sesión 8c551de5
+  (22:09 UTC) y los demás en la sesión 9f4d6841 (22:15 a 22:27 UTC):
+  ```
+  Creá una skill de proyecto en .claude/skills/roomrtc-verify/SKILL.md. Descripción:
+  "Verifica un cambio de RoomRTC antes de darlo por terminado. Usar al terminar
+  una tarea o un hito". Pasos: correr cargo test, cargo clippy --all-targets y
+  cargo fmt --all -- --check; leer el diff; comprobar que ningún test existente se
+  debilitó, se salteó (#[ignore]) o se borró; listar los tests calidad_ del hito y
+  si pasan; reportar con la salida real de los comandos como evidencia.
+  ```
+  ```
+  indicar si la siguiente skill esta creada en la ruta especificada y con los requisitos detallados: 
+
+  skill de proyecto en .claude/skills/roomrtc-verify/SKILL.md. Descripción:
+  "Verifica un cambio de RoomRTC antes de darlo por terminado. Usar al terminar
+  una tarea o un hito". Pasos: correr cargo test, cargo clippy --all-targets y
+  cargo fmt --all -- --check; leer el diff; comprobar que ningún test existente se
+  debilitó, se salteó (#[ignore]) o se borró; listar los tests calidad_ del hito y
+  si pasan; reportar con la salida real de los comandos como evidencia.
+  ```
+  ```
+  Sí, aplicá las dos correcciones:
+  1. Filtrá solo las líneas de tests al armar la lista de la línea base
+     (grep -E '^test .* \.\.\. ok$' ... | cut -d' ' -f2 | sort), y verificá que
+     quede con 107 nombres.
+  2. Para los temporales usá un directorio creado con mktemp -d (por ejemplo
+     tmp=$(mktemp -d) y después $tmp/base.txt y $tmp/actual.txt), y sacá la
+     instrucción que se contradice.
+  Después probá la skill una vez sobre el estado actual (sin cambios en src/):
+  tiene que dar todo ✅, con 107 tests y 0 borrados. Mostrame el resultado.
+  ```
+  ```
+  ¿qué skills tenés disponibles?
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para registrar el paso 4 (4.1 a 4.5).
+  - Prompts: sacalos textuales de esta conversación y de las sesiones anteriores
+    de este proyecto (~/.claude/projects/).
+  - Archivos: confirmá qué se creó o cambió con git status y git diff --stat.
+  - Lo que hice yo en la terminal, fuera de Claude:
+    4.1 openspec init (elegí solo Claude Code), openspec config profile
+        (Workflows only: los 6 del perfil core + verify), openspec update.
+    4.2 completé openspec/config.yaml y copié spec_indicador_calidad.md y
+        test_aceptacion_calidad.md a docs/feature/.
+    4.4 chmod +x .claude/hooks/check.sh y agregué .claude/fase-roja al .gitignore.
+  - Lo que no puedas confirmar, marcalo "pendiente".
+  ```
+- Resultado:
+  - Sesión 8c551de5: Claude creó `.claude/skills/roomrtc-verify/SKILL.md` con
+    la descripción pedida y 6 secciones (preparar, comandos, diff, tests
+    existentes, tests `calidad_`, reporte). Empezó a probar el control de tests
+    borrados, pero la sesión terminó antes de mostrar el resultado.
+  - Revisión (sesión 9f4d6841): la skill cumplía los 7 requisitos, con dos
+    problemas:
+    - `grep -oE '^test [^ ]+'` también toma las 4 líneas `test result:` de
+      `02b-cargo-test-reintento.txt` (111 líneas en lugar de 107), así que
+      `comm -23` siempre informaba `result:` como faltante.
+    - Los comandos usaban `/tmp/base.txt` y `/tmp/actual.txt`, pero la línea
+      siguiente pedía usar el directorio temporal de la sesión.
+  - Corrección: §3.1 pasó a `tmp=$(mktemp -d)`, a
+    `grep -E '^test .* \.\.\. ok$' ... | cut -d' ' -f2 | sort > "$tmp/base.txt"`
+    y a `wc -l < "$tmp/base.txt"` (debe dar 107). Se borró la instrucción
+    contradictoria.
+  - Prueba sobre el estado actual (base `v0.1.0-baseline`;
+    `git diff --stat v0.1.0-baseline -- src` vacío):
+    - `cargo test`: exit 0, `test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s`.
+      Salida completa: `docs/experimento/salidas/paso-4.5-roomrtc-verify-cargo-test.txt`.
+    - `cargo clippy --all-targets`: exit 0, 2 avisos, los de la línea base
+      (`video_jitter_buffer.rs:268:24` y `ice/agent.rs:103:9`).
+      Salida completa: `docs/experimento/salidas/paso-4.5-roomrtc-verify-cargo-clippy.txt`.
+    - `cargo fmt --all -- --check`: exit 0, sin diferencias.
+    - Tests existentes: base 107, actual 107, `comm -23` vacío; sin `#[ignore]`
+      nuevos, `--list --ignored` vacío y ningún `assert` quitado en el diff.
+    - Tests `calidad_`: `cargo test calidad_ -- --list` no lista ninguno. Esa
+      fila quedó "no aplica" y no ✅, porque todavía no hay hito abierto.
+- Intervenciones: el usuario pidió revisar la skill contra los requisitos,
+  aprobó las dos correcciones y dictó cómo hacerlas (`grep` filtrado y
+  `mktemp -d`).
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 4 (aclaración) · Workflow verify y pendientes de 4.1 a 4.5
+- Pedido: registrar que se agregó el workflow `verify` de OpenSpec y completar
+  los pendientes de las entradas 4.1 a 4.5, sin modificarlas.
+- Prompt o spec:
+  ```
+  Respuestas a los pendientes del paso 4:
+  1. verify: volví a correr openspec config profile (Workflows only, marqué verify)
+     y openspec update. Confirmalo con openspec config list y
+     ls .claude/commands/opsx/, y agregá una entrada nueva que lo registre
+     (sin modificar la 4.1).
+  2. La numeración 4.3 = CLAUDE.md y 4.5 = skill roomrtc-verify es la del plan.
+  3. Los dos archivos de docs/feature/ los descargué del chat donde se armó la
+     propuesta (versión final).
+  4. No hace falta la nota de -R en CLAUDE.md: ya corrí
+     gh repo set-default Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust.
+  5. settings.json y check.sh: los creé <a mano copiando / pidiéndoselos a Claude>
+     desde el plan, con la versión del hook que tiene .claude/fase-roja y mkdir -p logs.
+  6. Probé el hook a mano: <exit 0 con todo en verde / exit 2 con un test roto>.
+  7. Mediciones: no hace falta agregar filas.
+  ```
+- Resultado:
+  - Workflow `verify` (corrige la diferencia anotada en la entrada 4.1),
+    verificado el 2026-10-25 a las 19:52:
+    - `openspec config list` → `workflows: propose, explore, apply, update, sync, archive, verify (explicit)`.
+    - `ls .claude/commands/opsx/` → 7 archivos (`apply`, `archive`, `explore`,
+      `propose`, `sync`, `update`, `verify`), todos reescritos el 2026-10-25 a
+      las 19:35:26. `verify.md` tiene 20294 bytes.
+    - Se creó la skill `.claude/skills/openspec-verify-change/` (19:35:26). Las
+      otras 6 skills de OpenSpec conservan la fecha de las 18:37:44.
+  - 4.2: los dos archivos de `docs/feature/` se descargaron del chat donde se
+    armó la propuesta, en su versión final. Informado por el usuario.
+  - 4.3 y 4.5: el usuario confirmó que la numeración es la del plan
+    (4.3 = `CLAUDE.md`, 4.5 = skill `roomrtc-verify`).
+  - 4.3: no se agrega la nota de `-R` a `CLAUDE.md`, porque `gh` ya tiene el
+    repo por defecto. `gh repo set-default --view` →
+    `Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust`, y `git config` tiene
+    `remote.origin.gh-resolved base`.
+  - 4.4: cómo se crearon `settings.json` y `check.sh` sigue pendiente. El
+    prompt traía las dos opciones sin elegir (`<a mano copiando / pidiéndoselos a Claude>`).
+    Sí se confirma, por la entrada 4.4, que `check.sh` es la versión con
+    `.claude/fase-roja` y `mkdir -p logs`.
+  - 4.4: el resultado de la prueba manual del hook sigue pendiente. El prompt
+    traía las dos opciones sin elegir (`<exit 0 con todo en verde / exit 2 con un test roto>`).
+  - Mediciones: no se agregan filas, por decisión del usuario.
+- Intervenciones: el usuario volvió a configurar el perfil de OpenSpec a mano
+  y corrió `gh repo set-default` fuera de Claude.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 4.4 (aclaración) · Origen de los hooks y prueba manual de check.sh
+- Pedido: completar los dos pendientes de la entrada 4.4 que quedaron abiertos
+  en la aclaración anterior: cómo se crearon `settings.json` y `check.sh`, y el
+  resultado de la prueba manual del hook.
+- Prompt o spec:
+  ```
+  Respuestas:
+  1. settings.json y check.sh: los copié a mano del documento paso a paso
+     (paso 4.4), con la versión del hook que tiene .claude/fase-roja y mkdir -p logs.
+     [o, si fue así: se los pedí a Claude en otra conversación, pasándole el
+     contenido del paso 4.4 del documento]
+  2. Prueba manual del hook, con estos comandos:
+     - Test roto:
+       printf '#[test]\nfn prueba_hook() { assert!(false); }\n' > tests/prueba_hook.rs
+       echo '{}' | CLAUDE_PROJECT_DIR=$PWD .claude/hooks/check.sh; echo "exit: $?"
+       Salida: "Hay tests en rojo. Corregilos antes de terminar:", 107 tests ok,
+       prueba_hook FAILED, exit: 2.
+     - Todo en verde, después de borrar tests/prueba_hook.rs:
+       el mismo comando, salida: exit: 0.
+     Guardá la salida del caso del test roto en docs/experimento/salidas/
+     (te la pego abajo) y registralo como entrada nueva.
+  3. El commit lo hago ahora, después de esta entrada.
+  ```
+  Además, el usuario pegó la salida del caso con el test roto. Está completa en
+  `docs/experimento/salidas/paso-4.4-hook-check-test-roto.txt`.
+- Resultado:
+  - Origen de `settings.json` y `check.sh`: el usuario los copió a mano del
+    paso 4.4 del documento paso a paso, en la versión del hook con
+    `.claude/fase-roja` y `mkdir -p logs`. Informado por el usuario. El prompt
+    también trae entre corchetes la alternativa "se los pedí a Claude en otra
+    conversación"; se registra la opción principal, a confirmar. Cualquiera
+    de las dos es consistente con que ningún `.jsonl` de este proyecto tenga
+    escrituras sobre esos archivos.
+  - Prueba manual del hook (corrida por el usuario fuera de Claude; Claude no
+    la reprodujo):
+    - Con un test roto (`tests/prueba_hook.rs` con `assert!(false)`):
+      `Hay tests en rojo. Corregilos antes de terminar:`; la lib da
+      `test result: ok. 107 passed; 0 failed; ...`; `prueba_hook --- FAILED`
+      (`panicked at tests/prueba_hook.rs:2:20: assertion failed: false`);
+      `test result: FAILED. 0 passed; 1 failed; ...`; `exit: 2`.
+    - Todo en verde, después de borrar `tests/prueba_hook.rs`: `exit: 0`.
+      Informado por el usuario, sin salida pegada.
+    - La prueba se hizo con `echo '{}'` como entrada, o sea sin
+      `stop_hook_active`. La rama que evita bucles (`stop_hook_active` = `true`)
+      y la de `.claude/fase-roja` no se probaron.
+  - Estado actual (verificado por Claude): `tests/prueba_hook.rs` no existe, y
+    `git status --short tests/` sale vacío. Queda la carpeta `tests/` vacía,
+    que git no registra.
+- Intervenciones: el usuario hizo la prueba del hook a mano y pegó la salida.
+- Commit / PR: pendiente (el usuario hace el commit después de esta entrada).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -434,6 +915,16 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
+| Bugs (Reliability issues) | 0 | | | | | |
+| Vulnerabilidades (Security issues) | 0 | | | | | |
+| Security hotspots | 0 | | | | | |
+| Code smells (Maintainability issues) | 4 | | | | | |
+| Deuda técnica | 20 min | | | | | |
+| Cobertura | 35.4 % | | | | | |
+| Duplicación | 2.7 % | | | | | |
+| Complejidad cognitiva | 2429 | | | | | |
+| Líneas de código | 11213 | | | | | |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | | | | | |
 
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |

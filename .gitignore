@@ -24,3 +24,4 @@ credentials.csv
 lcov.info
 clippy-report.json
 .sonar/
+.claude/fase-roja

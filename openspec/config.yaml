@@ -1,0 +1,16 @@
+schema: spec-driven
+context: |
+  RoomRTC: videollamadas 1 a 1 en Rust 2021 que implementan WebRTC a mano
+  (SDP, ICE/STUN, DTLS, SRTP, RTP/RTCP, SCTP) y un servidor de señalización TCP+TLS.
+  Stack: eframe/egui, nokhwa, vpx-rs, opus, cpal, dimpl, sctp-proto, native-tls.
+  Feature en curso: indicador de calidad de la llamada (ver docs/feature/).
+  Restricciones: no se modifican src/server/, el protocolo de señalización
+  ni el formato de RTCP en el cable.
+rules:
+  specs:
+    - Cada requirement usa SHALL y tiene al menos un scenario Given/When/Then.
+    - Cada scenario corresponde a un test de Rust llamado calidad_<hito>_<n>_<descripcion>.
+  tasks:
+    - Primero las tareas de tests de aceptación del hito; después las de implementación.
+  design:
+    - Toda función que dependa del tiempo o de umbrales los recibe como parámetro.

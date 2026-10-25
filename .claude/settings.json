@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo build:*)", "Bash(cargo test:*)", "Bash(cargo fmt:*)",
+      "Bash(cargo clippy:*)", "Bash(cargo llvm-cov:*)", "Bash(cargo valgrind:*)",
+      "Bash(openspec:*)", "Bash(git status:*)", "Bash(git diff:*)"
+    ],
+    "deny": ["Bash(git push:*)", "Edit(src/server/**)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [{ "type": "command", "command": "cargo fmt --all 2>/dev/null || true" }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check.sh" }]
+      }
+    ]
+  }
+}
