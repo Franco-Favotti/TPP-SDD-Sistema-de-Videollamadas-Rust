@@ -1,0 +1,43 @@
+# Paso 4.4 · Prueba manual del hook Stop (.claude/hooks/check.sh) con un test roto
+# Corrida por el usuario fuera de Claude, el 2026-10-25. Salida pegada por el usuario.
+# Comandos:
+#   printf '#[test]\nfn prueba_hook() { assert!(false); }\n' > tests/prueba_hook.rs
+#   echo '{}' | CLAUDE_PROJECT_DIR=$PWD .claude/hooks/check.sh; echo "exit: $?"
+
+Hay tests en rojo. Corregilos antes de terminar:
+
+running 107 tests
+....................................................................................... 87/107
+....................
+test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+prueba_hook --- FAILED
+
+failures:
+
+---- prueba_hook stdout ----
+
+thread 'prueba_hook' (70369) panicked at tests/prueba_hook.rs:2:20:
+assertion failed: false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    prueba_hook
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test prueba_hook`
+exit: 2
