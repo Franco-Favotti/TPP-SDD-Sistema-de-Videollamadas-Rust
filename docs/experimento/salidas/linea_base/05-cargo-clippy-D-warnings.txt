@@ -1,0 +1,37 @@
+# 2026-10-25 13:27:54 -0300 · cargo 1.97.0 (c980f4866 2026-06-30) · commit 9526e6f
+$ cargo clippy --all-targets -- -D warnings
+    Checking room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+error: you seem to want to iterate on a map's values
+   --> src/client/call/video_jitter_buffer.rs:268:24
+    |
+268 |     for (_seq, pkt) in bucket.packets.iter() {
+    |                        ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#for_kv_map
+    = note: `-D clippy::for-kv-map` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::for_kv_map)]`
+help: use the corresponding method
+    |
+268 -     for (_seq, pkt) in bucket.packets.iter() {
+268 +     for pkt in bucket.packets.values() {
+    |
+
+error: consider using `sort_by_key`
+   --> src/client/ice/agent.rs:103:9
+    |
+103 |         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#unnecessary_sort_by
+    = note: `-D clippy::unnecessary-sort-by` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::unnecessary_sort_by)]`
+help: try
+    |
+103 -         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+103 +         pairs.sort_by_key(|b| std::cmp::Reverse(b.priority));
+    |
+
+error: could not compile `room_rtc` (lib) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `room_rtc` (lib test) due to 2 previous errors
+# exit=101 · duración=8s

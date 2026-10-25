@@ -1,0 +1,136 @@
+# 2026-10-25 13:27:07 -0300 · cargo 1.97.0 (c980f4866 2026-06-30) · commit 9526e6f
+$ cargo test
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.95s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 107 tests
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_is_valid_vp8_start ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_flush_reset ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_seq_helpers ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_insert_and_get ... ok
+test client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect ... FAILED
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling ... FAILED
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlled ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_generate_candidate_pairs ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_no_local_candidate ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_initial_state ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_too_short ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_truncated ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_valid ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_invalid_header ... ok
+test client::packets::network::network_tests::test_is_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel_too_large ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_default_values ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_minimum_size ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_invalid_version ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_marker_bit ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_roundtrip ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_sequence_number ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_ssrc ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_timestamp ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_create_packet ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_generate_ssrc_uniqueness ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_sequence_increment ... ok
+test client::peer::peer_tests::test_disconnect_all ... ok
+test client::crypto::dtls::dtls_tests::test_dtls_certificate_generate ... ok
+test client::peer::peer_tests::test_peer_ssrc_and_stats ... ok
+test client::peer::peer_tests::test_peer_retrieval ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::peer::peer_tests::test_peer_state_creation ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::peer::peer_tests::test_mark_active_and_seen ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_component_id ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_format ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_ip ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_port ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_priority ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_options ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_pwd ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_ufrag ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_no_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_connection ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_media ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_origin ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_session_name ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_timing ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_version ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_multiple_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_empty_lines ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_creation ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_default ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_format ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate_candidate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_rtp_candidate_addr_some ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_candidate_addr_none ... ok
+test client::peer::peer_tests::test_cleanup_inactive_and_remove ... ok
+test client::stun::stun_tests::test_create_binding_request ... ok
+test client::stun::stun_tests::test_is_valid_binding_response ... ok
+test client::stun::stun_tests::test_parse_xor_mapped_address ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_decoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_rtp_audio_packetizer ... ok
+test client::threads::video_threads::video_threads_tests::test_rtp_packetizer_thread ... ok
+test server::protocol::tests::test_accept_call_serialization ... ok
+test server::protocol::tests::test_error_message_serialization ... ok
+test server::protocol::tests::test_get_user_list_serialization ... ok
+test server::protocol::tests::test_invalid_message_type ... ok
+test server::protocol::tests::test_login_message_serialization ... ok
+test server::protocol::tests::test_register_message_serialization ... ok
+test server::protocol::tests::test_truncated_message ... ok
+test server::protocol::tests::test_user_list_response_serialization ... ok
+test server::protocol::tests::test_user_status_conversion ... ok
+test server::servidor::tests::test_process_message_get_user_list ... ok
+test server::servidor::tests::test_process_message_update_status_logged_in ... ok
+test server::servidor::tests::test_process_message_update_status_not_logged_in ... ok
+test server::storage::tests::test_check_credentials_exist ... ok
+test server::storage::tests::test_get_all_usernames ... ok
+test server::storage::tests::test_hash_password ... ok
+test server::storage::tests::test_save_invalid_credentials ... ok
+test server::storage::tests::test_save_valid_credentials ... ok
+test server::storage::tests::test_validate_credentials ... ok
+test server::tls_config::tests::test_create_tls_acceptor_missing_files ... ok
+test client::server_client::server_client_tests::test_server_client_disconnect ... ok
+test client::server_client::server_client_tests::test_server_client_connect_and_login ... ok
+test client::server_listener::server_listener_tests::test_server_listener ... ok
+
+failures:
+
+---- client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect stdout ----
+
+thread 'client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect' (34121) panicked at src/client/crypto/srtp.rs:392:54:
+called `Result::unwrap()` on an `Err` value: Os { code: 17, kind: AlreadyExists, message: "File exists" }
+
+---- client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling stdout ----
+
+thread 'client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling' (34123) panicked at src/client/ice/agent.rs:296:39:
+Logger failed: Os { code: 17, kind: AlreadyExists, message: "File exists" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect
+    client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling
+
+test result: FAILED. 105 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s
+
+error: test failed, to rerun pass `--lib`
+# exit=101 · duración=3s

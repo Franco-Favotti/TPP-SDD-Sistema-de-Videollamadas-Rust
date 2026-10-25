@@ -1,0 +1,77 @@
+# Paso 2.6 · salida de la skill roomrtc-env-check (2026-10-25, sesión 8c551de5)
+# Cada comando corrió desde la raíz del repo con:
+# source "$HOME/.cargo/env" ; source "$HOME/.nvm/nvm.sh" ; export RUSTUP_AUTO_INSTALL=0 ; <comando>
+# Corresponde a la versión de "Verificación" con `dpkg-query -W` (antes del cambio al formato con ii).
+
+$ dpkg-query -W build-essential pkg-config cmake libvpx-dev libasound2-dev libssl-dev libudev-dev libopus-dev valgrind iproute2 jq
+build-essential	12.10ubuntu1
+cmake	3.28.3-1build7
+iproute2	6.1.0-1ubuntu6.4
+jq	1.7.1-3ubuntu0.24.04.2
+libasound2-dev:amd64	1.2.11-1ubuntu0.3
+libopus-dev:amd64	1.4-1build1
+libssl-dev:amd64	3.0.13-0ubuntu3.16
+libudev-dev:amd64	255.4-1ubuntu8.18
+libvpx-dev:amd64	1.14.0-1ubuntu2.3
+pkg-config:amd64	1.8.1-2build1
+valgrind	1:3.22.0-0ubuntu3
+rc=0
+
+$ cargo --version
+cargo 1.97.0 (c980f4866 2026-06-30)
+rc=0
+
+$ rustup component list --installed --toolchain 1.97.0
+cargo-x86_64-unknown-linux-gnu
+clippy-x86_64-unknown-linux-gnu
+llvm-tools-x86_64-unknown-linux-gnu
+rust-docs-x86_64-unknown-linux-gnu
+rust-src
+rust-std-x86_64-unknown-linux-gnu
+rustc-x86_64-unknown-linux-gnu
+rustfmt-x86_64-unknown-linux-gnu
+rc=0
+
+$ cargo llvm-cov --version
+cargo-llvm-cov 0.9.1
+rc=0
+
+$ cargo install --list | grep cargo-valgrind
+cargo-valgrind v2.4.1:
+    cargo-valgrind
+rc=0
+
+$ cargo sonar-scanner --version
+cargo sonar-scanner 1.0.0
+rc=0
+
+$ node --version
+v22.23.2
+rc=0
+
+$ command -v node
+/home/franco/.nvm/versions/node/v22.23.2/bin/node
+rc=0
+
+$ openspec --version
+1.15.0
+rc=0
+
+$ cargo build
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.73s
+rc=0
+
+# Verificación posterior del formato con ii (mismo paso, tras cambiar el doc):
+$ dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' build-essential pkg-config cmake libvpx-dev libasound2-dev libssl-dev libudev-dev libopus-dev valgrind iproute2 jq
+ii  build-essential 12.10ubuntu1
+ii  cmake 3.28.3-1build7
+ii  iproute2 6.1.0-1ubuntu6.4
+ii  jq 1.7.1-3ubuntu0.24.04.2
+ii  libasound2-dev 1.2.11-1ubuntu0.3
+ii  libopus-dev 1.4-1build1
+ii  libssl-dev 3.0.13-0ubuntu3.16
+ii  libudev-dev 255.4-1ubuntu8.18
+ii  libvpx-dev 1.14.0-1ubuntu2.3
+ii  pkg-config 1.8.1-2build1
+ii  valgrind 1:3.22.0-0ubuntu3
+rc=0

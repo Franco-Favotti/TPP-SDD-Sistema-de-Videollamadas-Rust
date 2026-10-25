@@ -1,0 +1,573 @@
+# 2026-10-25 13:29:01 -0300 · cargo 1.97.0 (c980f4866 2026-06-30) · commit 9526e6f
+$ cargo llvm-cov --lib --summary-only
+info: cargo-llvm-cov currently setting cfg(coverage); you can opt-out it by passing --no-cfg-coverage
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling pkg-config v0.3.34
+   Compiling log v0.4.34
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+   Compiling once_cell v1.21.4
+   Compiling libloading v0.8.9
+   Compiling syn v2.0.119
+   Compiling syn v3.0.9
+   Compiling autocfg v1.5.1
+   Compiling jobserver v0.1.35
+   Compiling linux-raw-sys v0.12.1
+   Compiling cc v1.10.0
+   Compiling smallvec v1.16.4
+   Compiling rustix v1.1.5
+   Compiling version_check v0.9.5
+   Compiling memchr v2.8.3
+   Compiling crossbeam-utils v0.8.23
+   Compiling serde_core v1.0.229
+   Compiling pin-project-lite v0.2.17
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling bytemuck_derive v1.12.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling winnow v1.0.4
+   Compiling bytemuck v1.25.2
+   Compiling dlib v0.5.3
+   Compiling wayland-sys v0.31.11
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.1
+   Compiling zerocopy v0.8.63
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling polling v3.11.0
+   Compiling indexmap v2.14.2
+   Compiling zerocopy-derive v0.8.63
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling toml_edit v0.25.17+spec-1.1.0
+   Compiling wayland-backend v0.3.17
+   Compiling num-traits v0.2.19
+   Compiling futures-core v0.3.34
+   Compiling slab v0.4.12
+   Compiling zvariant_utils v4.2.0
+   Compiling enumflags2_derive v0.7.12
+   Compiling proc-macro-crate v3.5.0
+   Compiling parking v2.2.1
+   Compiling downcast-rs v1.2.1
+   Compiling scoped-tls v1.0.1
+   Compiling enumflags2 v0.7.12
+   Compiling zvariant_derive v5.15.1
+   Compiling zcheapstr v1.1.0
+   Compiling quick-xml v0.41.0
+   Compiling wayland-client v0.31.15
+   Compiling endi v1.1.1
+   Compiling synstructure v0.14.0
+   Compiling arrayvec v0.7.8
+   Compiling tracing-attributes v0.1.31
+   Compiling zerofrom-derive v0.1.8
+   Compiling wayland-scanner v0.31.11
+   Compiling generic-array v0.14.7
+   Compiling tracing-core v0.1.36
+   Compiling fastrand v2.5.0
+   Compiling crossbeam-epoch v0.9.21
+   Compiling futures-io v0.3.34
+   Compiling glob v0.3.4
+   Compiling tracing v0.1.44
+   Compiling clang-sys v1.9.1
+   Compiling zerofrom v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling event-listener v5.4.2
+   Compiling concurrent-queue v2.5.0
+   Compiling getrandom v0.3.4
+   Compiling crossbeam-deque v0.8.8
+   Compiling thiserror v2.0.21
+   Compiling typenum v1.20.1
+   Compiling minimal-lexical v0.2.1
+   Compiling prettyplease v0.2.37
+   Compiling either v1.19.0
+   Compiling yoke v0.8.4
+   Compiling event-listener-strategy v0.5.4
+   Compiling futures-lite v2.6.1
+   Compiling zvariant v5.15.1
+   Compiling thiserror-impl v2.0.21
+   Compiling getrandom v0.2.17
+   Compiling rayon-core v1.13.0
+   Compiling simd-adler32 v0.3.10
+   Compiling rustix v0.38.44
+   Compiling zbus_names v4.3.5
+   Compiling wayland-protocols v0.32.13
+   Compiling zerovec-derive v0.11.7
+   Compiling equator-macro v0.4.2
+   Compiling async-io v2.6.0
+   Compiling dunce v1.0.5
+   Compiling regex-syntax v0.8.11
+   Compiling linux-raw-sys v0.4.15
+   Compiling regex-automata v0.4.18
+   Compiling zerovec v0.11.9
+   Compiling equator v0.4.2
+   Compiling nom v7.1.3
+   Compiling num-integer v0.1.47
+   Compiling displaydoc v0.2.7
+   Compiling profiling-procmacros v1.0.18
+   Compiling errno v0.3.14
+   Compiling adler2 v2.0.1
+   Compiling thiserror v1.0.69
+   Compiling scopeguard v1.2.0
+   Compiling anyhow v1.0.104
+   Compiling paste v1.0.15
+   Compiling home v0.5.12
+   Compiling async-task v4.7.1
+   Compiling which v4.4.2
+   Compiling lock_api v0.4.14
+   Compiling profiling v1.0.18
+   Compiling signal-hook-registry v1.4.8
+   Compiling cexpr v0.6.0
+   Compiling num-bigint v0.4.8
+   Compiling aligned-vec v0.6.4
+   Compiling regex v1.13.1
+   Compiling async-channel v2.5.0
+   Compiling thiserror-impl v1.0.69
+   Compiling peeking_take_while v0.1.2
+   Compiling parking_lot_core v0.9.12
+   Compiling shlex v1.3.0
+   Compiling rustc-hash v1.1.0
+   Compiling lazy_static v1.5.1
+   Compiling atomic-waker v1.1.2
+   Compiling khronos_api v3.1.0
+   Compiling lazycell v1.3.0
+   Compiling cfg_aliases v0.2.2
+   Compiling crc32fast v1.5.3
+   Compiling piper v0.2.5
+   Compiling num-rational v0.4.2
+   Compiling async-signal v0.2.14
+   Compiling v_frame v0.3.9
+   Compiling rayon v1.12.0
+   Compiling zbus_xml v5.2.1
+   Compiling rand_core v0.6.4
+   Compiling async-lock v3.4.2
+   Compiling as-slice v0.2.1
+   Compiling cmake v0.1.58
+   Compiling libm v0.2.16
+   Compiling av-scenechange v0.14.1
+   Compiling built v0.8.1
+   Compiling ttf-parser v0.25.1
+   Compiling aligned v0.4.3
+   Compiling async-process v2.5.0
+   Compiling rav1e v0.8.1
+   Compiling zbus-lockstep v0.5.2
+   Compiling crypto-common v0.1.7
+   Compiling blocking v1.7.0
+   Compiling async-executor v1.14.0
+   Compiling tinystr v0.8.5
+   Compiling miniz_oxide v0.9.1
+   Compiling zbus_macros v5.19.0
+   Compiling owned_ttf_parser v0.25.1
+   Compiling nom v8.0.0
+   Compiling no_std_io2 v0.9.4
+   Compiling async-broadcast v0.7.2
+   Compiling ordered-stream v0.2.0
+   Compiling uuid v1.29.0
+   Compiling async-recursion v1.2.0
+   Compiling async-trait v0.1.92
+   Compiling serde_repr v0.1.21
+   Compiling arg_enum_proc_macro v0.3.4
+   Compiling pulp v0.22.3
+   Compiling ahash v0.8.12
+   Compiling quick-error v2.0.1
+   Compiling litemap v0.8.3
+   Compiling pastey v0.1.1
+   Compiling writeable v0.6.4
+   Compiling percent-encoding v2.3.2
+   Compiling xkeysym v0.2.1
+   Compiling xcursor v0.3.11
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling y4m v0.8.0
+   Compiling xml-rs v0.8.29
+   Compiling hex v0.4.3
+   Compiling cursor-icon v1.2.0
+   Compiling wayland-csd-frame v0.3.0
+   Compiling zbus v5.19.0
+   Compiling gl_generator v0.14.0
+   Compiling ab_glyph v0.2.32
+   Compiling wayland-cursor v0.31.14
+   Compiling av1-grain v0.2.5
+   Compiling icu_locale_core v2.4.0
+   Compiling bitstream-io v4.10.0
+   Compiling flate2 v1.1.10
+   Compiling parking_lot v0.12.5
+   Compiling zbus-lockstep-macros v0.5.2
+   Compiling maybe-rayon v0.1.1
+   Compiling itertools v0.14.0
+   Compiling zerotrie v0.2.5
+   Compiling miniz_oxide v0.8.9
+   Compiling potential_utf v0.1.6
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling half v2.7.1
+   Compiling num-complex v0.4.6
+   Compiling rgb v0.8.53
+   Compiling num-derive v0.4.2
+   Compiling memmap2 v0.9.12
+   Compiling simd_helpers v0.1.0
+   Compiling x11-dl v2.21.0
+   Compiling raw-cpuid v11.6.0
+   Compiling zeroize v1.9.1
+   Compiling new_debug_unreachable v1.0.6
+   Compiling icu_normalizer_data v2.4.0
+   Compiling zune-core v0.5.3
+   Compiling weezl v0.1.12
+   Compiling noop_proc_macro v0.3.0
+   Compiling icu_properties_data v2.4.0
+   Compiling pulp-wasm-simd-flag v0.1.1
+   Compiling reborrow v0.5.5
+   Compiling utf8_iter v1.0.4
+   Compiling imgref v1.12.3
+   Compiling static_assertions v1.1.0
+   Compiling atspi-common v0.9.0
+   Compiling icu_collections v2.4.0
+   Compiling loop9 v0.1.5
+   Compiling zune-jpeg v0.5.15
+   Compiling icu_provider v2.4.0
+   Compiling calloop v0.13.0
+   Compiling zune-inflate v0.2.54
+   Compiling fdeflate v0.3.7
+   Compiling avif-serialize v0.8.9
+   Compiling bindgen v0.65.1
+   Compiling ident_case v1.0.1
+   Compiling color_quant v1.1.0
+   Compiling accesskit v0.21.1
+   Compiling strict-num v0.1.1
+   Compiling fax v0.2.7
+   Compiling arrayref v0.3.9
+   Compiling strsim v0.11.1
+   Compiling lebe v0.5.3
+   Compiling byteorder-lite v0.1.0
+   Compiling bit_field v0.10.3
+   Compiling fnv v1.0.7
+   Compiling pxfm v0.1.30
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling darling_core v0.20.11
+   Compiling image-webp v0.2.4
+   Compiling exr v1.74.2
+   Compiling tiff v0.11.3
+   Compiling moxcms v0.8.1
+   Compiling tiny-skia-path v0.11.4
+   Compiling gif v0.14.2
+   Compiling png v0.18.1
+   Compiling ravif v0.13.0
+   Compiling calloop-wayland-source v0.3.0
+   Compiling qoi v0.4.1
+   Compiling gethostname v1.1.0
+   Compiling nasm-rs v0.3.2
+   Compiling vcpkg v0.2.15
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling bitflags v1.3.2
+   Compiling fs_extra v1.3.0
+   Compiling foldhash v0.1.5
+   Compiling x11rb-protocol v0.13.2
+   Compiling base64ct v1.8.3
+   Compiling raw-window-handle v0.6.2
+   Compiling pem-rfc7468 v0.7.0
+   Compiling hashbrown v0.15.5
+   Compiling aws-lc-sys v0.46.0
+   Compiling openssl-sys v0.9.117
+   Compiling mozjpeg-sys v2.2.3
+   Compiling image v0.25.10
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling tiny-skia v0.11.4
+   Compiling darling_macro v0.20.11
+   Compiling atspi-proxies v0.9.0
+   Compiling x11rb v0.13.2
+   Compiling winit v0.30.13
+   Compiling emath v0.33.3
+   Compiling der_derive v0.7.3
+   Compiling const-oid v0.9.6
+   Compiling bindgen v0.68.1
+   Compiling flagset v0.4.7
+   Compiling ecolor v0.33.3
+   Compiling atspi-connection v0.9.0
+   Compiling darling v0.20.11
+   Compiling der v0.7.10
+   Compiling sctk-adwaita v0.10.1
+   Compiling v4l2-sys-mit v0.3.0
+   Compiling idna_adapter v1.2.2
+   Compiling accesskit_consumer v0.31.0
+   Compiling glutin_glx_sys v0.6.1
+   Compiling glutin_egl_sys v0.7.1
+   Compiling xkbcommon-dl v0.4.2
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling calloop v0.14.5
+   Compiling futures-macro v0.3.34
+   Compiling epaint_default_fonts v0.33.3
+   Compiling smol_str v0.2.2
+   Compiling subtle v2.6.1
+   Compiling futures-task v0.3.34
+   Compiling cpufeatures v0.2.17
+   Compiling dpi v0.1.2
+   Compiling smithay-client-toolkit v0.20.0
+   Compiling nohash-hasher v0.2.0
+   Compiling epaint v0.33.3
+   Compiling futures-util v0.3.34
+   Compiling calloop-wayland-source v0.4.1
+   Compiling accesskit_atspi_common v0.14.2
+   Compiling idna v1.1.0
+   Compiling derive_builder_core v0.20.2
+   Compiling atspi v0.25.0
+   Compiling form_urlencoded v1.2.2
+   Compiling glutin v0.32.3
+   Compiling wayland-protocols-experimental v20250721.0.1
+   Compiling wayland-protocols-misc v0.3.12
+   Compiling rand_core v0.9.5
+   Compiling inout v0.1.4
+   Compiling ppv-lite86 v0.2.21
+   Compiling memoffset v0.9.1
+   Compiling alsa-sys v0.3.1
+   Compiling time-core v0.1.9
+   Compiling aws-lc-rs v1.18.2
+   Compiling bytes v1.12.1
+   Compiling num-conv v0.2.2
+   Compiling powerfmt v0.2.1
+   Compiling deranged v0.5.9
+   Compiling unicode-segmentation v1.13.3
+   Compiling egui v0.33.3
+   Compiling time v0.3.55
+   Compiling env-libvpx-sys v5.1.3
+   Compiling rand_chacha v0.9.0
+   Compiling cipher v0.4.4
+   Compiling url v2.5.8
+   Compiling derive_builder_macro v0.20.2
+   Compiling accesskit_unix v0.17.2
+   Compiling mozjpeg v0.10.13
+   Compiling universal-hash v0.5.1
+   Compiling spki v0.7.3
+   Compiling audiopus_sys v0.2.2
+   Compiling glutin-winit v0.5.0
+   Compiling unicase v2.10.0
+   Compiling openssl v0.10.81
+   Compiling foreign-types-shared v0.1.1
+   Compiling opaque-debug v0.3.1
+   Compiling polyval v0.6.2
+   Compiling foreign-types v0.3.2
+   Compiling mime_guess v2.0.5
+   Compiling accesskit_winit v0.29.2
+   Compiling nokhwa-core v0.1.9
+   Compiling v4l v0.14.0
+   Compiling derive_builder v0.20.2
+   Compiling smithay-clipboard v0.7.3
+   Compiling webbrowser v1.2.5
+   Compiling rand v0.9.5
+   Compiling yasna v0.6.0
+   Compiling arboard v3.7.0
+   Compiling rustls-pki-types v1.15.1
+   Compiling spin v0.9.9
+   Compiling nanorand v0.7.0
+   Compiling block-buffer v0.10.4
+   Compiling neli-proc-macros v0.2.2
+   Compiling getset v0.1.7
+   Compiling openssl-macros v0.1.1
+   Compiling web-time v1.1.0
+   Compiling litrs v1.0.1
+   Compiling base16ct v0.2.0
+   Compiling byteorder v1.5.0
+   Compiling native-tls v0.2.18
+   Compiling glow v0.16.0
+   Compiling futures-sink v0.3.34
+   Compiling crc-catalog v2.5.0
+   Compiling rfd v0.17.2
+   Compiling cpal v0.15.3
+   Compiling crc v3.2.1
+   Compiling flume v0.11.1
+   Compiling document-features v0.2.12
+   Compiling neli v0.7.5
+   Compiling egui_glow v0.33.3
+   Compiling sec1 v0.7.3
+   Compiling egui-winit v0.33.3
+   Compiling digest v0.10.7
+   Compiling alsa v0.9.1
+   Compiling nokhwa-bindings-linux v0.1.4
+   Compiling ghash v0.5.1
+   Compiling pkcs8 v0.10.2
+   Compiling x509-cert v0.2.5
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling aead v0.5.2
+   Compiling openssl-probe v0.2.1
+   Compiling signature v2.2.0
+   Compiling pollster v0.4.0
+   Compiling rustc-hash v2.1.3
+   Compiling mime v0.3.17
+   Compiling dasp_sample v0.11.0
+   Compiling sctp-proto v0.7.1
+   Compiling aes-gcm v0.10.3
+   Compiling opus v0.3.1
+   Compiling eframe v0.33.3
+   Compiling nokhwa v0.10.11
+   Compiling vpx-rs v0.2.1
+   Compiling sha2 v0.10.9
+   Compiling local-ip-address v0.6.13
+   Compiling yuv v0.8.19
+   Compiling rcgen v0.14.10
+   Compiling dimpl v0.2.7
+   Compiling room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 56s
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 107 tests
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_seq_helpers ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_is_valid_vp8_start ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_flush_reset ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_insert_and_get ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlled ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling ... ok
+test client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_generate_candidate_pairs ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_invalid_header ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_too_short ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_no_local_candidate ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_initial_state ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_truncated ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_valid ... ok
+test client::packets::network::network_tests::test_is_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel_too_large ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_default_values ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_minimum_size ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_invalid_version ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_marker_bit ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_roundtrip ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_sequence_number ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_ssrc ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_timestamp ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_create_packet ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_generate_ssrc_uniqueness ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_sequence_increment ... ok
+test client::crypto::dtls::dtls_tests::test_dtls_certificate_generate ... ok
+test client::peer::peer_tests::test_disconnect_all ... ok
+test client::peer::peer_tests::test_peer_retrieval ... ok
+test client::peer::peer_tests::test_peer_ssrc_and_stats ... ok
+test client::peer::peer_tests::test_mark_active_and_seen ... ok
+test client::peer::peer_tests::test_peer_state_creation ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_component_id ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_format ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_ip ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_port ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_priority ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_options ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_pwd ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_ufrag ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_connection ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_no_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_media ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_session_name ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_origin ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_timing ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_version ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_clone ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_multiple_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_empty_lines ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_creation ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_format ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_default ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate_candidate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_candidate_addr_none ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_rtp_candidate_addr_some ... ok
+test client::peer::peer_tests::test_cleanup_inactive_and_remove ... ok
+test client::stun::stun_tests::test_create_binding_request ... ok
+test client::stun::stun_tests::test_is_valid_binding_response ... ok
+test client::stun::stun_tests::test_parse_xor_mapped_address ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_decoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_rtp_audio_packetizer ... ok
+test client::threads::video_threads::video_threads_tests::test_rtp_packetizer_thread ... ok
+test server::protocol::tests::test_accept_call_serialization ... ok
+test server::protocol::tests::test_error_message_serialization ... ok
+test server::protocol::tests::test_get_user_list_serialization ... ok
+test server::protocol::tests::test_invalid_message_type ... ok
+test server::protocol::tests::test_login_message_serialization ... ok
+test server::protocol::tests::test_register_message_serialization ... ok
+test server::protocol::tests::test_truncated_message ... ok
+test server::protocol::tests::test_user_list_response_serialization ... ok
+test server::protocol::tests::test_user_status_conversion ... ok
+test server::servidor::tests::test_process_message_get_user_list ... ok
+test server::servidor::tests::test_process_message_update_status_logged_in ... ok
+test server::servidor::tests::test_process_message_update_status_not_logged_in ... ok
+test server::storage::tests::test_check_credentials_exist ... ok
+test server::storage::tests::test_get_all_usernames ... ok
+test server::storage::tests::test_hash_password ... ok
+test server::storage::tests::test_save_invalid_credentials ... ok
+test server::storage::tests::test_save_valid_credentials ... ok
+test server::storage::tests::test_validate_credentials ... ok
+test server::tls_config::tests::test_create_tls_acceptor_missing_files ... ok
+test client::server_client::server_client_tests::test_server_client_disconnect ... ok
+test client::server_client::server_client_tests::test_server_client_connect_and_login ... ok
+test client::server_listener::server_listener_tests::test_server_listener ... ok
+
+test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+Filename                               Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+client/call/audio_jitter_buffer.rs          69                69     0.00%           5                 5     0.00%          61                61     0.00%           0                 0         -
+client/call/call_session.rs                115               115     0.00%           2                 2     0.00%          72                72     0.00%           0                 0         -
+client/call/rtc_engine.rs                  621               621     0.00%          27                27     0.00%         318               318     0.00%           0                 0         -
+client/call/video_jitter_buffer.rs         441                77    82.54%          24                 4    83.33%         250                42    83.20%           0                 0         -
+client/camera.rs                           388               385     0.77%          16                15     6.25%         269               266     1.12%           0                 0         -
+client/connection.rs                       296               296     0.00%           9                 9     0.00%         188               188     0.00%           0                 0         -
+client/crypto/dtls.rs                       39                 2    94.87%           4                 1    75.00%          23                 1    95.65%           0                 0         -
+client/crypto/srtp.rs                      392               170    56.63%          20                13    35.00%         260               107    58.85%           0                 0         -
+client/dcep.rs                             103               103     0.00%           2                 2     0.00%          53                53     0.00%           0                 0         -
+client/ice/agent.rs                        429               171    60.14%          22                10    54.55%         249               121    51.41%           0                 0         -
+client/ice/stun.rs                          26                26     0.00%           2                 2     0.00%          15                15     0.00%           0                 0         -
+client/ice/utils.rs                         32                32     0.00%           1                 1     0.00%          16                16     0.00%           0                 0         -
+client/interfaz.rs                         292               292     0.00%           6                 6     0.00%         206               206     0.00%           0                 0         -
+client/packets/network.rs                  134                 6    95.52%          10                 0   100.00%          78                 2    97.44%           0                 0         -
+client/packets/rtp.rs                      476                31    93.49%          35                 2    94.29%         285                19    93.33%           0                 0         -
+client/peer.rs                            1040               702    32.50%          36                 8    77.78%         638               448    29.78%           0                 0         -
+client/rand.rs                              32                 1    96.88%           1                 0   100.00%          16                 1    93.75%           0                 0         -
+client/rtcp/bye.rs                         136                11    91.91%           5                 0   100.00%         103                15    85.44%           0                 0         -
+client/rtcp/packet.rs                      199               159    20.10%          10                 9    10.00%         134               118    11.94%           0                 0         -
+client/rtcp/pli.rs                          80                 2    97.50%           5                 0   100.00%          61                 1    98.36%           0                 0         -
+client/rtcp/rr.rs                          162                 2    98.77%           3                 0   100.00%         125                12    90.40%           0                 0         -
+client/rtcp/sr.rs                          219                66    69.86%           3                 0   100.00%         162                55    66.05%           0                 0         -
+client/sctp_channel.rs                     814               814     0.00%          27                27     0.00%         573               573     0.00%           0                 0         -
+client/sctp_transport.rs                   273               273     0.00%          13                13     0.00%         183               183     0.00%           0                 0         -
+client/sdp/sdp_parser.rs                   590               101    82.88%          37                 8    78.38%         369                67    81.84%           0                 0         -
+client/sdp/sdp_struct.rs                   473                82    82.66%          26                 6    76.92%         314                48    84.71%           0                 0         -
+client/server_client.rs                    378               135    64.29%          20                 8    60.00%         217                85    60.83%           0                 0         -
+client/server_listener.rs                  200                35    82.50%           5                 0   100.00%         104                19    81.73%           0                 0         -
+client/stun.rs                             220                30    86.36%           6                 0   100.00%         115                17    85.22%           0                 0         -
+client/thread.rs                           640               640     0.00%          13                13     0.00%         502               502     0.00%           0                 0         -
+client/threads/audio_threads.rs            635               416    34.49%          24                15    37.50%         372               273    26.61%           0                 0         -
+client/threads/video_threads.rs            541               442    18.30%          14                11    21.43%         368               318    13.59%           0                 0         -
+client/ui/login_screen.rs                   99                99     0.00%           6                 6     0.00%          63                63     0.00%           0                 0         -
+client/ui/register_screen.rs                69                69     0.00%           4                 4     0.00%          46                46     0.00%           0                 0         -
+client/ui/start_screen.rs                   39                39     0.00%           4                 4     0.00%          28                28     0.00%           0                 0         -
+client/ui/user_list_screen.rs              552               552     0.00%          32                32     0.00%         396               396     0.00%           0                 0         -
+client/ui/video_screen.rs                  543               543     0.00%          30                30     0.00%         386               386     0.00%           0                 0         -
+config_loader.rs                            72                72     0.00%           4                 4     0.00%          43                43     0.00%           0                 0         -
+errors.rs                                   25                25     0.00%           1                 1     0.00%          11                11     0.00%           0                 0         -
+logger.rs                                   97                11    88.66%           6                 0   100.00%          64                 8    87.50%           0                 0         -
+server/protocol.rs                         628               194    69.11%          23                 5    78.26%         334                96    71.26%           0                 0         -
+server/servidor.rs                         681               499    26.73%          14                 7    50.00%         467               339    27.41%           0                 0         -
+server/storage.rs                          242                12    95.04%          15                 3    80.00%         121                 8    93.39%           0                 0         -
+server/tls_config.rs                        56                 5    91.07%           2                 0   100.00%          23                 0   100.00%           0                 0         -
+sync_utils.rs                                8                 3    62.50%           1                 0   100.00%           5                 1    80.00%           0                 0         -
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL                                    13596              8430    38.00%         575               313    45.57%        8686              5647    34.99%           0                 0         -
+# exit=0 · duración=360s

@@ -1,0 +1,35 @@
+# 2026-10-25 13:27:13 -0300 · cargo 1.97.0 (c980f4866 2026-06-30) · commit 9526e6f
+$ cargo clippy --all-targets
+    Checking room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+warning: you seem to want to iterate on a map's values
+   --> src/client/call/video_jitter_buffer.rs:268:24
+    |
+268 |     for (_seq, pkt) in bucket.packets.iter() {
+    |                        ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#for_kv_map
+    = note: `#[warn(clippy::for_kv_map)]` on by default
+help: use the corresponding method
+    |
+268 -     for (_seq, pkt) in bucket.packets.iter() {
+268 +     for pkt in bucket.packets.values() {
+    |
+
+warning: consider using `sort_by_key`
+   --> src/client/ice/agent.rs:103:9
+    |
+103 |         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#unnecessary_sort_by
+    = note: `#[warn(clippy::unnecessary_sort_by)]` on by default
+help: try
+    |
+103 -         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+103 +         pairs.sort_by_key(|b| std::cmp::Reverse(b.priority));
+    |
+
+warning: `room_rtc` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p room_rtc -- ` to apply 1 suggestion)
+warning: `room_rtc` (lib test) generated 2 warnings (2 duplicates)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 41.05s
+# exit=0 · duración=41s
