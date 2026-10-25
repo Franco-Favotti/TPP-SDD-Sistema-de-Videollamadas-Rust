@@ -19,3 +19,8 @@ logs/
 
 # Users
 credentials.csv
+
+# SonarQube Cloud: reportes generados y caché del scanner
+lcov.info
+clippy-report.json
+.sonar/
