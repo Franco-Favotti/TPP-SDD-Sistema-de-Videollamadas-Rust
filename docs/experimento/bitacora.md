@@ -897,6 +897,260 @@
 - Intervenciones: el usuario hizo la prueba del hook a mano y pegó la salida.
 - Commit / PR: pendiente (el usuario hace el commit después de esta entrada).
 
+### 2026-10-25 · Paso 5.1 · Relevamiento del flujo RTCP actual
+- Pedido: estudiar cómo funciona hoy RTCP en RoomRTC con el subagente Explore,
+  sin modificar nada, y después confirmar o descartar con evidencia del código
+  los cinco supuestos del checklist previo de la spec (§7: flujo de RTCP,
+  unidades y ciclo de vida).
+- Prompt o spec: dos prompts, en orden (rama `chore/spec-base-rtcp`, commit
+  34471d3). El primero se envió en Modo Plan:
+  ```
+  Usá el subagente Explore para estudiar cómo funciona hoy RTCP en RoomRTC.
+  Devolveme, con archivo y función:
+  1) quién arma los RR y SR y cada cuánto (rtcp_sender_thread),
+  2) quién los procesa al llegar (rtcp_handler_thread) y qué eventos emite,
+  3) qué guarda remote_stats, con qué SSRC como clave y quién lo actualiza,
+  4) cómo se calculan fraction_lost, cumulative_lost, jitter, LSR y DLSR,
+  5) cómo llegan las estadísticas a VideoScreen y cómo se muestran.
+  No modifiques nada.
+  ```
+  ```
+  Confirmá o descartá estos puntos con evidencia del código:
+  a) al procesar un RR, thread.rs inserta en remote_stats el SSRC del reporte
+     (que es el nuestro), mezclando envío y recepción;
+  b) calc_fraction_lost calcula la pérdida desde el inicio de la llamada y no
+     por intervalo;
+  c) el RTT no se calcula en ningún lugar;
+  d) cada CallSession crea su propio event_rx, y process_engine_events consume
+     todos los eventos pendientes en cada frame;
+  e) unidades: NTP compacto, LSR y DLSR en 1/65536 s, jitter en unidades del
+     reloj RTP (90 kHz video, 48 kHz audio).
+  ```
+- Resultado:
+  - Primer prompt: un subagente Explore (23 herramientas, unos 190 s) devolvió
+    el informe de los cinco puntos. Claude comprobó dos puntos por su cuenta,
+    leyendo el código: la rama `RtcpPacket::Rr` (`thread.rs:541-567`) y
+    `advance_timestamp` (`packets/rtp.rs:222`). Informe completo:
+    `docs/experimento/salidas/paso-5.1-explore-rtcp.txt`.
+    - `rtcp_sender_thread` (`thread.rs:386`): `sleep` fijo de 1 s y SSRC de
+      video como emisor. Manda un RR si hay bloques, y además un SR con los
+      mismos bloques si `packets_sent > 0`. Los bloques salen de
+      `build_reception_reports` (`rtcp/packet.rs:230`), sin filtrar. El RTCP
+      viaja sin SRTCP.
+    - `rtcp_handler_thread` (`thread.rs:447`): Bye → `EngineEvent::Bye`; Sr y
+      Rr → `EngineEvent::RtcpStats`; Pli → `force_keyframe`. Los PT
+      desconocidos se parsean como RR, y un paquete truncado da uno por
+      defecto con `ssrc 0`.
+    - `remote_stats`: `HashMap<u32, RemoteRtcpStats>` (`peer.rs:42`), con el
+      SSRC como clave. Lo escriben los handlers RTP de video (90 kHz) y audio
+      (48 kHz) y las ramas Sr y Rr del handler RTCP.
+    - Problema encontrado fuera de RTCP: `advance_timestamp(duration_ms)`
+      recibe ticks (`video_threads.rs:206`, `audio_threads.rs:222`). Los
+      timestamps RTP avanzan unas 90 veces de más en video y unas 48 en audio,
+      y el jitter calculado queda inflado.
+    - UI: `VideoScreen::process_engine_events` (`ui/video_screen.rs:306`) y
+      `show_stats` (`video_screen.rs:491`), que muestra `fraction_lost` crudo
+      de 0 a 255.
+    - Tests y helpers que ya existen: ida y vuelta a bytes en
+      `rtcp/{rr,sr,pli,bye}.rs`, 3 tests comentados en `rtcp/packet.rs:248`, y
+      `setup_peer_state()` e `insert_dummy_peer()` en `peer.rs:918,927`.
+      `setup_peer_state()` abre sockets en 127.0.0.1, lo que choca con la
+      regla 4 de `CLAUDE.md` en los tests del Hito 2.
+  - Segundo prompt: los cinco puntos se **confirman**. Ninguno se descarta.
+    Evidencia leída por Claude con `sed` y `grep`:
+    - a) Confirmado. `thread.rs:548`:
+      `peer.remote_stats.entry(report_ssrc).or_insert_with(...)`, con
+      `base_seq: 0`, `packets_received: 0` y `clock_rate: 90_000`. Como
+      `build_reception_reports` (`packet.rs:233`) recorre todo el mapa, se
+      termina reportando nuestro propio SSRC con `fraction_lost` 255.
+    - b) Confirmado. `calc_fraction_lost` (`packet.rs:220-228`) usa
+      `stats.highest_seq - stats.base_seq + 1` y `packets_received` totales.
+      `grep` de `expected_prior` y `received_prior` sin resultados. La resta,
+      el `+ 1` y `lost * 256` no usan wrapping.
+    - c) Confirmado. `grep` de `rtt`, `round trip`, `.lsr` y `.dlsr` en `src/`
+      solo encuentra la serialización (`packet.rs:54,56`) y un test de RTP
+      que no tiene que ver.
+    - d) Confirmado. `mpsc::channel()` en `RtcEngine::new`
+      (`rtc_engine.rs:157`), que llama `CallSession::new`
+      (`call_session.rs:93,118`) una vez por llamada desde
+      `transition_to_video` (`interfaz.rs:94`). `process_engine_events`
+      (`video_screen.rs:306`) usa `while let Ok(event) = self.event_rx.try_recv()`.
+      Está en `video_screen.rs`, no en `interfaz.rs`.
+    - e) Confirmado, con matices. LSR = `(ntp_timestamp >> 16) as u32`
+      (`thread.rs:508`), los 32 bits centrales del NTP 32.32 de `now_ntp()`.
+      DLSR en 1/65536 s (`compute_dlsr`, `packet.rs:209`). El jitter está en
+      ticks del reloj RTP y se pasa a ms con `jitter / clock_rate * 1000`
+      (`thread.rs:519,570`). Los matices:
+      - En la rama Rr, el jitter que informa el par sobre nuestro audio se
+        divide por 90 kHz (`thread.rs:558`).
+      - DLSR sale distinto de 0 si nunca llegó un SR.
+      - Por el bug de `advance_timestamp`, las unidades están bien pero los
+        valores no.
+  - El repo no se modificó durante el relevamiento: `git status --short` sale
+    vacío antes de registrar esta entrada.
+- Intervenciones: el usuario pidió de forma explícita usar el subagente
+  Explore. El primer prompt se trabajó en Modo Plan y el usuario aprobó el
+  plan (que solo resumía los hallazgos, sin implementación) antes de la
+  respuesta.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 5.2 · Spec base rtcp-statistics
+- Pedido: documentar como spec de OpenSpec el comportamiento actual de las
+  estadísticas RTCP, sin cambiar código. Lo que parece un bug (los puntos a, b
+  y c del paso 5.1) queda fuera de los requisitos, en una sección
+  "Observaciones".
+- Prompt o spec: dos prompts, en orden (rama `chore/spec-base-rtcp`, commit
+  34471d3). El primero fue el comando `/opsx:explore` con este argumento:
+  ```
+  /opsx:explore Quiero documentar el comportamiento ACTUAL de las estadísticas
+  RTCP como spec de OpenSpec, sin cambiar código. Capacidad: rtcp-statistics.
+  ```
+  ```
+  Escribí openspec/specs/rtcp-statistics/spec.md con el comportamiento actual:
+  envío de RR/SR cada segundo, procesamiento de SR, RR, BYE y PLI, cálculo de
+  pérdida y jitter, y qué ve el usuario. Cada requisito con SHALL y al menos un
+  escenario Given/When/Then, citando el archivo donde está implementado.
+  Lo que parezca un bug (puntos a, b y c) no va como requisito: anotalo en una
+  sección "Observaciones" aparte.
+  ```
+- Resultado:
+  - Explore: `openspec list --json` devolvió `"changes": []` y un root válido;
+    `openspec list --specs` → `No specs found.` Claude no escribió nada en
+    esta etapa. Planteó tres cuestiones abiertas:
+    - si la spec base documenta los defectos como comportamiento (fiel) o
+      solo lo correcto (intencional). Recomendó la fiel;
+    - que la regla de `config.yaml` (un test `calidad_` por escenario) no
+      aplica a una spec base;
+    - que lo canónico sería un change de solo documentación que después se
+      archive, en lugar de escribir directo en `openspec/specs/`.
+
+    El segundo prompt resolvió la primera cuestión en sentido intencional y
+    eligió escribir directo en `openspec/specs/`.
+  - Se creó `openspec/specs/rtcp-statistics/spec.md` (305 líneas): Purpose,
+    12 requisitos con SHALL y 25 escenarios GIVEN/WHEN/THEN, cada requisito con
+    una línea "Implementación" que cita archivo y función. Antes de escribir,
+    Claude releyó `rtcp_sender_thread` y `rtcp_handler_thread`
+    (`src/client/thread.rs`), `show_stats` y los campos de `VideoScreen`
+    (`src/client/ui/video_screen.rs`), `RtcpPacket::from_bytes`
+    (`src/client/rtcp/packet.rs`) y los handlers RTP de video y audio. Los
+    requisitos:
+    - Cálculo: estadísticas por SSRC remoto (90 k / 48 k), secuencia
+      extendida, pérdida acumulada y jitter (RFC 3550 A.8 y su paso a ms).
+    - Envío cada 1 s: RR si hay bloques y SR si `packets_sent > 0`; LSR y
+      DLSR en NTP compacto.
+    - Procesamiento: SR, RR, BYE (por SSRC o por dirección) y PLI.
+    - Lo que ve el usuario: un canal de eventos por llamada con `while let`
+      en cada frame, y la ventana "Estadísticas de Red (RTCP)".
+  - "Observaciones": A (el RR mezcla estadísticas de envío y recepción, lo
+    corrige R9), B (`fraction_lost` acumulado, lo corrige R8) y C (no hay RTT,
+    lo agrega R4). Claude agregó por su cuenta "Otras observaciones":
+    - el SR emite `fraction_lost` fijo en 0;
+    - el DLSR sale distinto de 0 sin SR previo;
+    - el jitter arranca con un pico en el primer paquete;
+    - el bug de `advance_timestamp`, que es de RTP;
+    - el parser convierte PT desconocidos en RR;
+    - el RTCP viaja sin SRTCP.
+  - El Purpose aclara que los escenarios de la línea base no tienen tests
+    `calidad_` asociados.
+  - Validación: el primer
+    `openspec validate rtcp-statistics --type spec --strict` dio exit 1, con
+    6 `[WARNING] ... Requirement text is very long (>500 characters)` (en
+    `requirements[0]`, `[4]`, `[5]`, `[6]`, `[10]` y `[11]`). Claude acortó
+    esos seis textos y pasó detalle a los escenarios. Segunda corrida:
+    `Specification 'rtcp-statistics' is valid`, exit 0.
+    `openspec list --specs` → `rtcp-statistics     requirements 12`.
+  - `git status --short src/` vacío: no se modificó código.
+  - Sin verificar: si la sección "Observaciones" sobrevive cuando un
+    `/opsx:archive` aplique MODIFIED sobre esta spec. Pendiente para el
+    primer archive de la feature.
+- Intervenciones: el usuario decidió que los bugs no fueran requisitos (spec
+  intencional, contra la recomendación de Claude de una spec fiel) y pidió
+  escribir la spec directo en `openspec/specs/`, sin pasar por un change.
+  Queda pendiente su respuesta sobre las "Otras observaciones": Claude ofreció
+  sacarlas y dejar solo A, B y C.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 5.2 (aclaración) · Decisiones del explore y ajustes a docs/feature/
+- Pedido: cerrar las cuestiones abiertas de la entrada "Paso 5.2 · Spec base
+  rtcp-statistics", marcar las observaciones que quedan fuera del alcance de la
+  feature y llevar a `docs/feature/` dos hallazgos del paso 5.1 (el PeerState
+  de test sin sockets y el jitter de audio a 48 kHz).
+- Prompt o spec: dos prompts, en orden:
+  ```
+  Decisiones sobre la spec de rtcp-statistics:
+  1. Queda la versión intencional (defectos en Observaciones), escrita directo en
+     openspec/specs/ como pedía el plan. No hace falta un change.
+  2. Dejá las seis observaciones extra, marcando cuáles quedan fuera del alcance
+     de la feature (advance_timestamp, SRTCP, parser de tipos desconocidos).
+  3. Ajustá docs/feature/ por los hallazgos del 5.1:
+     - test_aceptacion_calidad.md, Background del Hito 2: el PeerState de prueba
+       no puede abrir sockets (setup_peer_state abre); hace falta un constructor
+       de test sin red.
+     - spec_indicador_calidad.md: el jitter de audio se convierte con 48 kHz,
+       no con 90 kHz (hoy el RR lo divide por 90 kHz), y agregalo como regla.
+     Mostrame el diff de esos dos archivos antes de guardar.
+  4. Después usá la skill roomrtc-bitacora para registrar el paso 5.2: los dos
+     prompts, las tres decisiones que planteó el explore y cómo se resolvieron,
+     el resultado de openspec validate --strict y los cambios a docs/feature/.
+  ```
+  Con la indicación: "En caso de que haya cosas que ya estan registradas en
+  bitacora, no agregarlas".
+  ```
+  Sí, guardá los dos cambios de docs/feature/ tal como están, y agregá el criterio
+  2.9 en test_aceptacion_calidad.md (Hito 2): "Dado un RR de bob sobre nuestro SSRC
+  de audio con jitter 2160 (reloj de 48 kHz), cuando se procesa, entonces el
+  EngineEvent::CallQuality de sentido envío tiene jitter 45 ms". Actualizá donde
+  corresponda la cantidad total de tests de aceptación (de 31 a 32: 14 + 9 + 9).
+  La decisión de cómo construir el PeerState de test sin sockets queda para el
+  design.md del Hito 2. Después registrá la aclaración del 5.2 en la bitácora como
+  propusiste, incluyendo el 2.9 y la R14.
+  ```
+  Los dos prompts del 5.2 y los resultados de `--strict` ya están en la
+  entrada original y no se repiten acá.
+- Resultado:
+  - Cómo se resolvieron las tres cuestiones del explore:
+    1. Fiel o intencional: **intencional**, con los defectos en
+       "Observaciones" (decisión del usuario).
+    2. La regla de `config.yaml` (un test `calidad_` por escenario): no aplica
+       a la spec base. Queda aclarado en el Purpose de la spec, y
+       `config.yaml` no se modificó.
+    3. Change o escritura directa: **directa** en `openspec/specs/`, como
+       pedía el plan, sin un change.
+  - Seis observaciones extra: se mantienen. En
+    `openspec/specs/rtcp-statistics/spec.md` se marcaron como **(fuera del
+    alcance de la feature)** `advance_timestamp`, el parser de tipos
+    desconocidos y la falta de SRTCP. En la del parser Claude agregó que la
+    feature solo exige no emitir eventos de calidad con datos truncados (R5).
+    `openspec validate rtcp-statistics --type spec --strict` después del
+    cambio: `Specification 'rtcp-statistics' is valid`, exit 0.
+  - `docs/feature/` (`git diff --stat`: 2 archivos, 5 inserciones y 1 borrado):
+    - `test_aceptacion_calidad.md`, Background del Hito 2: el `estado` pasa a
+      "creado con un constructor de test que no abre sockets", con la nota de
+      que `setup_peer_state` hace `UdpSocket::bind("127.0.0.1:0")` y
+      `PeerState::new` exige los sockets.
+    - `test_aceptacion_calidad.md`, Hito 2: se agregó el criterio **2.9**
+      (RR de bob sobre nuestro SSRC de audio, jitter 2160 a 48 kHz →
+      `EngineEvent::CallQuality` de sentido envío con jitter 45 ms). Conteo de
+      filas de criterios: 32 (Hito 1: 14, Hito 2: 9, Hito 3: 9).
+    - `spec_indicador_calidad.md`, §3: se agregó la regla **R14** (el jitter
+      se convierte a ms con el reloj del medio, 90 kHz para video y 48 kHz
+      para audio, incluido el jitter que el par informa en su RR sobre
+      nuestros SSRC, que hoy se divide siempre por 90 kHz).
+  - Total de tests de aceptación: el número 31 no figura escrito en ningún
+    archivo del repo (`grep` sobre los `.md`, `.yaml` y `.sh`), así que no
+    hubo dónde actualizarlo a 32. Si el total está en el documento del plan,
+    que no está en el repo, queda pendiente actualizarlo ahí.
+  - El Background del Hito 2 no define un SSRC local de audio (solo
+    `ssrc_local: 1111`). El 2.9 dice "nuestro SSRC de audio" sin un valor.
+- Intervenciones: el usuario resolvió las tres cuestiones del explore, pidió
+  ver el diff de `docs/feature/` antes de guardarlo, lo aprobó, agregó el
+  criterio 2.9 y dejó para el `design.md` del Hito 2 cómo construir el
+  PeerState de test sin sockets.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-25 · Paso 5.2 (aclaración) · SSRC local de audio en el Hito 2
+- A pedido del usuario, el Background del Hito 2 de `docs/feature/test_aceptacion_calidad.md` agrega `ssrc_local_audio: 1112`, aclara que `ssrc_local: 1111` es el de video, y el criterio 2.9 pasa a decir "nuestro SSRC de audio 1112" (resuelve el último punto de la entrada anterior; commit pendiente).
+
 ## Mediciones
 
 ### Línea base local (paso 2)

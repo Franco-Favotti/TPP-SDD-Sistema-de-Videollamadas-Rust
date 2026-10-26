@@ -47,8 +47,11 @@ usuarios: alice (local), bob (par)
 
 **Background**
 ```yaml
-estado: PeerState de prueba con un peer (bob), creado con el helper de tests de peer.rs
-ssrc_local: 1111
+estado: PeerState de prueba con un peer (bob), creado con un constructor de test que no abre sockets
+                                  # setup_peer_state (peer.rs) no sirve: hace UdpSocket::bind("127.0.0.1:0")
+                                  # y PeerState::new exige los sockets
+ssrc_local: 1111                  # video
+ssrc_local_audio: 1112
 ssrc_bob: 2222
 reloj: NTP compacto inyectado
 procesamiento: la función pura extraída de rtcp_handler_thread, que devuelve los eventos a emitir
@@ -67,6 +70,7 @@ reportes:
 | 2.6 | Regresión: dado un `BYE` de bob, cuando se procesa, entonces se emite `EngineEvent::Bye` como hoy y ningún evento de calidad. Dado un `PLI`, se activa `force_keyframe` como hoy |
 | 2.7 | Dado un RR truncado (menos de 24 bytes por bloque) o con `report_count` mayor a los bloques presentes, cuando se procesa, entonces no hay panic y no se emite ningún evento de calidad con datos inventados |
 | 2.8 | Regresión: dados los RR y SR de los tests existentes, cuando se serializan, entonces los bytes son idénticos a los de la línea base (el formato en el cable no cambia) |
+| 2.9 | Dado un RR de bob sobre nuestro SSRC de audio 1112 con jitter 2160 (reloj de 48 kHz), cuando se procesa, entonces el `EngineEvent::CallQuality` de sentido envío tiene jitter 45 ms |
 
 
 ### Hito 3 — Integración con la UI (egui)
