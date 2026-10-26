@@ -1,0 +1,78 @@
+$ cargo test calidad_2_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 9 tests
+test client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base ... ok
+test client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio ... FAILED
+test client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte ... FAILED
+test client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats ... FAILED
+test client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato ... FAILED
+test client::thread::tests::calidad_2_6_bye_y_pli_sin_cambios ... ok
+test client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion ... FAILED
+test client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad ... FAILED
+test client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz ... FAILED
+
+failures:
+
+---- client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio stdout ----
+
+thread 'client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio' (58175) panicked at src/client/thread.rs:897:9:
+assertion `left == right` failed: exactamente un evento de calidad
+  left: 0
+ right: 1
+
+---- client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte stdout ----
+
+thread 'client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte' (58173) panicked at src/client/rtcp/packet.rs:360:9:
+assertion `left == right` failed
+  left: 12
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats stdout ----
+
+thread 'client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats' (58177) panicked at src/client/thread.rs:933:9:
+assertion failed: bob(&mut peers).remote_stats.is_empty()
+
+---- client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato stdout ----
+
+thread 'client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato' (58176) panicked at src/client/thread.rs:923:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+---- client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion stdout ----
+
+thread 'client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion' (58178) panicked at src/client/thread.rs:973:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+---- client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad stdout ----
+
+thread 'client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad' (58180) panicked at src/client/thread.rs:1022:13:
+assertion `left == right` failed
+  left: 1
+ right: 0
+
+---- client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz stdout ----
+
+thread 'client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz' (58181) panicked at src/client/thread.rs:1052:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+
+failures:
+    client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte
+    client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio
+    client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato
+    client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats
+    client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion
+    client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad
+    client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz
+
+test result: FAILED. 2 passed; 7 failed; 0 ignored; 0 measured; 121 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--lib`

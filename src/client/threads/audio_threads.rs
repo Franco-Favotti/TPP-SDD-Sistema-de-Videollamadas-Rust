@@ -263,19 +263,7 @@ pub fn rtp_handler_audio_thread(
                     let stats = peer
                         .remote_stats
                         .entry(ssrc)
-                        .or_insert_with(|| RemoteRtcpStats {
-                            base_seq: seq as u32,
-                            highest_seq: seq as u32,
-                            packets_received: 0,
-                            cumulative_lost: 0,
-                            jitter: 0,
-                            transit: 0,
-                            last_sr_ntp: 0,
-                            last_sr_arrival: arrival,
-                            clock_rate: 48_000,
-                            first_arrival: arrival,
-                            first_rtp_timestamp: timestamp,
-                        });
+                        .or_insert_with(|| RemoteRtcpStats::new(seq as u32, timestamp, 48_000));
 
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 

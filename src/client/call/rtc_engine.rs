@@ -4,6 +4,7 @@ use crate::client::threads::video_threads::{
 };
 use crate::{
     client::{
+        call::quality::QualitySample,
         camera::{CameraController, RgbFrame, VideoConfig},
         connection::Connection,
         packets::{network::NetworkPacket, rtp::RtpPacket},
@@ -61,9 +62,27 @@ pub struct RtcpStats {
     pub media: RtcpMediaKind,
 }
 
+/// Sentido de la llamada al que se refiere un evento de calidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QualityDirection {
+    /// Lo que enviamos, según el RR del par.
+    Envio,
+    /// Lo que recibimos, según nuestro reporte de recepción.
+    Recepcion,
+}
+
+/// Muestra de calidad de un bloque de reporte, ya validada (R5).
+#[derive(Debug, Clone)]
+pub struct CallQualityEvent {
+    pub direction: QualityDirection,
+    pub media: RtcpMediaKind,
+    pub sample: QualitySample,
+}
+
 pub enum EngineEvent {
     Bye(u32),
     RtcpStats(RtcpStats),
+    CallQuality(CallQualityEvent),
 }
 
 pub struct Receivers {

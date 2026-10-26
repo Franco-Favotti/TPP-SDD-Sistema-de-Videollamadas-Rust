@@ -248,21 +248,10 @@ pub fn rtp_handler_video_thread(
                     peer.ssrcs.insert(ssrc);
 
                     // ---- RTCP stats (VIDEO = 90kHz) ----
-                    let stats = peer.remote_stats.entry(ssrc).or_insert_with(|| {
-                        RemoteRtcpStats {
-                            base_seq: seq as u32,
-                            highest_seq: seq as u32,
-                            packets_received: 0,
-                            cumulative_lost: 0,
-                            jitter: 0,
-                            transit: 0,
-                            last_sr_ntp: 0,
-                            last_sr_arrival: arrival,
-                            clock_rate: 90_000, // VIDEO
-                            first_arrival: arrival,
-                            first_rtp_timestamp: timestamp,
-                        }
-                    });
+                    let stats = peer
+                        .remote_stats
+                        .entry(ssrc)
+                        .or_insert_with(|| RemoteRtcpStats::new(seq as u32, timestamp, 90_000));
 
                     update_remote_rtcp_stats(stats, seq, timestamp, arrival);
 
