@@ -1,0 +1,79 @@
+# Paso 5.1 · Informe del subagente Explore sobre RTCP (2026-10-25)
+# Rama chore/spec-base-rtcp, commit 34471d3. Solo lectura, sin cambios en el repo.
+# Resumen fiel del informe que devolvió el subagente; las referencias archivo:línea son las suyas.
+
+## 1) Envío: rtcp_sender_thread (src/client/thread.rs:386)
+- Lanzado en RtcEngine::spawn_threads (src/client/call/rtc_engine.rs:392-403) con rtp_session_video.
+- Intervalo: std::thread::sleep(Duration::from_millis(1000)) fijo, sin aleatorizar (RFC 3550 §6.3).
+- SSRC emisor: siempre el de video (thread.rs:388, 414, 431). BYE también solo con el de video (rtc_engine.rs:273-276).
+- Por peer activo: RR si report_blocks no está vacío (thread.rs:404-419); además SR si stats.packets_sent > 0
+  (thread.rs:421-442) con los mismos bloques. Datagramas separados, sin compuesto ni SDES. `_send_sr` (thread.rs:399) muerta.
+- SR: ntp_timestamp = now_ntp() (packet.rs:197-207); rtp_timestamp = último de video enviado (thread.rs:240);
+  packet_count/octet_count suman audio y video (thread.rs:218-220, 237-239); octet_count incluye el auth tag SRTP.
+- Bloques: build_reception_reports (src/client/rtcp/packet.rs:230-246), un bloque por entrada de peer.remote_stats, sin filtrar.
+- El lock de local_stats (thread.rs:398) se mantiene durante todo el bucle de peers.
+- Salida: sender_tx -> rtp_sender_thread (thread.rs:133-138, prioridad RTCP) -> socket.send_to (thread.rs:204-205).
+  NetworkPacket::to_bytes usa rtcp.to_bytes() (src/client/packets/network.rs:16). No hay SRTCP.
+- PLI: lo envía video_jitter_buffer_thread (src/client/threads/video_threads.rs:383-401).
+
+## 2) Recepción: rtcp_handler_thread (src/client/thread.rs:447-605)
+- Ruteo: packet_router_thread (thread.rs:350-353) con RtcpPacket::is_rtcp (packet.rs:87-100): versión 2, PT 200..206.
+- Parser RtcpPacket::from_bytes (packet.rs:111-139):
+  - < 4 bytes: RR vacío. PT desconocido (202, 204, 205): se parsea como RR.
+  - Campo length ignorado; solo el primer paquete de un compuesto; no valida versión ni padding.
+  - SR/RR: `if idx + 24 > bytes.len() { break; }` (rr.rs:90-93, sr.rs:136-139).
+  - RR < 8 bytes y SR < 28 bytes: paquete por defecto con ssrc 0 (rr.rs:61-73, sr.rs:63-81).
+  - BYE < 8 bytes: ssrc 0 (bye.rs:43-55). PLI < 12 bytes: PliPacket::new(0,0) (pli.rs:55-58); no verifica FMT=1.
+  - cumulative_lost sin extensión de signo de 24 bits (rr.rs:128-130, sr.rs:174-176).
+- Ramas:
+  - Bye (thread.rs:457-483): busca peer por SSRC o por dirección, is_active = false, emite EngineEvent::Bye(ssrc).
+  - Sr (thread.rs:485-539): crea entrada si falta (base_seq 0, clock_rate 90_000); last_sr_ntp = (ntp >> 16) as u32,
+    last_sr_arrival = Instant::now() (thread.rs:508-509); emite RtcpStats con fraction_lost 0 fijo (thread.rs:529)
+    y estadísticas locales de recepción; ignora sr.reports.
+  - Rr (thread.rs:541-592): inserta/actualiza remote_stats[report.ssrc] y emite RtcpStats { source: Rr }.
+  - Pli (thread.rs:594-601): force_keyframe.store(true).
+- EngineEvent (src/client/call/rtc_engine.rs:43-67): Bye(u32), RtcpStats(RtcpStats { fraction_lost: u8,
+  cumulative_lost: i32, highest_seq: u32, jitter_ms: f64, source: RtcpSource {Sr, Rr}, media: RtcpMediaKind {Audio, Video} }).
+
+## 3) remote_stats
+- pub remote_stats: HashMap<u32, RemoteRtcpStats> (src/client/peer.rs:42); clave SSRC.
+- RemoteRtcpStats (src/client/rtcp/rr.rs:5-20): base_seq, highest_seq, packets_received, cumulative_lost, jitter,
+  transit, last_sr_ntp, last_sr_arrival, clock_rate, first_arrival, first_rtp_timestamp (sin uso).
+- Escriben: rtp_handler_video_thread (video_threads.rs:251-267, 90 kHz), rtp_handler_audio_thread
+  (audio_threads.rs:263-280, 48 kHz), handler SR (thread.rs:491), handler RR (thread.rs:548),
+  PeerState::set_peer_ssrc (peer.rs:809-829, solo test), rtp_handler_thread (thread.rs:640-712, código muerto).
+- Rama Rr: entry(report.ssrc).or_insert_with(... base_seq 0, packets_received 0, clock_rate 90_000 ...), que es
+  nuestro SSRC. Consecuencias: build_reception_reports reporta nuestro propio SSRC con fraction_lost 255, y el
+  SSRC de audio local queda con clock_rate 90 kHz.
+
+## 4) Cálculos (update_remote_rtcp_stats, packet.rs:142-195)
+- Seq extendido (packet.rs:151-170): ciclos en 16 bits altos; ramas 2 y 3 iguales; maneja mal desordenados tras rollover;
+  sin probation (RFC A.1).
+- Jitter (packet.rs:172-184): RFC 3550 A.8, J += (|D| - J)/16 en unidades del reloj RTP; transit arranca en 0
+  (pico en el primer paquete); `timestamp as i64` sin wrap.
+- Bug fuera de RTCP: RtpSession::advance_timestamp(duration_ms) (src/client/packets/rtp.rs:222-225) hace
+  clock_rate * duration_ms / 1000, pero recibe ticks: video_threads.rs:206 (90000/fps, camera.rs:48-49) y
+  audio_threads.rs:222 (FRAME_SAMPLES = 960). Timestamps ~90x (video) y ~48x (audio) más rápido.
+- cumulative_lost (packet.rs:186-194): expected (wrapping) - packets_received, recortado a 24 bits con signo.
+- calc_fraction_lost (packet.rs:220-228): acumulado desde base_seq; no existen expected_prior/received_prior;
+  resta, +1 y lost*256 sin wrapping (panic posible en debug).
+- LSR: (ntp >> 16) as u32 (thread.rs:508). DLSR: compute_dlsr (packet.rs:209-218) en 1/65536 s; distinto de 0
+  sin SR previo.
+- RTT: no se calcula; lsr/dlsr del RR entrante se parsean (rr.rs:113-123) y no se leen.
+
+## 5) UI
+- Canal: mpsc::channel() en RtcEngine::new (rtc_engine.rs:157) -> CallSession::new (call_session.rs:93-118) ->
+  GuiApp::transition_to_video (interfaz.rs:94-111) -> VideoScreen::new (video_screen.rs:59-93).
+- VideoScreen::process_engine_events (src/client/ui/video_screen.rs:306-323): while let Ok(event) = self.event_rx.try_recv();
+  guarda sr_stats / rr_stats (video_screen.rs:32-33); ignora media; el último bloque pisa al anterior.
+- show_stats (video_screen.rs:491-516): ventana "Estadísticas de Red (RTCP)", secciones "SR (Recepción)" y
+  "RR (Transmisión)" con jitter en ms, fraction_lost crudo 0..255, pérdida acumulada y secuencia más alta.
+- Ciclo de vida: PeerState, RtcEngine y event_rx nuevos por CallSession; hangup (call_session.rs:121-128) y
+  video_screen = None (interfaz.rs:297) sueltan el receptor. Connection y RtpSession se reusan (connection.rs:184-187).
+
+## Tests y helpers
+- rtcp/rr.rs:156-191, rtcp/sr.rs:203-237, rtcp/pli.rs:84-105, rtcp/bye.rs:124-145: ida y vuelta a bytes.
+- rtcp/packet.rs:248-302: tres tests comentados.
+- peer.rs:911 mod peer_tests: setup_peer_state() (peer.rs:918, sockets en 127.0.0.1:0 y certificado DTLS),
+  insert_dummy_peer() (peer.rs:927), test_peer_ssrc_and_stats (peer.rs:993).
+- Sin unwrap()/expect() fuera de tests en src/client/rtcp/ ni thread.rs.

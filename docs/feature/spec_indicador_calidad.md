@@ -44,6 +44,7 @@ Al pulsar el indicador se despliega el detalle de ambos sentidos con pérdida en
 | R11 | Al cortar la llamada se descarta el estado del indicador; los eventos rezagados de una llamada no se muestran en la siguiente. |
 | R12 | El indicador no altera los controles existentes (cámara, mute, archivos, finalizar llamada) ni el manejo de BYE y PLI. |
 | R13 | No se tocan `src/server/servidor.rs`, `src/server/protocol.rs` ni el formato de RTCP que viaja por la red. |
+| R14 | El jitter se convierte a ms con el reloj del medio al que se refiere: 90 kHz para video y 48 kHz para audio. Incluye el jitter que informa el par en su RR sobre nuestros SSRC, que hoy se divide siempre por 90 kHz. |
 
 
 ## 4. Tareas de implementación
