@@ -227,6 +227,13 @@ pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
     ((lost * 256) / expected).min(255) as u8
 }
 
+/// Fracción perdida (0..255) de un intervalo según RFC 3550 A.3, a partir de los paquetes
+/// esperados y recibidos en ese intervalo (R8).
+// Fase roja del Hito 1: devuelve el valor por defecto hasta la task 2.6.
+pub fn interval_fraction_lost(_expected_interval: u32, _received_interval: u32) -> u8 {
+    0
+}
+
 pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
     let mut blocks = Vec::new();
 
@@ -300,3 +307,21 @@ pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
 //         assert_eq!(parsed.reason, Some("Test".into()));
 //     }
 // }
+
+#[cfg(test)]
+mod packet_tests {
+    use super::*;
+
+    #[test]
+    fn calidad_1_13_perdida_por_intervalo() {
+        assert_eq!(interval_fraction_lost(100, 90), 25);
+        assert_eq!(interval_fraction_lost(100, 100), 0);
+    }
+
+    #[test]
+    fn calidad_1_14_duplicados_no_dan_overflow() {
+        assert_eq!(interval_fraction_lost(100, 105), 0);
+        assert_eq!(interval_fraction_lost(0, 0), 0);
+        assert_eq!(interval_fraction_lost(u32::MAX, 0), 255);
+    }
+}
