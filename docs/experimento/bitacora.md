@@ -2117,6 +2117,183 @@
   3fe926a. PR pendiente (`gh pr list --head feat/calidad-h1-modelo --state all`
   sale vacío). Esta entrada queda sin commitear.
 
+### 2026-10-26 · Paso 6 (aclaración) · Costo del Hito 1 y sesión cortada por la VM
+- Pedido: cargar el costo del Hito 1 en "Costo por hito" y, de paso,
+  corregir qué sesión cortó la VM.
+- Prompt o spec: dos prompts, en orden.
+  ```
+  Registrá en "Costo por hito", fila Hito 1: tiempo de implementación de 23:25 a
+  01:00 (1 h 35 min); el tiempo total hasta el merge lo completo cuando haga el
+  merge. El costo, los tokens, el modelo y las líneas los cargo después.
+  ```
+  ```
+  Completá la fila Hito 1 de "Costo por hito":
+  - Sesión 1 (949db29, cortada por la VM): $7,46 según npx ccusage session;
+    tokens: <entrada> de entrada y <salida> de salida (según la cabecera de ccusage).
+  - Sesión 2 (8fe1408a): $6,45 según /usage (51 min 59 s de reloj).
+  - Costo total: $13,91. Modelo: claude-opus-5-5.
+  - Fuente: /usage para la sesión 2 y ccusage para la 1 (ccusage para la sesión 2
+    da <valor>, coincide con /usage).
+  El tiempo total (23:25 hasta 01:15) y las líneas los paso
+  después del PR.
+  ```
+- Resultado:
+  - La fila "Hito 1" de "Costo por hito" quedó completa con los datos que
+    informó el usuario: 2 sesiones, 1 h 35 min de implementación, 51 min
+    59 s de reloj en la sesión 2, 13,91 USD (7,46 + 6,45) y el modelo
+    `claude-opus-5-5`.
+  - El usuario autorizó editar esa fila. Es una excepción a la regla de no
+    tocar filas anteriores, porque la fila estaba creada con "pendiente"
+    para completarse al cerrar cada hito.
+  - Los tokens de entrada y salida de la sesión 1, y el valor de ccusage para
+    la sesión 2, llegaron como marcadores (`<entrada>`, `<salida>`,
+    `<valor>`). Claude intentó sacarlos con
+    `npx --no-install ccusage session --json`, sin instalar nada, y npx
+    respondió `npx canceled due to missing packages and no YES option: ["ccusage@20.0.44"]`.
+    Quedan pendientes.
+  - **Corrección a la entrada "Hito 1, cierre"**: según el usuario, la VM
+    cortó la sesión `949db29a`, no la `8fe1408a`. Es coherente con los
+    registros:
+    - El último registro de `949db29a` es de las 01:06:45. Su `.jsonl`
+      cambió por última vez a las 01:09:07, y a esa misma hora arranca
+      `8fe1408a` con `/clear`, que la abre como una sesión nueva.
+    - El reinicio de las 01:42:14 a 01:42:58, dentro de `8fe1408a`, que esa
+      entrada atribuyó al cierre de la VM, fue otra cosa: una interrupción
+      con la sesión retomada. Su causa no está registrada.
+  - Tercer prompt, con correcciones a la fila:
+    ```
+    Correcciones a la fila Hito 1 de "Costo por hito":
+    1. Sacá el "1 h 35 min (implementación)" de "Tiempo de sesión": no se registra.
+       Esa columna lleva solo la duración de las sesiones: la de la sesión 1 según
+       ccusage y 51 min 59 s de la sesión 2 según /usage.
+    2. "Tiempo total" se mide desde las 23:25 hasta la creación del PR, el cual ya está creado y fue a las 01:15.
+    3. Corré vos npx ccusage@latest session (podés descargarlo) y sacá los tokens de
+       entrada y salida y la duración de 949db29a, y el valor de 8fe1408a para
+       compararlo con los $6,45 de /usage.
+    4. El corte de la VM fue el que muestran los registros (949db29a termina a las
+       01:06:45). Corregí en la aclaración lo que te dije de 23:58 a 00:14.
+       <Si sabés la causa del reinicio de las 01:42, agregala acá.>
+    ```
+  - Resultado de las correcciones:
+    - Se quitó el "1 h 35 min (implementación)" de la fila.
+    - `npx -y ccusage@latest session --json`, con exit 0. Salida de las dos
+      sesiones del hito en
+      `docs/experimento/salidas/paso-6-hito1-ccusage-session.txt`.
+
+      | Sesión | Entrada | Salida | Escritura de caché | Lectura de caché | Total | Costo (USD) |
+      |---|---|---|---|---|---|---|
+      | `949db29a` | 200 | 103 522 | 229 824 | 17 772 721 | 18 106 267 | 7,4644 |
+      | `8fe1408a` (hasta 02:08:05, sesión en curso) | 160 | 79 878 | 275 857 | 12 392 199 | 12 748 094 | 6,0857 |
+
+    - `ccusage` no informa la duración de las sesiones. La de la sesión 1
+      sale de su `.jsonl`: de 23:25:08 a 01:06:45, 1 h 41 min 37 s.
+    - Sesión 2: `ccusage` da 6,09 USD y `/usage` 6,45 USD. **No coinciden**
+      (diferencia de 0,36 USD). No se verificó la causa; una posibilidad es
+      que `ccusage` no cuente el subagente de `/code-review` (69 819 tokens).
+      En el total se mantuvieron los 6,45 de `/usage`, como pidió el usuario.
+    - PR: `gh pr list` muestra el #3, "feat/calidad h1 modelo"
+      (`feat/calidad-h1-modelo` → `feat/indicador_calidad`), `OPEN`,
+      `createdAt` `2026-10-26T04:58:26Z` (**01:58:26** hora local), con +3669
+      y −2. El usuario había informado 01:15; en la fila se usó la hora de
+      `gh`: 2 h 33 min desde las 23:25. Las líneas se cargaron desde `gh`.
+    - Causa del reinicio de las 01:42: Claude no la conoce, porque no está en
+      los registros. Pendiente.
+    - "Lo que te dije de 23:58 a 00:14": no se encontró en los `.jsonl` de
+      las sesiones `085d42eb`, `949db29a` ni `8fe1408a` ningún mensaje del
+      usuario sobre ese intervalo. La bitácora solo anota "entre 23:58 y
+      00:18 no hubo actividad en las sesiones" (entrada "Hito 1, cierre").
+      Queda pendiente de que el usuario aclare a qué se refiere.
+  - Decisión final del usuario:
+    ```
+    no importa la causa del reinicio, solo se debe dejar registrado que el hito 1 duró desde las 23:25 hasta las 01:15, que se tardó 1h y 50min y el costo economico.
+    ```
+    - **Duración del Hito 1: de 23:25 a 01:15, 1 h 50 min.** Es lo que
+      informó el usuario, y es el valor que figura en "Tiempo total" de la
+      fila. Reemplaza los 2 h 33 min calculados hasta la creación del PR
+      según `gh` (01:58:26), que quedan solo como referencia.
+    - **Costo económico del Hito 1: 13,91 USD**: 7,46 de la sesión 1 según
+      `ccusage` y 6,45 de la sesión 2 según `/usage`.
+    - La causa del reinicio de las 01:42 y el intervalo de 23:58 a 00:14
+      se dejan sin registrar, por decisión del usuario.
+- Intervenciones: el usuario informó los costos, el modelo y qué sesión cortó
+  la VM, y autorizó completar la fila "Hito 1". Después corrigió la fila:
+  sacó el tiempo de implementación, definió el tiempo total hasta el PR y
+  pidió correr `ccusage`.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-26 · Paso 6 · Hito 1, SonarQube Cloud del PR #3
+- Pedido: leer con la API de SonarCloud las métricas y el Quality Gate del PR
+  #3, guardar las respuestas y cargar la columna Hito 1 de la tabla
+  "SonarQube Cloud".
+- Prompt o spec:
+  ```
+  Leé con la API de SonarCloud los datos del PR 3, usando la variable SONAR_TOKEN
+  (nunca la muestres ni la escribas en archivos):
+
+  1. Métricas del PR, código nuevo y overall en una sola llamada:
+     curl -s -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/measures/component?component=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust&pullRequest=3&metricKeys=new_violations,new_reliability_issues,new_security_issues,new_maintainability_issues,new_coverage,new_duplicated_lines_density,new_lines,new_technical_debt,new_security_hotspots,violations,reliability_issues,security_issues,maintainability_issues,coverage,duplicated_lines_density,sqale_index,cognitive_complexity,ncloc,security_hotspots,reliability_rating,security_rating,sqale_rating,security_review_rating"
+  2. Quality Gate del PR, con cada condición:
+     curl -s -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/qualitygates/project_status?projectKey=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust&pullRequest=3"
+
+  Guardá las dos respuestas en docs/experimento/salidas/paso-6-hito1-sonar-pr3.json
+  (sin el token). Después usá la skill roomrtc-bitacora para cargar la columna
+  Hito 1 de la tabla de SonarQube Cloud:
+  - Código nuevo: issues nuevos (y por Reliability / Security / Maintainability),
+    cobertura, duplicación, líneas nuevas, deuda nueva, hotspots nuevos.
+  - Overall code: issues (y por tipo), cobertura, duplicación, deuda técnica,
+    complejidad cognitiva, líneas de código, hotspots y los ratings.
+  - Quality Gate: estado y valor de cada condición.
+  Convertí sqale_index y new_technical_debt de minutos a una unidad legible.
+  Si alguna métrica no viene en la respuesta, marcala "no disponible".
+  Link al PR: https://sonarcloud.io/component_measures?id=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust&pullRequest=3
+  ```
+- Resultado:
+  - Las dos llamadas respondieron `HTTP 200`. Claude comprobó antes que
+    `SONAR_TOKEN` estuviera definida, sin mostrarla. Las respuestas se
+    guardaron juntas, con la hora de la consulta, en
+    `docs/experimento/salidas/paso-6-hito1-sonar-pr3.json`. Un
+    `grep -c "$SONAR_TOKEN"` sobre ese archivo da 0.
+  - Datos cargados en la columna Hito 1 de "SonarQube Cloud":
+    - Código nuevo:
+      - 0 issues nuevos, 0 hotspots nuevos y 0 min de deuda nueva.
+      - Cobertura 99.69 % y duplicación 0.0 %, en 550 líneas nuevas.
+      - `new_reliability_issues`, `new_security_issues` y
+        `new_maintainability_issues` no vinieron en la respuesta: quedan
+        como "no disponible".
+      - Las métricas `new_*` vienen en `periods[0].value`, no en `value`.
+    - Overall:
+      - 0 issues en total (Reliability 0, Security 0, Maintainability 0) y
+        0 hotspots.
+      - Cobertura 37.7 %, duplicación 2.6 % y deuda 0 min.
+      - Complejidad cognitiva 49 y 615 líneas de código.
+      - Ratings A en los cuatro (1.0).
+    - Quality Gate: **OK (aprobado)**, con las 6 condiciones en OK:
+
+      | Condición | Valor |
+      |---|---|
+      | Reliability rating en código nuevo | 1 (A) |
+      | Security rating en código nuevo | 1 (A) |
+      | Maintainability rating en código nuevo | 1 (A) |
+      | Cobertura en código nuevo (mínimo 80) | 99.7 |
+      | Duplicación en código nuevo (máximo 3) | 0.0 |
+      | Hotspots revisados en código nuevo (mínimo 100) | 100.0 |
+
+      `ignoredConditions: false`.
+  - Advertencia de lectura: en un PR, Sonar calcula el "overall" sobre los
+    archivos que toca el PR, no sobre todo el proyecto. Por eso da 615 líneas
+    de código y complejidad 49, contra 11 213 y 2429 en 0.1.0-baseline. Esos
+    valores, y la cobertura y duplicación overall, no se pueden comparar con
+    la columna 0.1.0-baseline. La comparación del proyecto completo queda
+    para el análisis de la rama después del merge.
+  - Se agregaron 15 filas al final de la tabla para métricas que antes no
+    tenía: issues totales, ratings, código nuevo y condiciones del QG. En
+    esas filas, la columna 0.1.0-baseline dice "no registrado". Las filas
+    existentes solo recibieron el valor de la celda Hito 1, que estaba vacía.
+  - Link: https://sonarcloud.io/component_measures?id=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust&pullRequest=3
+- Intervenciones: ninguna.
+- Commit / PR: PR #3 (`feat/calidad-h1-modelo` → `feat/indicador_calidad`,
+  `OPEN`). Esta entrada queda sin commitear.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -2135,21 +2312,36 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
-| Bugs (Reliability issues) | 0 | | | | | |
-| Vulnerabilidades (Security issues) | 0 | | | | | |
-| Security hotspots | 0 | | | | | |
-| Code smells (Maintainability issues) | 4 | | | | | |
-| Deuda técnica | 20 min | | | | | |
-| Cobertura | 35.4 % | | | | | |
-| Duplicación | 2.7 % | | | | | |
-| Complejidad cognitiva | 2429 | | | | | |
-| Líneas de código | 11213 | | | | | |
-| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | | | | | |
+| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | | | | |
+| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | | | | |
+| Security hotspots | 0 | 0 (PR #3, overall) | | | | |
+| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | | | | |
+| Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | |
+| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | | | | |
+| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | | | | |
+| Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | |
+| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | | |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | | | | |
+| Issues totales (overall) | no registrado | 0 (`violations`) | | | | |
+| Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
+| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | | | | |
+| Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas) | | | | |
+| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | | | | |
+| Código nuevo: duplicación | no registrado | 0.0 % | | | | |
+| Código nuevo: líneas nuevas | no registrado | 550 | | | | |
+| Código nuevo: deuda nueva | no registrado | 0 min (`new_technical_debt` 0) | | | | |
+| Código nuevo: hotspots nuevos | no registrado | 0 | | | | |
+| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
+| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
+| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
+| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | | |
+| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | | |
+| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | | |
 
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Modelo | Líneas +/- |
 |---|---|---|---|---|---|---|---|
-| Hito 1 (paso 6) | pendiente | 1 h 35 min (23:25 a 01:00, implementación; informado por el usuario) | pendiente (hasta el merge) | pendiente | pendiente | pendiente | pendiente |
+| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 1 h 50 min (23:25 a 01:15; informado por el usuario) | 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) | sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
 | Hito 2 (paso 7) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
