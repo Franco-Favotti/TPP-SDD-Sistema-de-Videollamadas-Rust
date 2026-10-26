@@ -10,12 +10,12 @@
 
 ## 2. Implementación
 
-- [ ] 2.1 Implementar `loss_percent`, `jitter_ms` (con `ClockRateInvalido`) y `compact_rtt_ms` (D3); verificar que pasan `calidad_1_1`, `calidad_1_2` y `calidad_1_4`
-- [ ] 2.2 Implementar `QualitySample::new` con los rangos de R5 y `Display`/`std::error::Error` para `QualityError` (D3); verificar que pasa `calidad_1_8`
-- [ ] 2.3 Implementar `classify` y `QualityLevel::peor` (D4, D5); verificar que pasan `calidad_1_3`, `calidad_1_5`, `calidad_1_6` y `calidad_1_7`
-- [ ] 2.4 Implementar `QualityTracker` (`new`, `on_sample`, `level`, `reset`) según D6; verificar que pasan `calidad_1_9`, `calidad_1_10` y `calidad_1_11`
-- [ ] 2.5 Implementar `QualityThresholds::default()` con las constantes de producción; verificar que pasa `calidad_1_12`
-- [ ] 2.6 Implementar `interval_fraction_lost` en `u64` según D8; verificar que pasan `calidad_1_13` y `calidad_1_14`
+- [x] 2.1 Implementar `loss_percent`, `jitter_ms` (con `ClockRateInvalido`) y `compact_rtt_ms` (D3); verificar que pasan `calidad_1_1`, `calidad_1_2` y `calidad_1_4`
+- [x] 2.2 Implementar `QualitySample::new` con los rangos de R5 y `Display`/`std::error::Error` para `QualityError` (D3); verificar que pasa `calidad_1_8`
+- [x] 2.3 Implementar `classify` y `QualityLevel::peor` (D4, D5); verificar que pasan `calidad_1_3`, `calidad_1_5`, `calidad_1_6` y `calidad_1_7`
+- [x] 2.4 Implementar `QualityTracker` (`new`, `on_sample`, `level`, `reset`) según D6; verificar que pasan `calidad_1_9`, `calidad_1_10` y `calidad_1_11`
+- [x] 2.5 Implementar `QualityThresholds::default()` con las constantes de producción; verificar que pasa `calidad_1_12`
+- [x] 2.6 Implementar `interval_fraction_lost` en `u64` según D8; verificar que pasan `calidad_1_13` y `calidad_1_14`
 
 ## 3. Verificación del hito
 

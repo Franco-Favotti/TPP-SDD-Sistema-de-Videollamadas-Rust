@@ -1475,6 +1475,114 @@
 - Commit / PR: pendiente (`openspec/changes/call-quality-model/` sin
   seguimiento; `docs/feature/spec_indicador_calidad.md` modificado).
 
+### 2026-10-26 · Paso 6 · Hito 1, tests en rojo (tasks 1.1 a 1.5)
+- Pedido: con `/opsx:apply`, hacer solo el grupo de tests del change
+  `call-quality-model`: un test por criterio de 1.1 a 1.14, con tipos y firmas
+  que compilen pero sin lógica, y mostrar que los 14 fallan por aserción.
+- Prompt o spec: tres prompts, en orden. El primero fue el comando
+  `/opsx:apply` con este argumento:
+  ```
+  /opsx:apply call-quality-model
+  Hacé solo el grupo de tareas de tests: un test por criterio 1.1 a 1.14, con el
+  nombre calidad_1_M_<descripcion>, en el módulo de tests de
+  src/client/call/quality.rs. Para que compile, creá solo los tipos y las firmas
+  de la propuesta con cuerpos mínimos que devuelvan valores por defecto, sin
+  lógica. Corré cargo test calidad_1_ y mostrame que fallan por aserciones (no
+  por errores de compilación). Después pará.
+  ```
+  ```
+  1a y 2a. Actualizá las tasks 1.2 y 1.4 como propusiste (valores por defecto,
+  constantes en 0 hasta la task 2.5) y ejecutá las tasks 1.1 a 1.5. Mostrame la
+  salida de cargo test calidad_1_ con los 14 fallando por aserción y pará.
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para registrar la etapa tests en rojo del Hito 1:
+  la salida de cargo test calidad_1_ (14 fallan por aserción), los 107 que siguen
+  pasando, las tasks 1.1 a 1.5, y los hashes de la propuesta (<hash>) y de los
+  tests en rojo (<hash>). Incluí como intervención que el primer /opsx:apply se
+  frenó porque mi prompt no coincidía con el change, y que elegí 1a y 2a.
+  ```
+  Spec: `openspec/changes/call-quality-model/`, tasks 1.1 a 1.5 de `tasks.md`.
+- Resultado:
+  - Primer `/opsx:apply`: `openspec instructions apply` → `state: ready`,
+    0/15 tasks. Claude no escribió código y se detuvo por dos diferencias
+    entre el prompt y el change:
+    1. El prompt ponía los 14 tests en `quality.rs`, pero la task 1.4 y D8
+       ponen `interval_fraction_lost`, `calidad_1_13` y `calidad_1_14` en
+       `rtcp/packet.rs`. Opciones: (a) respetar el change o (b) mover todo a
+       `quality.rs` con un `/opsx:update`.
+    2. El prompt pedía cuerpos con valores por defecto (fallan por aserción),
+       pero las tasks 1.2 y 1.4 decían `todo!()` (fallan por panic). Opciones:
+       (a) valores por defecto, actualizando las tasks, o (b) `todo!()`.
+       Claude comprobó antes que, con valores por defecto, cada uno de los 14
+       tests tiene al menos una aserción que falla, siempre que las constantes
+       de producción queden en 0. Si no, `calidad_1_12` pasaría desde el
+       principio.
+  - `tasks.md`: la 1.2 pasó a "cuerpos provisorios que devuelven valores por
+    defecto, para que los 14 tests fallen por aserción; las constantes de
+    producción y `QualityThresholds::default()` quedan en 0 hasta la task
+    2.5". La 1.4 pasó a "un cuerpo que devuelve 0 (valor por defecto, para
+    que falle por aserción)".
+  - Tasks 1.1 a 1.5:
+    - 1.1: `.claude/fase-roja` ya existía (creado el 2026-10-26 a las 00:16,
+      no por Claude). `git check-ignore -v` → `.gitignore:27:.claude/fase-roja`.
+    - 1.2: `src/client/call/quality.rs` con los tipos, constantes y firmas de
+      D1, todas las constantes en 0 y `QualityThresholds` con
+      `derive(Default)`. Se registró con `pub mod quality;` en
+      `src/client/call/mod.rs`. `cargo build` →
+      `Finished 'dev' profile [unoptimized + debuginfo] target(s) in 1m 16s`, exit 0.
+      `QualityTracker` tiene por ahora solo `thresholds` y `level`; `racha` y
+      `last_report` se agregan en la 2.4, para no generar avisos de `dead_code`.
+    - 1.3: los 12 tests `calidad_1_1` a `calidad_1_12` en el módulo `tests`
+      de `quality.rs`, con los umbrales del Background explícitos, reloj
+      `Duration` y comparación de `f64` con tolerancia.
+    - 1.4: `interval_fraction_lost` (devuelve 0) y el módulo `packet_tests`
+      con `calidad_1_13` y `calidad_1_14` en `src/client/rtcp/packet.rs`.
+      `git diff --stat`: 25 inserciones y 0 borrados, así que
+      `calc_fraction_lost` y los tests comentados no se tocaron.
+    - 1.5: ver los tres resultados que siguen.
+  - `cargo test calidad_1_` (exit 101). Salida completa:
+    `docs/experimento/salidas/paso-6-hito1-fase-roja-cargo-test-calidad.txt`.
+    ```
+    test result: FAILED. 0 passed; 14 failed; 0 ignored; 0 measured; 107 filtered out; finished in 0.01s
+    ```
+    Los 14 fallan por aserción:
+    - 11 dan `assertion \`left == right\` failed` o `assertion failed: matches!(...)`.
+    - `calidad_1_1`, `calidad_1_2` y `calidad_1_4` son `assert!` con mensaje
+      propio, que muestra el valor obtenido (`0`, `video: 0` y `None`).
+
+    La salida no tiene `not yet implemented`, `expect`, `error[` ni warnings.
+  - `cargo test -- --skip calidad_` (exit 0). Salida completa:
+    `docs/experimento/salidas/paso-6-hito1-fase-roja-cargo-test-skip-calidad.txt`.
+    ```
+    test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.70s
+    ```
+  - `cargo test calidad_ -- --list` → 14 tests. `cargo clippy --all-targets`
+    → solo los 2 avisos de la línea base (`for_kv_map` y `sort_by_key` /
+    `unnecessary_sort_by`).
+  - `openspec instructions apply` después de marcar las tasks → 5/15.
+- Intervenciones:
+  - El primer `/opsx:apply` se frenó antes de escribir código, porque el
+    prompt no coincidía con el change en dos puntos (ubicación de los tests
+    1.13 y 1.14, y `todo!()` contra valores por defecto). El usuario eligió
+    1a (respetar el change: 1.13 y 1.14 en `packet.rs`) y 2a (valores por
+    defecto, con las tasks 1.2 y 1.4 actualizadas).
+  - El prompt de registro traía `<hash>` en lugar de los hashes. Claude los
+    tomó de `git log`: los dos commits los hizo el usuario fuera de Claude,
+    con los mensajes de la propuesta y de los tests en rojo.
+- Commit / PR:
+  - Propuesta: `3fe926a docs: propuesta call-quality-model` (2026-10-25
+    23:58:14 -0300). Incluye el change, la línea de `spec_indicador_calidad.md`
+    y la bitácora hasta la entrada de revisar. Está publicado:
+    `git ls-remote --heads origin feat/calidad-h1-modelo` → 3fe926a.
+  - Tests en rojo: `bc7b250 test: tests de aceptación del hito 1 (en rojo)`
+    (2026-10-26 00:44:26 -0300), con `tasks.md`, `call/mod.rs`, `quality.rs`
+    y `packet.rs`. Todavía no está en `origin`.
+  - Sin PR. Las dos salidas de `docs/experimento/salidas/paso-6-hito1-*` y
+    esta entrada quedan sin commitear.
+  - El campo "Commit / PR" de las entradas "Hito 1, proponer" y "Hito 1,
+    revisar" debe leerse como 3fe926a. Esas entradas no se modificaron.
+
 ## Mediciones
 
 ### Línea base local (paso 2)

@@ -1,18 +1,16 @@
+use std::fmt::Display;
 use std::time::Duration;
 
-// Fase roja del Hito 1: tipos y firmas con cuerpos provisorios que devuelven valores por
-// defecto. Las constantes quedan en 0 hasta la task 2.5.
-
 /// Pérdida en %: [umbral de "Buena" (menor estricto), umbral de "Mala" (mayor o igual)].
-pub const QUALITY_LOSS_PCT: [f64; 2] = [0.0, 0.0];
+pub const QUALITY_LOSS_PCT: [f64; 2] = [2.0, 10.0];
 /// Jitter en ms: [buena, mala].
-pub const QUALITY_JITTER_MS: [f64; 2] = [0.0, 0.0];
+pub const QUALITY_JITTER_MS: [f64; 2] = [30.0, 100.0];
 /// RTT en ms: [buena, mala].
-pub const QUALITY_RTT_MS: [f64; 2] = [0.0, 0.0];
+pub const QUALITY_RTT_MS: [f64; 2] = [150.0, 400.0];
 /// Muestras seguidas del mismo nivel mejor necesarias para subir de nivel.
-pub const QUALITY_HYSTERESIS_REPORTS: u32 = 0;
+pub const QUALITY_HYSTERESIS_REPORTS: u32 = 3;
 /// Segundos sin reportes tras los cuales el nivel pasa a "Sin datos".
-pub const QUALITY_STALE_SECS: u64 = 0;
+pub const QUALITY_STALE_SECS: u64 = 5;
 
 /// Motivo por el que una muestra de calidad se descarta (R5).
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +21,29 @@ pub enum QualityError {
     PerdidaFueraDeRango(f64),
     ClockRateInvalido,
 }
+
+impl Display for QualityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            QualityError::RttNegativo(ms) => write!(f, "RTT negativo: {} ms", ms),
+            QualityError::RttFueraDeRango(ms) => write!(f, "RTT fuera de rango: {} ms", ms),
+            QualityError::JitterFueraDeRango(ms) => {
+                write!(f, "Jitter fuera de rango: {} ms", ms)
+            }
+            QualityError::PerdidaFueraDeRango(pct) => {
+                write!(f, "Perdida fuera de rango: {} %", pct)
+            }
+            QualityError::ClockRateInvalido => write!(f, "Clock rate invalido: 0"),
+        }
+    }
+}
+
+impl std::error::Error for QualityError {}
+
+/// RTT máximo aceptado de una muestra, en ms (R5).
+const MAX_RTT_MS: f64 = 60_000.0;
+/// Jitter máximo aceptado de una muestra, en ms (R5).
+const MAX_JITTER_MS: f64 = 10_000.0;
 
 /// Nivel del indicador, ordenado de mejor a peor; `SinDatos` es neutro al combinar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -36,19 +57,32 @@ pub enum QualityLevel {
 
 impl QualityLevel {
     /// Peor de los dos niveles (R1).
-    pub fn peor(self, _otro: Self) -> Self {
-        QualityLevel::default()
+    pub fn peor(self, otro: Self) -> Self {
+        self.max(otro)
     }
 }
 
 /// Umbrales, histéresis y tiempo sin datos del clasificador.
-#[derive(Debug, Clone, PartialEq, Default)]
+/// Cada par de umbrales es [buena, mala]. `Default` usa los valores de producción.
+#[derive(Debug, Clone, PartialEq)]
 pub struct QualityThresholds {
     pub loss_pct: [f64; 2],
     pub jitter_ms: [f64; 2],
     pub rtt_ms: [f64; 2],
     pub hysteresis_reports: u32,
     pub stale_after: Duration,
+}
+
+impl Default for QualityThresholds {
+    fn default() -> Self {
+        Self {
+            loss_pct: QUALITY_LOSS_PCT,
+            jitter_ms: QUALITY_JITTER_MS,
+            rtt_ms: QUALITY_RTT_MS,
+            hysteresis_reports: QUALITY_HYSTERESIS_REPORTS,
+            stale_after: Duration::from_secs(QUALITY_STALE_SECS),
+        }
+    }
 }
 
 /// Muestra de calidad de un sentido, validada al construirse.
@@ -60,7 +94,23 @@ pub struct QualitySample {
 }
 
 impl QualitySample {
+    /// Valida los rangos de R5: pérdida en 0..=100 %, jitter en 0..=10 s y RTT en 0..=60 s.
+    /// Los valores no numéricos (NaN) se rechazan.
     pub fn new(loss_pct: f64, jitter_ms: f64, rtt_ms: Option<f64>) -> Result<Self, QualityError> {
+        if !(0.0..=100.0).contains(&loss_pct) {
+            return Err(QualityError::PerdidaFueraDeRango(loss_pct));
+        }
+        if !(0.0..=MAX_JITTER_MS).contains(&jitter_ms) {
+            return Err(QualityError::JitterFueraDeRango(jitter_ms));
+        }
+        if let Some(rtt) = rtt_ms {
+            if rtt < 0.0 {
+                return Err(QualityError::RttNegativo(rtt));
+            }
+            if rtt.is_nan() || rtt > MAX_RTT_MS {
+                return Err(QualityError::RttFueraDeRango(rtt));
+            }
+        }
         Ok(Self {
             loss_pct,
             jitter_ms,
@@ -82,30 +132,64 @@ impl QualitySample {
 }
 
 /// `fraction_lost` (0..255) a porcentaje (R3).
-pub fn loss_percent(_fraction_lost: u8) -> f64 {
-    0.0
+pub fn loss_percent(fraction_lost: u8) -> f64 {
+    f64::from(fraction_lost) * 100.0 / 256.0
 }
 
 /// Jitter en ticks del reloj RTP a ms (R14).
-pub fn jitter_ms(_ticks: u32, _clock_rate: u32) -> Result<f64, QualityError> {
-    Ok(0.0)
+pub fn jitter_ms(ticks: u32, clock_rate: u32) -> Result<f64, QualityError> {
+    if clock_rate == 0 {
+        return Err(QualityError::ClockRateInvalido);
+    }
+    Ok(f64::from(ticks) * 1000.0 / f64::from(clock_rate))
 }
 
 /// RTT en ms desde llegada, LSR y DLSR en NTP compacto; `None` si LSR es 0 (R4).
-pub fn compact_rtt_ms(_arrival: u32, _lsr: u32, _dlsr: u32) -> Option<f64> {
-    None
+///
+/// La resta tolera la vuelta del contador de 32 bits y puede dar un valor negativo, que se
+/// rechaza al construir la `QualitySample`.
+pub fn compact_rtt_ms(arrival: u32, lsr: u32, dlsr: u32) -> Option<f64> {
+    if lsr == 0 {
+        return None;
+    }
+    let rtt = arrival.wrapping_sub(lsr).wrapping_sub(dlsr) as i32;
+    Some(f64::from(rtt) * 1000.0 / 65_536.0)
 }
 
 /// Nivel de una muestra según la peor métrica (R1, R2).
-pub fn classify(_sample: &QualitySample, _thresholds: &QualityThresholds) -> QualityLevel {
-    QualityLevel::default()
+///
+/// Un RTT sin dato no participa. Nunca devuelve `SinDatos`.
+pub fn classify(sample: &QualitySample, thresholds: &QualityThresholds) -> QualityLevel {
+    let mut level = classify_metric(sample.loss_pct, thresholds.loss_pct)
+        .peor(classify_metric(sample.jitter_ms, thresholds.jitter_ms));
+    if let Some(rtt) = sample.rtt_ms {
+        level = level.peor(classify_metric(rtt, thresholds.rtt_ms));
+    }
+    level
+}
+
+/// Nivel de una métrica: "Mala" si es mayor o igual a `mala`, "Buena" si es menor estricto que
+/// `buena` y "Regular" en otro caso (R2).
+fn classify_metric(value: f64, [buena, mala]: [f64; 2]) -> QualityLevel {
+    if value >= mala {
+        QualityLevel::Mala
+    } else if value < buena {
+        QualityLevel::Buena
+    } else {
+        QualityLevel::Regular
+    }
 }
 
 /// Nivel de un sentido en el tiempo, con histéresis y "Sin datos" (R6, R7).
 #[derive(Debug, Clone)]
+///
+/// El reloj es un `Duration` desde un origen arbitrario (por ejemplo, el inicio de la llamada).
 pub struct QualityTracker {
     thresholds: QualityThresholds,
     level: QualityLevel,
+    // Nivel mejor que el actual y cantidad de muestras seguidas en ese nivel.
+    racha: Option<(QualityLevel, u32)>,
+    last_report: Option<Duration>,
 }
 
 impl QualityTracker {
@@ -113,15 +197,45 @@ impl QualityTracker {
         Self {
             thresholds,
             level: QualityLevel::default(),
+            racha: None,
+            last_report: None,
         }
     }
 
-    pub fn on_sample(&mut self, _sample: &QualitySample, _now: Duration) -> QualityLevel {
+    /// Registra una muestra en `now` y devuelve el nivel resultante.
+    ///
+    /// Desde "Sin datos" (sin muestras previas o con `stale_after` vencido), la muestra fija el
+    /// nivel directo. Una muestra igual o peor que el nivel actual lo fija de inmediato y
+    /// reinicia la racha. Una mejor suma a la racha de su nivel (o arranca una nueva) y el nivel
+    /// sube cuando la racha llega a `hysteresis_reports`.
+    pub fn on_sample(&mut self, sample: &QualitySample, now: Duration) -> QualityLevel {
+        let nuevo = classify(sample, &self.thresholds);
+        if self.level(now) == QualityLevel::SinDatos || nuevo >= self.level {
+            self.level = nuevo;
+            self.racha = None;
+        } else {
+            let seguidas = match self.racha {
+                Some((nivel, n)) if nivel == nuevo => n + 1,
+                _ => 1,
+            };
+            if seguidas >= self.thresholds.hysteresis_reports {
+                self.level = nuevo;
+                self.racha = None;
+            } else {
+                self.racha = Some((nuevo, seguidas));
+            }
+        }
+        self.last_report = Some(now);
         self.level
     }
 
-    pub fn level(&self, _now: Duration) -> QualityLevel {
-        self.level
+    /// Nivel en `now`: "Sin datos" si nunca hubo muestras o si pasó al menos `stale_after`
+    /// desde la última.
+    pub fn level(&self, now: Duration) -> QualityLevel {
+        match self.last_report {
+            Some(last) if now.saturating_sub(last) < self.thresholds.stale_after => self.level,
+            _ => QualityLevel::SinDatos,
+        }
     }
 
     pub fn reset(&mut self) {

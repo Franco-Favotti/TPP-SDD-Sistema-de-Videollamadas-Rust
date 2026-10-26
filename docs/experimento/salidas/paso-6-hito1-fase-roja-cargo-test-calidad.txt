@@ -1,0 +1,136 @@
+# 2026-10-26 00:34:51 -0300 · cargo 1.97.0 (c980f4866 2026-06-30) · cargo test calidad_1_
+   Compiling room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 24.78s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 14 tests
+test client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas ... FAILED
+test client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos ... FAILED
+test client::call::quality::tests::calidad_1_12_constantes_de_produccion ... FAILED
+test client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje ... FAILED
+test client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj ... FAILED
+test client::call::quality::tests::calidad_1_3_clasifica_muestra_buena ... FAILED
+test client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr ... FAILED
+test client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel ... FAILED
+test client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular ... FAILED
+test client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor ... FAILED
+test client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas ... FAILED
+test client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra ... FAILED
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... FAILED
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... FAILED
+
+failures:
+
+---- client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas stdout ----
+
+thread 'client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas' (10864) panicked at src/client/call/quality.rs:302:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Mala
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos stdout ----
+
+thread 'client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos' (10865) panicked at src/client/call/quality.rs:323:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- client::call::quality::tests::calidad_1_12_constantes_de_produccion stdout ----
+
+thread 'client::call::quality::tests::calidad_1_12_constantes_de_produccion' (10866) panicked at src/client/call/quality.rs:332:9:
+assertion `left == right` failed
+  left: [0.0, 0.0]
+ right: [2.0, 10.0]
+
+---- client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje stdout ----
+
+thread 'client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje' (10867) panicked at src/client/call/quality.rs:174:9:
+0
+
+---- client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj stdout ----
+
+thread 'client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj' (10868) panicked at src/client/call/quality.rs:186:9:
+video: 0
+
+---- client::call::quality::tests::calidad_1_3_clasifica_muestra_buena stdout ----
+
+thread 'client::call::quality::tests::calidad_1_3_clasifica_muestra_buena' (10869) panicked at src/client/call/quality.rs:193:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr stdout ----
+
+thread 'client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr' (10870) panicked at src/client/call/quality.rs:199:9:
+None
+
+---- client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel stdout ----
+
+thread 'client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel' (10871) panicked at src/client/call/quality.rs:206:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular stdout ----
+
+thread 'client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular' (10872) panicked at src/client/call/quality.rs:218:13:
+assertion `left == right` failed: QualitySample { loss_pct: 10.0, jitter_ms: 20.0, rtt_ms: Some(100.0) }
+  left: SinDatos
+ right: Mala
+
+---- client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor stdout ----
+
+thread 'client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor' (10873) panicked at src/client/call/quality.rs:232:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Mala
+
+---- client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas stdout ----
+
+thread 'client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas' (10874) panicked at src/client/call/quality.rs:248:9:
+assertion failed: matches!(QualitySample::new(1.0, 20.0, Some(-1.0)),
+    Err(QualityError::RttNegativo(_)))
+
+---- client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra stdout ----
+
+thread 'client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra' (10875) panicked at src/client/call/quality.rs:276:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo stdout ----
+
+thread 'client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo' (10876) panicked at src/client/rtcp/packet.rs:317:9:
+assertion `left == right` failed
+  left: 0
+ right: 25
+
+---- client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow stdout ----
+
+thread 'client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow' (10877) panicked at src/client/rtcp/packet.rs:325:9:
+assertion `left == right` failed
+  left: 0
+ right: 255
+
+
+failures:
+    client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas
+    client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos
+    client::call::quality::tests::calidad_1_12_constantes_de_produccion
+    client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje
+    client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj
+    client::call::quality::tests::calidad_1_3_clasifica_muestra_buena
+    client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr
+    client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel
+    client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular
+    client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor
+    client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas
+    client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra
+    client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo
+    client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow
+
+test result: FAILED. 0 passed; 14 failed; 0 ignored; 0 measured; 107 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--lib`
+# exit: 101
