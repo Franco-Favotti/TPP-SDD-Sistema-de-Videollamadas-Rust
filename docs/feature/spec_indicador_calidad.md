@@ -52,7 +52,7 @@ Al pulsar el indicador se despliega el detalle de ambos sentidos con pérdida en
 **Lógica (sin dependencias de red ni de UI)**
 - [ ] Crear `src/client/call/quality.rs` con la conversión de pérdida a porcentaje, el cálculo de RTT, la clasificación por niveles y un error tipado para muestras inválidas.
 - [ ] Agrupar umbrales, histéresis y tiempo máximo sin datos en `QualityThresholds` (su `Default` usa los valores de producción) y exponer esos valores como constantes públicas: 2/10 %, 30/100 ms, 150/400 ms, 3 reportes y 5 s.
-- [ ] Recibir el reloj como parámetro (`Instant` o NTP compacto) en toda función que dependa del tiempo, para que los tests no tengan que esperar.
+- [ ] Recibir el reloj como parámetro (`Duration` desde el inicio de la llamada) en toda función que dependa del tiempo, para que los tests no tengan que esperar.
 
 **Motor RTCP**
 - [ ] Agregar `expected_prior` y `received_prior` a `RemoteRtcpStats` y calcular `fraction_lost` por intervalo.

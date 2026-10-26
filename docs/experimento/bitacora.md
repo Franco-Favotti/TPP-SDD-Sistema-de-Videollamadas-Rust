@@ -1151,6 +1151,330 @@
 ### 2026-10-25 · Paso 5.2 (aclaración) · SSRC local de audio en el Hito 2
 - A pedido del usuario, el Background del Hito 2 de `docs/feature/test_aceptacion_calidad.md` agrega `ssrc_local_audio: 1112`, aclara que `ssrc_local: 1111` es el de video, y el criterio 2.9 pasa a decir "nuestro SSRC de audio 1112" (resuelve el último punto de la entrada anterior; commit pendiente).
 
+### 2026-10-25 · Paso 5 (aclaración) · Commit y PR de 5.1 y 5.2
+- Pedido: registrar el commit y el PR del paso 5, que en las entradas 5.1, 5.2
+  y sus aclaraciones figuran como "pendiente", sin modificarlas.
+- Prompt o spec:
+  ```
+  Usá la skill roomrtc-bitacora para registrar el commit y el PR del paso 5
+  (git log --oneline -5 y gh pr list --state merged --limit 2) y abrí el Hito 1
+  ```
+- Resultado:
+  - `git log --oneline -5`:
+    ```
+    45cd850 Merge pull request #2 from Franco-Favotti/chore/spec-base-rtcp
+    05354aa docs: spec de línea de base de rtcp-statistics
+    34471d3 Merge pull request #1 from Franco-Favotti/chore/sdd-setup
+    b749eac chore: configura OpenSpec, CLAUDE.md, hooks y skill de verificación
+    847ceab ci: análisis con SonarQube Cloud y controles de calidad
+    ```
+  - `gh pr list --state merged --limit 2`:
+    ```
+    2	docs: spec de línea de base de rtcp-statistics	chore/spec-base-rtcp	MERGED	2026-10-26T01:05:41Z
+    1	chore: configura OpenSpec, CLAUDE.md, hooks y skill de verificación	chore/sdd-setup	MERGED	2026-10-25T23:04:37Z
+    ```
+  - Paso 5: commit `05354aa` (2026-10-25 22:05:07 -0300), único commit del
+    PR #2 (`chore/spec-base-rtcp` → `feat/indicador_calidad`), mergeado el
+    2026-10-26T01:47:36Z con el merge commit `45cd850` (`gh pr view 2`).
+    `git show --stat 05354aa`: 5 archivos, 650 inserciones y 2 borrados
+    (`bitacora.md`, `salidas/paso-5.1-explore-rtcp.txt`, los dos archivos de
+    `docs/feature/` y `openspec/specs/rtcp-statistics/spec.md`). El commit ya
+    incluye la aclaración del SSRC de audio 1112 (`grep` sobre
+    `05354aa:docs/feature/test_aceptacion_calidad.md` encuentra 2 apariciones).
+  - El campo "Commit / PR" de las entradas 5.1, 5.2 y sus dos aclaraciones
+    debe leerse como: 05354aa, PR #2
+    (https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/2),
+    merge 45cd850. Esas entradas no se modificaron.
+  - Observación: el PR #1 (`b749eac`, merge `34471d3`) contiene los archivos
+    del paso 4 (`.claude/commands/opsx/`, skills de OpenSpec y roomrtc-verify,
+    `settings.json`, `check.sh`, `CLAUDE.md`, `openspec/config.yaml`,
+    `docs/feature/`), cuyas entradas 4.1 a 4.5 también dicen "pendiente". No
+    se registra como aclaración del paso 4 porque no se pidió.
+- Intervenciones: el commit, el PR y el merge los hizo el usuario fuera de
+  Claude. El usuario había decidido registrar este dato al empezar el Hito 1.
+- Commit / PR: 05354aa, PR #2 (merge 45cd850).
+
+### 2026-10-25 · Paso 6 · Apertura del Hito 1 (cálculo y reglas de calidad)
+- Pedido: abrir el Hito 1 de `docs/feature/test_aceptacion_calidad.md`
+  (cálculo y reglas de calidad, sin red ni UI; criterios 1.1 a 1.14).
+- Prompt o spec: el mismo prompt de la entrada anterior ("... y abrí el Hito 1").
+  Todavía no hay change de OpenSpec: `openspec/changes/` solo tiene `archive/`.
+- Resultado:
+  - Rama `feat/calidad-h1-modelo`, creada desde `45cd850` (reflog:
+    `branch: Created from HEAD` el 2026-10-25 23:10:37 -0300), sin commits
+    propios y sin publicar (`git ls-remote --heads origin feat/calidad-h1-modelo`
+    vacío). La creó el usuario fuera de esta conversación.
+  - Punto de partida: `git status` limpio; línea base de 107 tests y 2 avisos
+    de clippy (paso 2.7).
+  - Siguiente paso según `CLAUDE.md` (regla 5): crear el change con
+    `/opsx:propose` antes de tocar `src/`. Pendiente.
+- Intervenciones: ninguna.
+- Commit / PR: pendiente.
+
+### 2026-10-25 · Paso 6 (aclaración) · Tabla de costo por hito y hora de inicio del Hito 1
+- Pedido: agregar en Mediciones la tabla "Costo por hito (pasos 6 a 9)" y anotar
+  la hora de inicio del Hito 1.
+- Prompt o spec:
+  ```
+  Usá la skill roomrtc-bitacora para registrar el commit y el PR del paso 5
+     (git log --oneline -5 y gh pr list --state merged --limit 2) y abrí el Hito 1.
+     Además, agregá en Mediciones, después de la tabla de SonarQube Cloud, una
+     tabla nueva "Costo por hito (pasos 6 a 9)" con las columnas: Hito | Sesiones |
+     Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Modelo | Líneas +/-.
+     Hora de inicio del Hito 1: <hh:mm>.
+  ```
+- Resultado:
+  - El registro del commit y el PR del paso 5 y la apertura del Hito 1 ya
+    estaban en las dos entradas anteriores, así que no se repiten.
+    `git log --oneline -5` y `gh pr list --state merged --limit 2` dan la
+    misma salida que figura en "Paso 5 (aclaración) · Commit y PR de 5.1 y 5.2".
+  - Se agregó la tabla "Costo por hito (pasos 6 a 9)" en Mediciones, con una
+    fila por hito y todas las celdas en "pendiente".
+  - Hora de inicio del Hito 1: pendiente. El prompt trae el marcador `<hh:mm>`
+    en lugar de la hora.
+- Intervenciones: ninguna.
+- Commit / PR: pendiente.
+
+### 2026-10-25 · Paso 6 (aclaración) · Hora de inicio del Hito 1
+- A pedido del usuario: el Hito 1 empezó el 2026-10-25 a las 23:25 (informado por el usuario; resuelve el pendiente de la entrada anterior). Los costos de la tabla "Costo por hito" se cargan al cerrar cada hito, con `/usage` y las líneas del PR.
+
+### 2026-10-25 · Paso 6 · Explore del Hito 1 (tipos y firmas del módulo de calidad)
+- Pedido: con `/opsx:explore`, proponer los tipos y las firmas del módulo de
+  calidad del Hito 1 (sin red ni UI), con el reloj y los umbrales como
+  parámetros, y decidir dónde va la función de pérdida por intervalo que se
+  usa en el Hito 2.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando
+  `/opsx:explore` con este argumento:
+  ```
+  /opsx:explore Hito 1 de docs/feature/test_aceptacion_calidad.md: módulo de
+  calidad sin red ni UI. Mirá src/client/call/ y src/client/rtcp/ y proponé los
+  tipos (QualitySample, QualityLevel, QualityThresholds, QualityTracker, error
+  tipado) y las firmas, con el reloj y los umbrales como parámetros. Incluí
+  dónde va la función de pérdida por intervalo para usarla en el Hito 2.
+  ```
+  ```
+  1. Histéresis: opción (a). Cada nivel mejor necesita 3 muestras seguidas de ese
+     mismo nivel; una muestra de otro nivel mejor arranca su propia racha, y una
+     igual o peor la reinicia.
+  2. Dejá explícito que on_sample también aplica el "sin datos": si pasaron
+     stale_after desde el último reporte, la muestra nueva fija el nivel directo
+     (1.9), sin histéresis.
+  3. PerdidaFueraDeRango y ClockRateInvalido quedan, pero cubiertos en el
+     escenario y el test del 1.8 como casos adicionales.
+  4. De acuerdo con interval_fraction_lost en rtcp/packet.rs, con sus tests
+     calidad_1_13 y calidad_1_14 en el módulo de tests de packet.rs.
+  Registrá el explore del Hito 1 en la bitácora, con estas decisiones.
+  ```
+- Resultado:
+  - Contexto relevado: `openspec list --json` → `"changes": []`;
+    `openspec list --specs` → `rtcp-statistics requirements 12`. Claude leyó
+    `src/client/call/mod.rs`, `src/client/rtcp/packet.rs` (`calc_fraction_lost`,
+    `compute_dlsr`, `build_reception_reports`), `src/client/rtcp/rr.rs`
+    (`RemoteRtcpStats`), `src/errors.rs` y `EngineEvent` (`rtc_engine.rs:64`).
+  - Propuesta de Claude:
+    - `src/client/call/quality.rs` (nuevo), sin dependencias de `rtcp/` ni
+      de la UI, con:
+      - `QualityError`: `RttNegativo`, `RttFueraDeRango`, `JitterFueraDeRango`,
+        `PerdidaFueraDeRango` y `ClockRateInvalido`, con `Display` y
+        `std::error::Error` como en `src/errors.rs`.
+      - `QualityLevel`, ordenado `SinDatos < Buena < Regular < Mala`, con
+        `peor()` (máximo, con `SinDatos` como neutro).
+      - `QualityThresholds`, cuyo `Default` usa las constantes
+        `QUALITY_LOSS_PCT`, `QUALITY_JITTER_MS`, `QUALITY_RTT_MS`,
+        `QUALITY_HYSTERESIS_REPORTS` y `QUALITY_STALE_SECS`.
+      - `QualitySample::new(loss_pct, jitter_ms, rtt_ms: Option<f64>) -> Result<_, QualityError>`,
+        que valida los rangos de R5.
+      - `loss_percent(u8) -> f64`, `jitter_ms(ticks, clock_rate) -> Result<f64, QualityError>`
+        y `compact_rtt_ms(arrival, lsr, dlsr) -> Option<f64>`, que da `None`
+        con LSR 0 y puede dar un valor negativo, que después se rechaza al
+        validar.
+      - `classify(&QualitySample, &QualityThresholds) -> QualityLevel`.
+      - `QualityTracker` con `new(thresholds)`, `on_sample(&s, now)`,
+        `level(now)` y `reset()`.
+    - `interval_fraction_lost(expected_interval, received_interval) -> u8`
+      (RFC 3550 A.3) en `src/client/rtcp/packet.rs`, al lado de
+      `calc_fraction_lost`, que no cambia en el Hito 1. En el Hito 2,
+      `build_reception_reports` la llama con los deltas de `expected_prior` y
+      `received_prior`.
+    - El reloj es `Duration` (tiempo desde un origen arbitrario) y no
+      `Instant`, porque la regla 4 de `CLAUDE.md` prohíbe `Instant::now` en
+      los tests y un `Instant` no se puede construir de otra manera.
+    - Un tracker por sentido. La llamada muestra
+      `envio.level(now).peor(recepcion.level(now))`, que arma el
+      `QualityPanel` en el Hito 3.
+  - Decisiones del usuario:
+    1. Histéresis, opción (a): cada nivel mejor necesita 3 muestras seguidas
+       de ese mismo nivel. Una muestra de otro nivel mejor arranca su propia
+       racha, y una igual o peor la reinicia. Se descartó la (b), en la que
+       una Regular solo reiniciaba la racha de Buena.
+    2. `on_sample` también aplica el "sin datos": si pasó `stale_after` desde
+       el último reporte, la muestra nueva fija el nivel directo (1.9), sin
+       histéresis.
+    3. `PerdidaFueraDeRango` y `ClockRateInvalido` se mantienen, cubiertos
+       como casos adicionales en el escenario y el test del 1.8.
+    4. `interval_fraction_lost` va en `rtcp/packet.rs`, y sus tests
+       `calidad_1_13` y `calidad_1_14` van en el módulo de tests de `packet.rs`.
+  - Para el Hito 2, Claude anotó dos cosas:
+    - `RemoteRtcpStats` se construye con un literal de struct en 6 lugares
+      (`thread.rs:492,549,678`, `peer.rs:815`, `video_threads.rs:252`,
+      `audio_threads.rs:266`), y agregar `expected_prior` y `received_prior`
+      los toca todos.
+    - Como las métricas son `f64`, los tests tienen que comparar con
+      tolerancia para no disparar `clippy::float_cmp`.
+  - No se escribió código ni ningún artefacto de OpenSpec:
+    `git status --short` solo muestra `docs/experimento/bitacora.md`, y
+    `openspec list --json` sigue dando `"changes": []`. El change se arma
+    con `/opsx:propose` (pendiente).
+- Intervenciones: el usuario eligió la opción de histéresis y agregó tres
+  decisiones (el "sin datos" en `on_sample`, la cobertura de los dos errores
+  extra en el 1.8 y la ubicación de los tests 1.13 y 1.14).
+- Commit / PR: pendiente.
+
+### 2026-10-25 · Paso 6 · Hito 1, proponer: change call-quality-model
+- Pedido: crear con `/opsx:propose` el change del Hito 1 (módulo de calidad sin
+  red ni UI y pérdida por intervalo), usando las firmas y decisiones del explore.
+- Prompt o spec: `/opsx:propose` con este argumento:
+  ```
+  /opsx:propose call-quality-model
+  Módulo src/client/call/quality.rs con: conversión de fraction_lost a %, jitter
+  a ms según el reloj RTP, RTT desde LSR/DLSR (Option si LSR es 0), validación de
+  la muestra con QualityError, clasificación con los umbrales de
+  spec_indicador_calidad.md (R1 a R8), histéresis de 3 reportes (cada nivel mejor
+  necesita 3 muestras seguidas), "Sin datos" a los 5 s con reloj Duration, un
+  tracker por sentido combinado con peor(), y constantes públicas de producción.
+  En src/client/rtcp/packet.rs: interval_fraction_lost (RFC 3550 A.3), sin tocar
+  calc_fraction_lost. Nada de red, hilos ni UI. Usá las firmas y decisiones del
+  explore. Los scenarios son los criterios 1.1 a 1.14.
+  ```
+  Spec: `openspec/changes/call-quality-model/`, schema `spec-driven`. Contenido
+  leído de los archivos del change:
+  - Capability nueva `call-quality`. `rtcp-statistics` no se modifica.
+  - 10 requisitos con SHALL:
+    - pérdida en porcentaje (R3);
+    - jitter en ms según el reloj del medio (R14);
+    - RTT desde LSR y DLSR (R4);
+    - validación de la muestra (R5);
+    - clasificación por la peor métrica (R1, R2);
+    - peor de los dos sentidos (R1);
+    - cambio de nivel con histéresis (R6);
+    - "Sin datos" por falta de reportes (R7);
+    - umbrales de producción;
+    - pérdida por intervalo (R8).
+  - 14 escenarios GIVEN/WHEN/THEN, uno por criterio de 1.1 a 1.14. Cada uno
+    lleva el nombre de su test (por ejemplo, `calidad_1_4_calcula_rtt_desde_lsr_y_dlsr`).
+  - `design.md`, con 9 decisiones:
+    - D1, firmas;
+    - D2, reloj `Duration`;
+    - D3, validación en `QualitySample::new`;
+    - D4, orden de `QualityLevel`;
+    - D5, clasificación;
+    - D6, pseudocódigo del tracker;
+    - D7, un tracker por sentido;
+    - D8, `interval_fraction_lost` en `rtcp/packet.rs`;
+    - D9, tests con tolerancia para `f64`.
+  - `tasks.md`, con 16 tasks en 3 grupos: fase roja (1.1 a 1.5),
+    implementación (2.1 a 2.7) y verificación (3.1 a 3.4), más un "Workflow
+    follow-up" (roomrtc-verify, `/opsx:verify`, PR, SonarQube, bitácora y
+    archive).
+- Resultado:
+  - `openspec new change "call-quality-model"` creó el change. Claude escribió
+    `proposal.md`, `specs/call-quality/spec.md`, `design.md` y `tasks.md`, en
+    ese orden.
+  - `openspec validate call-quality-model --strict` → `Change 'call-quality-model' is valid`,
+    exit 0. `openspec status` → `Progress: 4/4 artifacts complete`.
+  - Claude agregó por su cuenta varias cosas y las señaló al presentar el change:
+    - casos borde en 1.7 ("Sin datos" con "Regular" da "Regular") y en 1.14
+      (0 esperados → 0; `u32::MAX` esperados y 0 recibidos → 255);
+    - que se aceptan los límites exactos de R5 (RTT de 60 s, jitter de 10 s);
+    - la task 2.7 (documentación con `///` y `cargo doc`), que no se había
+      pedido.
+  - No se tocó código de `src/`.
+- Intervenciones: el primer envío del prompt llegó cortado: empezaba en
+  "producción." y no traía el comando. Claude no arrancó con la parte que
+  faltaba supuesta y pidió el prompt completo, y el usuario lo reenvió como
+  `/opsx:propose`.
+- Commit / PR: pendiente.
+
+### 2026-10-25 · Paso 6 · Hito 1, revisar: revisión del change y /opsx:update
+- Pedido: revisar `call-quality-model` contra `CLAUDE.md`, `docs/feature/` y
+  las specs actuales, listando los problemas sin corregir, y después aplicar
+  las decisiones con `/opsx:update`.
+- Prompt o spec: tres prompts, en orden.
+  ```
+  Revisá el change call-quality-model contra CLAUDE.md, docs/feature/ y las specs
+  actuales. Listá sin corregir: criterios 1.1 a 1.14 de test_aceptacion_calidad.md
+  que no tengan scenario, scenarios que no se puedan testear sin red ni tiempo
+  real, contradicciones con rtcp-statistics y tareas que toquen src/server/,
+  hilos, red o UI.
+  ```
+  ```
+  /opsx:update call-quality-model
+  1. Requisito "Pérdida por intervalo": redactalo como cálculo disponible (dados
+     esperados y recibidos del intervalo, SHALL devolver la fracción), sin afirmar
+     que el RR lo usa. En design.md anotá que el Hito 2 lo adopta con un MODIFIED
+     de "Envío periódico de RR y SR" de rtcp-statistics.
+  2. En proposal.md anotá que, hasta el Hito 2, el evento RtcpStats sigue
+     convirtiendo el jitter de audio con 90 kHz (R14 lo corrige ahí).
+  3. En design.md: una línea sobre duplicados (cumulative_lost puede ser negativo
+     y la fracción del intervalo se lleva a 0, ambos según RFC 3550) y otra que
+     diga que la regla 2 de CLAUDE.md (entrada truncada) no aplica a
+     QualitySample::new porque recibe números; los paquetes truncados se cubren
+     en el criterio 2.7.
+  4. Task 1.2: los cuerpos provisorios usan todo!(), para que los 14 tests fallen.
+  5. Sacá la task 2.7 (documentación con /// y cargo doc).
+  6. Fuera del change: en docs/feature/spec_indicador_calidad.md §4, cambiá
+     "Instant o NTP compacto" por "Duration desde el inicio de la llamada".
+  Después corré openspec validate call-quality-model --strict.
+  ```
+  ```
+  Sí, aplicá las 6 revisiones con el ajuste de la 1.4 y corré
+  openspec validate call-quality-model --strict.
+  ```
+- Resultado:
+  - Revisión (Claude no corrigió nada en esta etapa). En las cuatro
+    categorías pedidas:
+    - Criterios sin escenario: ninguno. Seis escenarios agregan casos a su
+      criterio: 1.6, 1.7, 1.8, 1.9, 1.10 y 1.14.
+    - Escenarios que necesitan red o tiempo real: ninguno.
+    - Tareas que tocan `src/server/`, hilos, red o UI: ninguna.
+    - Contradicciones con `rtcp-statistics`: tres puntos, en la tabla de
+      abajo.
+
+    Además, Claude encontró otras tres diferencias con `CLAUDE.md` y
+    `docs/feature/`, y una advertencia sobre la task 2.7, también en la tabla.
+  - Hallazgos y decisión del usuario sobre cada uno:
+
+    | # | Hallazgo | Decisión (cambio del `/opsx:update`) |
+    |---|---|---|
+    | 1 | El requisito "Pérdida por intervalo" dice que "el cliente" calcula la pérdida por intervalo, pero el RR sigue usando la acumulada; archivado así, contradice "Envío periódico de RR y SR" | Cambio 1: se redacta como cálculo disponible, y `design.md` (D8) anota que el Hito 2 lo adopta con un MODIFIED de ese requisito |
+    | 2 | Jitter de audio: `rtcp-statistics` (Observación A) lo convierte con 90 kHz y `call-quality` exige 48 kHz; hasta el Hito 2 un mismo bloque daría dos valores en ms | Cambio 2: nota en `proposal.md` |
+    | 3 | Duplicados: `cumulative_lost` puede ser negativo y la fracción del intervalo da 0; es coherente, pero no se explicaba | Cambio 3: una línea en `design.md` (D8) |
+    | 4 | La regla 2 de `CLAUDE.md` pide un test con entrada truncada para cada validador nuevo, y `QualitySample::new` no lo tiene | Cambio 3: una línea en `design.md` (D3): no aplica, porque recibe números; los paquetes truncados se cubren en el 2.7 |
+    | 5 | La task 1.2 no decía cómo fallan los cuerpos provisorios, y uno que devuelva 0 pasaría casos de 1.13 y 1.14 | Cambio 4: `todo!()` en la 1.2; Claude propuso, y el usuario aprobó, el mismo ajuste en la 1.4 |
+    | 6 | La task 2.7 (`///` y `cargo doc`) es alcance que no se pidió | Cambio 5: se borra |
+    | 7 | `spec_indicador_calidad.md` §4 dice "`Instant` o NTP compacto", y D2 eligió `Duration` | Cambio 6: §4 pasa a "`Duration` desde el inicio de la llamada" |
+
+  - `/opsx:update`: Claude mostró el texto de cada revisión y escribió recién
+    con la confirmación del usuario. Cambios aplicados:
+    - `specs/call-quality/spec.md`: solo el texto del requisito "Pérdida por
+      intervalo"; los escenarios 1.13 y 1.14 no cambian.
+    - `design.md`: tres párrafos al final de D8 (adopción en el Hito 2 y
+      duplicados) y de D3 (regla 2).
+    - `proposal.md`: la nota del jitter de audio en What Changes.
+    - `tasks.md`: `todo!()` en la 1.2 y la 1.4, y se borra la 2.7. Quedan 15
+      tasks, sin renumerar, porque ninguna referenciaba a la 2.7.
+    - `docs/feature/spec_indicador_calidad.md:55`: `git diff --stat` da 1
+      inserción y 1 borrado.
+  - `openspec validate call-quality-model --strict` → `Change 'call-quality-model' is valid`,
+    exit 0. Se volvió a correr al registrar esta entrada, con el mismo resultado.
+  - Estado del change: 10 requisitos, 14 escenarios (`grep -c` sobre la spec)
+    y 15 tasks, ninguna marcada. Líneas por archivo (`wc -l`): `proposal.md` 47,
+    `spec.md` 152, `design.md` 156, `tasks.md` 33.
+- Intervenciones: el usuario decidió qué hacer con cada hallazgo, dictó los 6
+  cambios y aprobó el ajuste extra de la task 1.4.
+- Commit / PR: pendiente (`openspec/changes/call-quality-model/` sin
+  seguimiento; `docs/feature/spec_indicador_calidad.md` modificado).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -1179,6 +1503,14 @@
 | Complejidad cognitiva | 2429 | | | | | |
 | Líneas de código | 11213 | | | | | |
 | Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | | | | | |
+
+### Costo por hito (pasos 6 a 9)
+| Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Modelo | Líneas +/- |
+|---|---|---|---|---|---|---|---|
+| Hito 1 (paso 6) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 2 (paso 7) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |
