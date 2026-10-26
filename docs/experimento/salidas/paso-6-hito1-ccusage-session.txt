@@ -1,0 +1,53 @@
+# 2026-10-26 02:14:34 -0300 · npx -y ccusage@latest session --json (sesiones del Hito 1)
+{
+  "agent": "claude",
+  "cacheCreationTokens": 229824,
+  "cacheReadTokens": 17772721,
+  "inputTokens": 200,
+  "metadata": {
+    "lastActivity": "2026-10-26T04:06:43.705Z"
+  },
+  "modelBreakdowns": [
+    {
+      "cacheCreationTokens": 229824,
+      "cacheReadTokens": 17772721,
+      "cost": 7.4643761999999985,
+      "inputTokens": 200,
+      "modelName": "claude-opus-5-5",
+      "outputTokens": 103522
+    }
+  ],
+  "modelsUsed": [
+    "claude-opus-5-5"
+  ],
+  "outputTokens": 103522,
+  "period": "949db29a-1756-499a-b238-fcfdf3a597fe",
+  "totalCost": 7.4643761999999985,
+  "totalTokens": 18106267
+}
+{
+  "agent": "claude",
+  "cacheCreationTokens": 275857,
+  "cacheReadTokens": 12392199,
+  "inputTokens": 160,
+  "metadata": {
+    "lastActivity": "2026-10-26T05:08:05.183Z"
+  },
+  "modelBreakdowns": [
+    {
+      "cacheCreationTokens": 275857,
+      "cacheReadTokens": 12392199,
+      "cost": 6.0856758,
+      "inputTokens": 160,
+      "modelName": "claude-opus-5-5",
+      "outputTokens": 79878
+    }
+  ],
+  "modelsUsed": [
+    "claude-opus-5-5"
+  ],
+  "outputTokens": 79878,
+  "period": "8fe1408a-5743-4087-b1d6-16ff904b5f11",
+  "totalCost": 6.0856758,
+  "totalTokens": 12748094
+}
