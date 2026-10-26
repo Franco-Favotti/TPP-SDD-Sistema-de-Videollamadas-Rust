@@ -2935,6 +2935,37 @@
   `git ls-remote --heads origin feat/calidad-h2-rtcp` sale vacío. PR
   pendiente. Esta entrada queda sin commitear.
 
+### 2026-10-26 · Paso 7 (aclaración) · roomrtc-verify avisa si los tests tocaron test_credentials.csv
+- Pedido: agregar a la skill `roomrtc-verify` un último paso que, después de
+  los tests, avise si `test_credentials.csv` quedó modificado o borrado y
+  sugiera restaurarlo.
+- Prompt o spec:
+  ```
+  Agregá a la skill roomrtc-verify un último paso: si después de correr los tests
+  git status muestra test_credentials.csv modificado o borrado, avisarlo y sugerir
+  git restore test_credentials.csv (es un defecto preexistente de los tests del
+  servidor, fuera del alcance). Registralo en la bitácora.
+  ```
+- Resultado:
+  - Se agregó a `.claude/skills/roomrtc-verify/SKILL.md` la sección
+    "## 6. `test_credentials.csv` después de los tests". Corre
+    `git status --short -- test_credentials.csv`:
+    - si sale vacío, no hay nada que avisar;
+    - si sale ` M` o ` D`, agrega al final del reporte un aviso con esa
+      línea y sugiere `git restore test_credentials.csv`.
+  - La skill no restaura el archivo, porque no edita nada, y el aviso no
+    cuenta como falla ni cambia el veredicto.
+  - Antecedente: es el defecto observado en la entrada "Hito 1, cierre"
+    (observación ampliada sobre `test_credentials.csv`). En 12 corridas de
+    `cargo test --lib server::storage` hubo 7 sin cambios, 3 con `D` y 2
+    con `M`.
+  - En el momento de este cambio, `git status --short -- test_credentials.csv`
+    sale vacío.
+  - La skill no se probó en esta entrada; se va a ejercitar en la
+    verificación del Hito 2 (grupo 3 de `call-quality-rtcp`).
+- Intervenciones: ninguna.
+- Commit / PR: pendiente (sin commit).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
