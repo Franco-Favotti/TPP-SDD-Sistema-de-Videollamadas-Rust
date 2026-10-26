@@ -396,17 +396,17 @@ pub fn rtcp_sender_thread(
         let local_ssrc = rtp_session.ssrc();
         let now = call_start.elapsed();
         // Los bloques se arman sobre el estado real, para guardar la base del intervalo (R8).
-        let reports: Vec<(SocketAddr, Vec<ReceptionReportBlock>)> = {
+        let reports: Vec<(SocketAddr, Vec<ReceptionReportBlock>, Vec<EngineEvent>)> = {
             let mut state = secure_lock(&peer_state);
-            let mut reports = Vec::new();
-            for peer in state.peers.values_mut().filter(|p| p.is_active) {
-                let (blocks, events) = reception_report(peer, now);
-                for event in events {
-                    let _ = event_tx.send(event);
-                }
-                reports.push((peer.remote_addr, blocks));
-            }
-            reports
+            state
+                .peers
+                .values_mut()
+                .filter(|p| p.is_active)
+                .map(|peer| {
+                    let (blocks, events) = reception_report(peer, now);
+                    (peer.remote_addr, blocks, events)
+                })
+                .collect()
         };
 
         if reports.is_empty() {
@@ -415,7 +415,12 @@ pub fn rtcp_sender_thread(
 
         let stats = secure_lock(&local_stats);
 
-        for (remote_addr, report_blocks) in reports {
+        for (remote_addr, report_blocks, events) in reports {
+            // Los eventos salen después de soltar el lock, como en rtcp_handler_thread.
+            for event in events {
+                let _ = event_tx.send(event);
+            }
+
             // 1. SIEMPRE enviamos RR
             if !report_blocks.is_empty() {
                 let rr = RrPacket {
@@ -1029,5 +1034,108 @@ mod tests {
         assert_eq!(q[0].direction, QualityDirection::Envio);
         assert_eq!(q[0].media, RtcpMediaKind::Audio);
         assert!(cerca(q[0].sample.jitter_ms(), 45.0, 1e-6));
+    }
+
+    #[test]
+    fn bye_con_ssrc_desconocido_desde_la_direccion_del_peer() {
+        let mut peers = peers_con_bob();
+        let bye = RtcpPacket::Bye(ByePacket::new_bye(9999, None));
+        let out = process_rtcp(&bye, bob_addr(), &mut peers, &ctx());
+
+        assert_eq!(out.events.len(), 1);
+        assert!(matches!(out.events[0], EngineEvent::Bye(SSRC_BOB)));
+        assert!(!bob(&mut peers).is_active);
+        assert_eq!(out.bye_peer, Some(bob_id()));
+    }
+
+    #[test]
+    fn sr_de_una_direccion_desconocida_no_emite_eventos() {
+        let mut peers = peers_con_bob();
+        bob(&mut peers)
+            .remote_stats
+            .insert(SSRC_BOB, RemoteRtcpStats::new(1000, 0, 90_000));
+        let desconocida = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 9)), 6000);
+        let out = process_rtcp(
+            &sr_de_bob(0xAAAA_BBBB_CCCC_DDDD),
+            desconocida,
+            &mut peers,
+            &ctx(),
+        );
+
+        assert!(out.events.is_empty());
+        assert_eq!(bob(&mut peers).remote_stats[&SSRC_BOB].last_sr_ntp, 0);
+    }
+
+    fn rtcp_stats(events: &[EngineEvent]) -> Vec<&RtcpStats> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::RtcpStats(st) => Some(st),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rr_con_un_bloque_emite_rtcp_stats_con_los_valores_del_bloque() {
+        let mut peers = peers_con_bob();
+        let rr = rr_de_bob(vec![ReceptionReportBlock {
+            ssrc: SSRC_VIDEO_LOCAL,
+            fraction_lost: 26,
+            cumulative_lost: 5,
+            highest_seq: 900,
+            jitter: 4050,
+            lsr: 0,
+            dlsr: 0,
+        }]);
+        let out = process_rtcp(&rr, bob_addr(), &mut peers, &ctx());
+
+        let st = rtcp_stats(&out.events);
+        assert_eq!(st.len(), 1);
+        assert_eq!(st[0].source, RtcpSource::Rr);
+        assert_eq!(st[0].fraction_lost, 26);
+        assert_eq!(st[0].cumulative_lost, 5);
+        assert_eq!(st[0].highest_seq, 900);
+        assert!(cerca(st[0].jitter_ms, 45.0, 1e-6));
+    }
+
+    #[test]
+    fn rr_con_dos_bloques_emite_dos_rtcp_stats_en_orden() {
+        let mut peers = peers_con_bob();
+        let rr = rr_de_bob(vec![
+            bloque(SSRC_VIDEO_LOCAL, 0, 4050, 0, 0),
+            bloque(SSRC_AUDIO_LOCAL, 0, 2160, 0, 0),
+        ]);
+        let out = process_rtcp(&rr, bob_addr(), &mut peers, &ctx());
+
+        let st = rtcp_stats(&out.events);
+        assert_eq!(st.len(), 2);
+        assert!(st.iter().all(|s| s.source == RtcpSource::Rr));
+        assert_eq!(st[0].media, RtcpMediaKind::Video);
+        assert_eq!(st[1].media, RtcpMediaKind::Audio);
+    }
+
+    #[test]
+    fn sr_de_un_peer_con_estadisticas_de_video_emite_rtcp_stats() {
+        let mut peers = peers_con_bob();
+        let mut stats = RemoteRtcpStats::new(1000, 0, 90_000);
+        stats.cumulative_lost = 3;
+        stats.highest_seq = 500;
+        stats.jitter = 4050;
+        bob(&mut peers).remote_stats.insert(SSRC_BOB, stats);
+        let out = process_rtcp(
+            &sr_de_bob(0xAAAA_BBBB_CCCC_DDDD),
+            bob_addr(),
+            &mut peers,
+            &ctx(),
+        );
+
+        let st = rtcp_stats(&out.events);
+        assert_eq!(st.len(), 1);
+        assert_eq!(st[0].source, RtcpSource::Sr);
+        assert_eq!(st[0].media, RtcpMediaKind::Video);
+        assert_eq!(st[0].cumulative_lost, 3);
+        assert_eq!(st[0].highest_seq, 500);
+        assert!(cerca(st[0].jitter_ms, 45.0, 1e-6));
     }
 }

@@ -117,10 +117,14 @@ pub fn build_reception_reports(peer: &mut PeerInfo, now: Duration) -> Vec<Recept
 ```
 
 `rtcp_sender_thread` toma el lock, recorre los peers activos con `values_mut()`, arma bloques y
-eventos de recepción (D6) sobre el estado real, guarda `(remote_addr, bloques)` y suelta el lock
-antes de enviar. Se elimina `calc_fraction_lost` (hallazgo 4 del Hito 1: desbordaba si
+eventos de recepción (D6) sobre el estado real, guarda `(remote_addr, bloques, eventos)` y suelta
+el lock antes de enviar RR, SR y eventos. Se elimina `calc_fraction_lost` (hallazgo 4 del Hito 1: desbordaba si
 `highest_seq < base_seq`); las restas `wrapping` y el `u64` de `interval_fraction_lost` no pueden
 desbordar. Priors en 0 = el primer intervalo cuenta desde `base_seq` (A.3).
+
+`rtcp_sender_thread` pierde el parámetro `_logger`, que no se usaba: al sumar `event_tx` y
+`call_start` habría quedado con 8 parámetros, y `clippy::too_many_arguments` avisa desde 8 (según
+`CLAUDE.md`, ningún cambio puede sumar avisos de clippy a la línea base). Con el cambio queda en 7.
 
 ### D5. SR y RR no crean entradas (R9)
 
@@ -136,6 +140,10 @@ desbordar. Priors en 0 = el primer intervalo cuenta desde `base_seq` (A.3).
 
 Al no existir la entrada 1111, `build_reception_reports` no la reporta: no hace falta filtrar
 nuestros SSRC al armar los bloques.
+
+Excepción: `PeerState::set_peer_ssrc` (`peer.rs`) sigue creando una entrada vacía en
+`remote_stats` al registrar un SSRC, sin RTP. Solo la usa un test de `peer.rs`
+(`test_peer_ssrc_and_stats`) y ningún camino de producción, así que no se modifica en este change.
 
 ### D6. `EngineEvent::CallQuality`
 

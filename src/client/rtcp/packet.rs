@@ -364,6 +364,14 @@ mod packet_tests {
         assert_eq!(segundo[0].fraction_lost, 0);
     }
 
+    #[test]
+    fn dlsr_de_1_5_s_desde_last_sr_at() {
+        let mut stats = RemoteRtcpStats::new(1000, 0, 90_000);
+        stats.last_sr_at = Duration::from_secs(10);
+
+        assert_eq!(compute_dlsr(&stats, Duration::from_millis(11_500)), 98_304);
+    }
+
     /// Bytes de `v0.1.0-baseline` para el RR de `rr_tests` y el SR de `sr_tests`, obtenidos en un
     /// `git worktree` (ver `docs/experimento/salidas/paso-7-hito2-bytes-linea-base.txt`).
     #[test]

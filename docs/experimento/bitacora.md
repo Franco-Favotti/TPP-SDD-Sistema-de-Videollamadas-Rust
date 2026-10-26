@@ -2966,6 +2966,80 @@
 - Intervenciones: ninguna.
 - Commit / PR: pendiente (sin commit).
 
+### 2026-10-26 · Paso 7 · Hito 2, implementar (tasks 2.1 a 2.5)
+- Pedido: implementar el grupo 2 de `call-quality-rtcp`, correr
+  `cargo test calidad_2_` y `cargo test` al terminar, y tildar las tareas.
+- Prompt o spec: dos prompts, en orden.
+  ```
+  Seguí con los grupos de tareas de implementación de call-quality-rtcp, de a
+  uno. Después de cada grupo corré cargo test calidad_2_ y cargo test, y tildá
+  las tareas hechas en tasks.md.
+  ```
+  ```
+  Commiteé la implementación (<hash>). Usá la skill roomrtc-bitacora para
+  registrar la etapa implementar del Hito 2: las tasks 2.1 a 2.5 con el resultado
+  de cada par, el borrado de rtp_handler_thread y de calc_fraction_lost, el
+  _logger quitado de rtcp_sender_thread como decisión fuera de las tasks, y el
+  hash. Después ejecutá las tasks 3.1 a 3.4 y tildalas (la 3.5 va en el archive).
+  ```
+  Spec: `openspec/changes/call-quality-rtcp/`, grupo "2. Implementación"
+  (tasks 2.1 a 2.5; design D1 a D6).
+- Resultado:
+  - El grupo 2 es el único de implementación. Se hizo entero y se corrió
+    `cargo test calidad_2_` después de cada par de tareas:
+
+    | Tareas | Qué se hizo | `cargo test calidad_2_` |
+    |---|---|---|
+    | 2.1 y 2.2 | `process_rtcp`: el SR solo actualiza `last_sr_ntp` y `last_sr_at` si la entrada existe y emite `RtcpStats` solo si `jitter_ms` da `Ok` (`clock_rate` distinto de 0). El RR descarta el paquete si `report_count != reports.len()`, no toca `remote_stats`, ignora los bloques que no son sobre `ctx.local` (`local_media`: video → 90 000, audio → 48 000), convierte el jitter con `quality::jitter_ms` y emite `CallQuality` de envío solo si `QualitySample::new` da `Ok` | `7 passed; 2 failed` (2.4 y 2.5) |
+    | 2.3 y 2.4 | `build_reception_reports` calcula `fraction_lost` con `interval_fraction_lost` sobre los deltas de `expected_prior` y `received_prior` (con restas `wrapping`) y los actualiza. `reception_report` emite un `CallQuality` de recepción por bloque, con el medio según `clock_rate` y RTT `None` | `ok. 9 passed; 0 failed` |
+    | 2.5 | Ver abajo | `ok. 9 passed; 0 failed` |
+
+  - Tarea 2.5:
+    - `RtcEngine::spawn_threads` crea un único `call_start = Instant::now()`.
+    - `rtcp_handler_thread` recibe `LocalSsrcs` (SSRC de video y audio de
+      `connection`) y `call_start`, y arma `RtcpContext` por paquete
+      (`call_start.elapsed()`, `(now_ntp() >> 16) as u32`).
+    - `rtcp_sender_thread` recibe `event_tx` y `call_start`. Dentro del lock
+      llama a `reception_report` sobre los peers activos del estado real,
+      con `values_mut()`.
+    - `compute_dlsr` usa `now.saturating_sub(last_sr_at)`, y se eliminó el
+      campo `last_sr_arrival`.
+  - Borrados:
+    - `rtp_handler_thread` (`thread.rs`), que no tenía llamadores.
+    - `calc_fraction_lost` (`packet.rs`), que cierra el hallazgo 4 del
+      Hito 1.
+    - Las tres conversiones de jitter duplicadas de `thread.rs` se
+      reemplazaron por `quality::jitter_ms`, que cierra el hallazgo 5.
+    - Además se quitaron los imports que quedaron sin uso
+      (`update_remote_rtcp_stats`; `RemoteRtcpStats` pasó a los tests).
+  - Decisión fuera de las tasks: se quitó el parámetro `_logger` de
+    `rtcp_sender_thread`, que no se usaba. Al sumar `event_tx` y
+    `call_start` habría quedado con 8 parámetros y `clippy::too_many_arguments`
+    avisa desde 8. Con el cambio queda en 7. `rtcp_handler_thread` también
+    quedó en 7 parámetros. Claude lo informó al usuario como cambio no
+    pedido.
+  - Después del grupo:
+    - `cargo test` → `ok. 130 passed; 0 failed`.
+    - `cargo clippy --all-targets` → los 2 avisos de la línea base
+      (`sort_by_key` e iterar sobre los valores del mapa), sin nuevos.
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+    - `cargo fmt --all -- --check` → exit 0.
+    - `grep -rn "rtp_handler_thread\b\|calc_fraction_lost\|last_sr_arrival" src`
+      sale vacío.
+  - Tasks 2.1 a 2.5 tildadas. `openspec instructions apply` →
+    `{'total': 15, 'complete': 10, 'remaining': 5}`.
+- Intervenciones: el usuario hizo los commits fuera de Claude.
+- Commit / PR:
+  - `28b3a0e feat: calidad de la llamada en el motor RTCP (hito 2)`
+    (2026-10-26 10:40:33 -0300): 6 archivos, 318 inserciones y 175 borrados
+    (código, `tasks.md` y bitácora hasta la entrada de la fase roja).
+  - `c4d32ef`, con el mismo mensaje (10:43:19): la skill `roomrtc-verify`
+    (+16) y la entrada de `test_credentials.csv` en la bitácora (+31).
+  - El prompt trae el marcador `<hash>`; los hashes salen de `git log`.
+  - Rama sin publicar (`git ls-remote --heads origin feat/calidad-h2-rtcp`
+    sale vacío). PR pendiente. Esta entrada queda sin commitear.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
