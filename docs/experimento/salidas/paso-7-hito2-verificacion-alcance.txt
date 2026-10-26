@@ -1,0 +1,87 @@
+$ git diff --stat v0.1.0-baseline -- src/server/
+(fin)
+
+$ git diff --stat 10520eb -- src/
+ src/client/call/rtc_engine.rs       |  44 ++-
+ src/client/peer.rs                  |  81 ++--
+ src/client/rtcp/packet.rs           | 119 +++++-
+ src/client/rtcp/rr.rs               |  32 +-
+ src/client/thread.rs                | 753 +++++++++++++++++++++++++-----------
+ src/client/threads/audio_threads.rs |  14 +-
+ src/client/threads/video_threads.rs |  19 +-
+ src/client/ui/video_screen.rs       |   2 +
+ 8 files changed, 751 insertions(+), 313 deletions(-)
+
+$ git diff --stat 10520eb -- src/client/rtcp/sr.rs src/client/rtcp/bye.rs src/client/rtcp/pli.rs src/client/rtcp/mod.rs
+(fin)
+
+# diff de rr.rs (solo el struct RemoteRtcpStats y su constructor; rr_tests intacto)
+diff --git a/src/client/rtcp/rr.rs b/src/client/rtcp/rr.rs
+index c88108f..5817bae 100644
+--- a/src/client/rtcp/rr.rs
++++ b/src/client/rtcp/rr.rs
+@@ -1,4 +1,4 @@
+-use std::time::Instant;
++use std::time::{Duration, Instant};
+ 
+ use crate::client::rtcp::packet::{ReceptionReportBlock, RtcpHeader, RtcpPacketType};
+ 
+@@ -12,11 +12,39 @@ pub struct RemoteRtcpStats {
+     pub transit: i64,
+ 
+     pub last_sr_ntp: u32,
+-    pub last_sr_arrival: Instant,
+ 
+     pub clock_rate: u32,
+     pub first_arrival: Instant,
+     pub first_rtp_timestamp: u32,
++
++    /// Paquetes esperados y recibidos al armar el reporte anterior (RFC 3550 A.3).
++    pub expected_prior: u32,
++    pub received_prior: u32,
++    /// Llegada del último SR, como tiempo desde el inicio de la llamada.
++    pub last_sr_at: Duration,
++}
++
++impl RemoteRtcpStats {
++    /// Estadísticas de un SSRC remoto a partir de su primer paquete RTP.
++    ///
++    /// `first_arrival` toma el instante actual; ningún cálculo de calidad compara contra ellos.
++    pub fn new(base_seq: u32, first_rtp_timestamp: u32, clock_rate: u32) -> Self {
++        RemoteRtcpStats {
++            base_seq,
++            highest_seq: base_seq,
++            packets_received: 0,
++            cumulative_lost: 0,
++            jitter: 0,
++            transit: 0,
++            last_sr_ntp: 0,
++            clock_rate,
++            first_arrival: Instant::now(),
++            first_rtp_timestamp,
++            expected_prior: 0,
++            received_prior: 0,
++            last_sr_at: Duration::ZERO,
++        }
++    }
+ }
+ 
+ #[derive(Debug, Clone)]
+
+# líneas quitadas en módulos de test existentes de src/client/rtcp/
+(fin: 1)
+
+$ cargo test client::rtcp
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... ok
+test client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 120 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

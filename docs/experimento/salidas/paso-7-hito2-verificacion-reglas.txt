@@ -1,0 +1,103 @@
+$ cargo fmt --all -- --check
+exit 0
+
+$ cargo clippy --all-targets
+warning: you seem to want to iterate on a map's values
+   --> src/client/call/video_jitter_buffer.rs:268:24
+    |
+268 |     for (_seq, pkt) in bucket.packets.iter() {
+    |                        ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#for_kv_map
+    = note: `#[warn(clippy::for_kv_map)]` on by default
+help: use the corresponding method
+    |
+268 -     for (_seq, pkt) in bucket.packets.iter() {
+268 +     for pkt in bucket.packets.values() {
+    |
+
+warning: consider using `sort_by_key`
+   --> src/client/ice/agent.rs:103:9
+    |
+103 |         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#unnecessary_sort_by
+    = note: `#[warn(clippy::unnecessary_sort_by)]` on by default
+help: try
+    |
+103 -         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+103 +         pairs.sort_by_key(|b| std::cmp::Reverse(b.priority));
+    |
+
+warning: `room_rtc` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p room_rtc -- ` to apply 1 suggestion)
+warning: `room_rtc` (lib test) generated 2 warnings (2 duplicates)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.41s
+exit 0
+
+$ cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used
+warning: you seem to want to iterate on a map's values
+   --> src/client/call/video_jitter_buffer.rs:268:24
+    |
+268 |     for (_seq, pkt) in bucket.packets.iter() {
+    |                        ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#for_kv_map
+    = note: `#[warn(clippy::for_kv_map)]` on by default
+help: use the corresponding method
+    |
+268 -     for (_seq, pkt) in bucket.packets.iter() {
+268 +     for pkt in bucket.packets.values() {
+    |
+
+warning: consider using `sort_by_key`
+   --> src/client/ice/agent.rs:103:9
+    |
+103 |         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#unnecessary_sort_by
+    = note: `#[warn(clippy::unnecessary_sort_by)]` on by default
+help: try
+    |
+103 -         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+103 +         pairs.sort_by_key(|b| std::cmp::Reverse(b.priority));
+    |
+
+warning: `room_rtc` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p room_rtc -- -D clippy::unwrap_used -D clippy::expect_used` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.15s
+exit 0
+
+$ git diff 10520eb -- src | grep -nE '^\+.*(-> *Result<[^>]*String>|Box<dyn [A-Za-z:]*Error)'
+(fin: 1)
+
+$ cargo test calidad_ -- --list
+client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas: test
+client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos: test
+client::call::quality::tests::calidad_1_12_constantes_de_produccion: test
+client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje: test
+client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj: test
+client::call::quality::tests::calidad_1_3_clasifica_muestra_buena: test
+client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr: test
+client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel: test
+client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular: test
+client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor: test
+client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas: test
+client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra: test
+client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo: test
+client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow: test
+client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte: test
+client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base: test
+client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio: test
+client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato: test
+client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats: test
+client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion: test
+client::thread::tests::calidad_2_6_bye_y_pli_sin_cambios: test
+client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad: test
+client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz: test
+
+# nombres que NO coinciden con calidad_[0-9]+_[0-9]+_[a-z0-9_]+
+(fin)
+
+# términos prohibidos en los tests nuevos (mod tests de thread.rs y calidad_2_ de packet.rs)
+(fin: 1)

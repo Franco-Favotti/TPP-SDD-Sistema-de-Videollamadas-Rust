@@ -47,13 +47,13 @@ usuarios: alice (local), bob (par)
 
 **Background**
 ```yaml
-estado: PeerState de prueba con un peer (bob), creado con un constructor de test que no abre sockets
-                                  # setup_peer_state (peer.rs) no sirve: hace UdpSocket::bind("127.0.0.1:0")
-                                  # y PeerState::new exige los sockets
+estado: mapa HashMap<PeerId, PeerInfo> con un peer (bob), con su PeerInfo armado a mano como en insert_dummy_peer (peer.rs)
+                                  # no se usa PeerState: PeerState::new exige los sockets y setup_peer_state
+                                  # hace UdpSocket::bind("127.0.0.1:0"); la función pura recibe &mut HashMap<PeerId, PeerInfo>
 ssrc_local: 1111                  # video
 ssrc_local_audio: 1112
 ssrc_bob: 2222
-reloj: NTP compacto inyectado
+reloj: NTP compacto inyectado, y now: Duration desde call_start, inyectado
 procesamiento: la función pura extraída de rtcp_handler_thread, que devuelve los eventos a emitir
 reportes:
   rr_bob: bloque sobre ssrc 1111 con fraction_lost 26, jitter 4050 (video), LSR 0x0001_0000, DLSR 0x0000_8000
@@ -62,13 +62,13 @@ reportes:
 
 | #   | Given / When / Then |
 |-----|---------------------|
-| 2.1 | Dado `rr_bob`, cuando se procesa con la llegada del Background, entonces se emite exactamente un `EngineEvent::CallQuality` de sentido envío con pérdida 10,16 %, jitter 45 ms y RTT 250 ms |
+| 2.1 | Dado `rr_bob`, cuando se procesa con la llegada del Background, entonces se emite exactamente un `EngineEvent::CallQuality` de sentido envío con pérdida 10,16 %, jitter 45 ms y RTT 250 ms. Si el RR trae además un bloque sobre un SSRC que no es nuestro (2222), sigue habiendo exactamente un evento de calidad |
 | 2.2 | Dado `rr_bob` con LSR 0, cuando se procesa, entonces el evento de calidad tiene RTT "sin dato" y no hay panic |
-| 2.3 | Regresión: dado `rr_bob`, cuando se procesa, entonces `remote_stats` del peer no gana ninguna entrada nueva, y los bloques que arma `build_reception_reports` no incluyen el SSRC local 1111 |
+| 2.3 | Regresión: dado `rr_bob`, cuando se procesa, entonces `remote_stats` del peer no gana ninguna entrada nueva, y los bloques que arma `build_reception_reports` no incluyen el SSRC local 1111. Un SR de bob con SSRC 2222 sin entrada previa tampoco crea ninguna; si la entrada 2222 ya existe, el SR actualiza su LSR |
 | 2.4 | Dado un primer intervalo con 100 paquetes RTP esperados de bob de los que llegan 90, y un segundo intervalo con 100 esperados y 100 recibidos, cuando se arma un reporte al final de cada intervalo, entonces el primero tiene `fraction_lost` 25 y el segundo 0 |
-| 2.5 | Dado que se arma el reporte de recepción de cada segundo, cuando hay estadísticas de bob, entonces también se emite un `EngineEvent::CallQuality` de sentido recepción con los mismos valores del bloque |
+| 2.5 | Dado que se arma el reporte de recepción de cada segundo, cuando hay estadísticas de bob, entonces también se emite un `EngineEvent::CallQuality` de sentido recepción con los mismos valores del bloque. Si en el intervalo no llegó RTP nuevo de bob, el bloque se sigue enviando pero no se emite evento de calidad (así R7 lleva a "Sin datos" a los 5 s si el par se cae sin BYE) |
 | 2.6 | Regresión: dado un `BYE` de bob, cuando se procesa, entonces se emite `EngineEvent::Bye` como hoy y ningún evento de calidad. Dado un `PLI`, se activa `force_keyframe` como hoy |
-| 2.7 | Dado un RR truncado (menos de 24 bytes por bloque) o con `report_count` mayor a los bloques presentes, cuando se procesa, entonces no hay panic y no se emite ningún evento de calidad con datos inventados |
+| 2.7 | Dado un RR truncado (menos de 24 bytes por bloque) o con `report_count` mayor a los bloques presentes, cuando se procesa, entonces no hay panic y no se emite ningún evento de calidad con datos inventados. Dado un RR completo con un bloque sobre 1111 con jitter de 11 s, se emite su `RtcpStats` y ningún `EngineEvent::CallQuality` |
 | 2.8 | Regresión: dados los RR y SR de los tests existentes, cuando se serializan, entonces los bytes son idénticos a los de la línea base (el formato en el cable no cambia) |
 | 2.9 | Dado un RR de bob sobre nuestro SSRC de audio 1112 con jitter 2160 (reloj de 48 kHz), cuando se procesa, entonces el `EngineEvent::CallQuality` de sentido envío tiene jitter 45 ms |
 

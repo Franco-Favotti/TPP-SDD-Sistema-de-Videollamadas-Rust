@@ -1,0 +1,34 @@
+$ cargo test calidad_1_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 14 tests
+test client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas ... ok
+test client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos ... ok
+test client::call::quality::tests::calidad_1_12_constantes_de_produccion ... ok
+test client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje ... ok
+test client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj ... ok
+test client::call::quality::tests::calidad_1_3_clasifica_muestra_buena ... ok
+test client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel ... ok
+test client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr ... ok
+test client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular ... ok
+test client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor ... ok
+test client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas ... ok
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... ok
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... ok
+test client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 116 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/deps/cliente-06965e55a0c7a0b3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main_servidor.rs (target/debug/deps/servidor-29a5c4e7d60a7ac6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

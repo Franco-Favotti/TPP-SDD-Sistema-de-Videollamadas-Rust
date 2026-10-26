@@ -1,0 +1,13 @@
+# git worktree sobre v0.1.0-baseline (847ceab); test temporal dump_baseline_bytes
+# RR y SR de test_rr_packet_to_from_bytes (rr.rs) y test_sr_packet_to_from_bytes (sr.rs)
+$ cargo test --lib dump_baseline_bytes -- --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running unittests src/lib.rs (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust/target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 1 test
+RR [129, 201, 0, 7, 0, 0, 4, 210, 0, 0, 38, 148, 1, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 6]
+SR [128, 200, 0, 6, 0, 0, 39, 15, 0, 0, 0, 0, 0, 1, 182, 105, 0, 6, 204, 126, 0, 0, 0, 100, 0, 0, 0, 200]
+test client::rtcp::rr::baseline_bytes_dump::dump_baseline_bytes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 107 filtered out; finished in 0.00s
+

@@ -61,6 +61,35 @@ pub struct PeerInfo {
     pub sctp_transport: Option<Arc<SctpTransport>>,
 }
 
+impl PeerInfo {
+    /// Peer inactivo, sin SSRC, estadísticas ni canales asociados.
+    ///
+    /// `last_seen` toma el instante actual; ningún cálculo de calidad depende de él.
+    pub fn new(id: PeerId, remote_addr: SocketAddr, ice_ufrag: String) -> Self {
+        PeerInfo {
+            id,
+            remote_addr,
+            sctp_remote_addr: None,
+            ice_ufrag,
+            last_seen: Instant::now(),
+            is_active: false,
+            ssrcs: HashSet::new(),
+            ice_agent: None,
+            remote_stats: HashMap::new(),
+            srtp_send: Arc::new(Mutex::new(None)),
+            srtp_recv: Arc::new(Mutex::new(None)),
+            dtls_tx: None,
+            sctp_tx: None,
+            dtls_app_tx: None,
+            sctp_manager: None,
+            srtp_auth_failures: 0,
+            srtp_video_auth_failures: 0,
+            srtp_roc: 0,
+            sctp_transport: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct PeerState {
     pub local_sdp: Sdp,
@@ -138,26 +167,16 @@ impl PeerState {
 
         let sctp_tx_for_peer = Some(sctp_rx.clone());
 
+        // sctp_remote_addr queda en None: se actualizará más adelante
         let peer_info = PeerInfo {
-            id: peer_id.clone(),
-            remote_addr,
-            sctp_remote_addr: None, // Se actualizará más adelante
-            ice_ufrag: remote_sdp.ice_ufrag.clone(),
-            last_seen: Instant::now(),
-            is_active: false,
-            ssrcs: HashSet::new(),
             ice_agent: Some(ice_agent.clone()),
-            remote_stats: HashMap::new(),
             srtp_send,
             srtp_recv,
             dtls_tx: Some(dtls_tx),
             sctp_tx: sctp_tx_for_peer,
             dtls_app_tx: Some(dtls_app_tx),
-            srtp_auth_failures: 0,
-            srtp_video_auth_failures: 0,
-            srtp_roc: 0,
             sctp_manager: Some(sctp_manager.clone()),
-            sctp_transport: None,
+            ..PeerInfo::new(peer_id.clone(), remote_addr, remote_sdp.ice_ufrag.clone())
         };
 
         self.peers.insert(peer_id.clone(), peer_info);
@@ -794,9 +813,7 @@ impl PeerState {
     }
 
     pub fn get_peer_by_addr_mut(&mut self, addr: &SocketAddr) -> Option<&mut PeerInfo> {
-        self.peers
-            .values_mut()
-            .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
+        find_peer_by_addr_mut(&mut self.peers, addr)
     }
 
     /// Busca un peer que tenga registrado el SSRC especificado.
@@ -812,19 +829,7 @@ impl PeerState {
                 // solo si fue insertado nuevo: inicializamos stats vacías para ese ssrc
                 peer.remote_stats
                     .entry(ssrc)
-                    .or_insert_with(|| RemoteRtcpStats {
-                        base_seq: 0,
-                        highest_seq: 0,
-                        packets_received: 0,
-                        cumulative_lost: 0,
-                        jitter: 0,
-                        transit: 0,
-                        last_sr_ntp: 0,
-                        last_sr_arrival: Instant::now(),
-                        clock_rate: 90_000, // por defecto video (puedes ajustar luego si es audio)
-                        first_arrival: Instant::now(),
-                        first_rtp_timestamp: 0,
-                    });
+                    .or_insert_with(|| RemoteRtcpStats::new(0, 0, 90_000));
             }
         }
     }
@@ -891,6 +896,16 @@ impl PeerState {
 
 pub type SharedPeerState = Arc<Mutex<PeerState>>;
 
+/// Peer con esa dirección RTP o SCTP, sobre el mapa de peers (sin necesitar un `PeerState`).
+pub fn find_peer_by_addr_mut<'a>(
+    peers: &'a mut HashMap<PeerId, PeerInfo>,
+    addr: &SocketAddr,
+) -> Option<&'a mut PeerInfo> {
+    peers
+        .values_mut()
+        .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
+}
+
 pub fn create_peer_state(
     local_sdp: Sdp,
     socket: Arc<UdpSocket>,
@@ -910,10 +925,9 @@ pub fn create_peer_state(
 #[cfg(test)]
 mod peer_tests {
     use super::*;
-    use std::collections::{HashMap, HashSet};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-    use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::sync::Arc;
+    use std::time::Duration;
 
     fn setup_peer_state() -> PeerState {
         let logger = Logger::new("test_logger", false).unwrap();
@@ -929,25 +943,8 @@ mod peer_tests {
         let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1)), port);
 
         let info = PeerInfo {
-            id: peer_id.clone(),
-            remote_addr: addr,
             sctp_remote_addr: Some(addr),
-            ice_ufrag: id_str.to_string(),
-            last_seen: Instant::now(),
-            is_active: false,
-            ssrcs: HashSet::new(),
-            ice_agent: None,
-            remote_stats: HashMap::new(),
-            srtp_send: Arc::new(Mutex::new(None)),
-            srtp_recv: Arc::new(Mutex::new(None)),
-            dtls_tx: None,
-            sctp_tx: None,
-            dtls_app_tx: None,
-            sctp_manager: None,
-            srtp_auth_failures: 0,
-            srtp_video_auth_failures: 0,
-            srtp_roc: 0,
-            sctp_transport: None,
+            ..PeerInfo::new(peer_id.clone(), addr, id_str.to_string())
         };
         state.peers.insert(peer_id.clone(), info);
         peer_id

@@ -4,6 +4,7 @@ use crate::client::threads::video_threads::{
 };
 use crate::{
     client::{
+        call::quality::QualitySample,
         camera::{CameraController, RgbFrame, VideoConfig},
         connection::Connection,
         packets::{network::NetworkPacket, rtp::RtpPacket},
@@ -13,7 +14,7 @@ use crate::{
         sdp::Sdp,
         thread::{
             packet_router_thread, rtcp_handler_thread, rtcp_sender_thread, rtp_sender_thread,
-            socket_reader_thread, stun_handler_thread,
+            socket_reader_thread, stun_handler_thread, LocalSsrcs,
         },
         threads::{
             audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread},
@@ -38,6 +39,7 @@ use std::{
         mpsc::{self, Receiver, Sender, SyncSender},
         Arc, Mutex,
     },
+    time::Instant,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,9 +63,27 @@ pub struct RtcpStats {
     pub media: RtcpMediaKind,
 }
 
+/// Sentido de la llamada al que se refiere un evento de calidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QualityDirection {
+    /// Lo que enviamos, según el RR del par.
+    Envio,
+    /// Lo que recibimos, según nuestro reporte de recepción.
+    Recepcion,
+}
+
+/// Muestra de calidad de un bloque de reporte, ya validada (R5).
+#[derive(Debug, Clone)]
+pub struct CallQualityEvent {
+    pub direction: QualityDirection,
+    pub media: RtcpMediaKind,
+    pub sample: QualitySample,
+}
+
 pub enum EngineEvent {
     Bye(u32),
     RtcpStats(RtcpStats),
+    CallQuality(CallQualityEvent),
 }
 
 pub struct Receivers {
@@ -300,6 +320,8 @@ impl RtcEngine {
         let ui_tx_remote = self.ui_tx_remote.clone();
         let event_tx = self.event_tx.clone();
         let logger = self.logger.clone();
+        // Origen del reloj de los dos hilos RTCP: el DLSR resta tiempos de uno y otro.
+        let call_start = Instant::now();
 
         // Extraemos configuración para los closures
         let video_config = self.video_config;
@@ -395,10 +417,18 @@ impl RtcEngine {
             let local_stats = self.local_stats.clone();
             let sender_tx = self.sender_tx.clone();
             let rtp_session = self.connection.rtp_session_video.clone();
-            let l = logger.clone();
+            let event_tx = event_tx.clone();
 
             std::thread::spawn(move || {
-                rtcp_sender_thread(running, peer_state, local_stats, sender_tx, rtp_session, l);
+                rtcp_sender_thread(
+                    running,
+                    peer_state,
+                    local_stats,
+                    sender_tx,
+                    rtp_session,
+                    event_tx,
+                    call_start,
+                );
             });
         }
 
@@ -521,7 +551,13 @@ impl RtcEngine {
             let event_tx = event_tx.clone();
             let l = logger.clone();
             let fk = force_keyframe.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk));
+            let local = LocalSsrcs {
+                video: self.connection.rtp_session_video.ssrc(),
+                audio: self.connection.rtp_session_audio.ssrc(),
+            };
+            std::thread::spawn(move || {
+                rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk, local, call_start)
+            });
         }
 
         // Video jitter buffer

@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::client::peer::PeerInfo;
 use crate::client::rtcp::bye::ByePacket;
@@ -206,8 +206,13 @@ pub fn now_ntp() -> u64 {
     (seconds << 32) | fraction
 }
 
-pub fn compute_dlsr(stats: &RemoteRtcpStats) -> u32 {
-    let delay = Instant::now().saturating_duration_since(stats.last_sr_arrival);
+/// Tiempo desde la llegada del último SR hasta `now` (los dos desde el inicio de la llamada).
+/// Vale 0 si todavía no llegó ningún SR (LSR 0), como pide RFC 3550.
+pub fn compute_dlsr(stats: &RemoteRtcpStats, now: Duration) -> u32 {
+    if stats.last_sr_ntp == 0 {
+        return 0;
+    }
+    let delay = now.saturating_sub(stats.last_sr_at);
     let secs = delay.as_secs();
     let subsec = delay.subsec_nanos() as u64;
 
@@ -215,16 +220,6 @@ pub fn compute_dlsr(stats: &RemoteRtcpStats) -> u32 {
     let dlsr = (secs * 65_536) + ((subsec * 65_536) / 1_000_000_000);
 
     dlsr.min(u32::MAX as u64) as u32
-}
-
-pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
-    let expected = stats.highest_seq - stats.base_seq + 1;
-    if expected == 0 {
-        return 0;
-    }
-
-    let lost = expected.saturating_sub(stats.packets_received);
-    ((lost * 256) / expected).min(255) as u8
 }
 
 /// Fracción perdida (0..255) de un intervalo según RFC 3550 A.3, a partir de los paquetes
@@ -243,18 +238,31 @@ pub fn interval_fraction_lost(expected_interval: u32, received_interval: u32) ->
     ((lost << 8) / expected).min(255) as u8
 }
 
-pub fn build_reception_reports(peer: &PeerInfo) -> Vec<ReceptionReportBlock> {
+/// Un bloque de reporte por SSRC remoto, con la pérdida del intervalo desde el reporte anterior
+/// (R8). Guarda los esperados y recibidos acumulados como base del intervalo siguiente.
+pub fn build_reception_reports(peer: &mut PeerInfo, now: Duration) -> Vec<ReceptionReportBlock> {
     let mut blocks = Vec::new();
 
-    for (ssrc, stats) in &peer.remote_stats {
+    for (ssrc, stats) in peer.remote_stats.iter_mut() {
+        let expected = stats
+            .highest_seq
+            .wrapping_sub(stats.base_seq)
+            .wrapping_add(1);
+        let fraction_lost = interval_fraction_lost(
+            expected.wrapping_sub(stats.expected_prior),
+            stats.packets_received.wrapping_sub(stats.received_prior),
+        );
+        stats.expected_prior = expected;
+        stats.received_prior = stats.packets_received;
+
         blocks.push(ReceptionReportBlock {
             ssrc: *ssrc,
-            fraction_lost: calc_fraction_lost(stats),
+            fraction_lost,
             cumulative_lost: stats.cumulative_lost,
             highest_seq: stats.highest_seq,
             jitter: stats.jitter,
             lsr: stats.last_sr_ntp,
-            dlsr: compute_dlsr(stats),
+            dlsr: compute_dlsr(stats, now),
         });
     }
 
@@ -332,5 +340,110 @@ mod packet_tests {
         assert_eq!(interval_fraction_lost(100, 105), 0);
         assert_eq!(interval_fraction_lost(0, 0), 0);
         assert_eq!(interval_fraction_lost(u32::MAX, 0), 255);
+    }
+
+    #[test]
+    fn calidad_2_4_fraction_lost_por_intervalo_en_el_reporte() {
+        use crate::client::peer::PeerId;
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        const SSRC_BOB: u32 = 2222;
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 2)), 5000);
+        let mut bob = PeerInfo::new(PeerId("bob".to_string()), addr, "bob".to_string());
+        let mut stats = RemoteRtcpStats::new(1000, 0, 90_000);
+        stats.highest_seq = 1099; // 100 esperados
+        stats.packets_received = 90;
+        bob.remote_stats.insert(SSRC_BOB, stats);
+
+        let primero = build_reception_reports(&mut bob, Duration::from_secs(1));
+        assert_eq!(primero.len(), 1);
+        assert_eq!(primero[0].fraction_lost, 25);
+
+        // Intervalo siguiente: 100 esperados y 100 recibidos.
+        if let Some(s) = bob.remote_stats.get_mut(&SSRC_BOB) {
+            s.highest_seq = 1199;
+            s.packets_received = 190;
+        }
+        let segundo = build_reception_reports(&mut bob, Duration::from_secs(2));
+        assert_eq!(segundo[0].fraction_lost, 0);
+    }
+
+    #[test]
+    fn dlsr_de_1_5_s_desde_last_sr_at() {
+        let mut stats = RemoteRtcpStats::new(1000, 0, 90_000);
+        stats.last_sr_ntp = 0xBBBB_CCCC; // llegó un SR
+        stats.last_sr_at = Duration::from_secs(10);
+
+        assert_eq!(compute_dlsr(&stats, Duration::from_millis(11_500)), 98_304);
+    }
+
+    #[test]
+    fn dlsr_cero_sin_sr_previo() {
+        use crate::client::peer::PeerId;
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 2)), 5000);
+        let mut bob = PeerInfo::new(PeerId("bob".to_string()), addr, "bob".to_string());
+        bob.remote_stats
+            .insert(2222, RemoteRtcpStats::new(1000, 0, 90_000));
+
+        let bloques = build_reception_reports(&mut bob, Duration::from_secs(30));
+        assert_eq!(bloques[0].lsr, 0);
+        assert_eq!(bloques[0].dlsr, 0);
+    }
+
+    /// Bytes de `v0.1.0-baseline` para el RR de `rr_tests` y el SR de `sr_tests`, obtenidos en un
+    /// `git worktree` (ver `docs/experimento/salidas/paso-7-hito2-bytes-linea-base.txt`).
+    #[test]
+    fn calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base() {
+        use crate::client::rtcp::sr::{RtcpSenderInfo, SrPacket};
+
+        let rr = RrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 1,
+                packet_type: RtcpPacketType::Rr,
+                length: 7,
+            },
+            ssrc: 1234,
+            reports: vec![ReceptionReportBlock {
+                ssrc: 9876,
+                fraction_lost: 1,
+                cumulative_lost: 2,
+                highest_seq: 3,
+                jitter: 4,
+                lsr: 5,
+                dlsr: 6,
+            }],
+        };
+        let sr = SrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 0,
+                packet_type: RtcpPacketType::Sr,
+                length: 6,
+            },
+            ssrc: 9999,
+            sender_info: RtcpSenderInfo {
+                ntp_timestamp: 112233,
+                rtp_timestamp: 445566,
+                packet_count: 100,
+                octet_count: 200,
+            },
+            reports: vec![],
+        };
+
+        let rr_linea_base: [u8; 32] = [
+            129, 201, 0, 7, 0, 0, 4, 210, 0, 0, 38, 148, 1, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0,
+            0, 5, 0, 0, 0, 6,
+        ];
+        let sr_linea_base: [u8; 28] = [
+            128, 200, 0, 6, 0, 0, 39, 15, 0, 0, 0, 0, 0, 1, 182, 105, 0, 6, 204, 126, 0, 0, 0, 100,
+            0, 0, 0, 200,
+        ];
+        assert_eq!(rr.to_bytes(), rr_linea_base);
+        assert_eq!(sr.to_bytes(), sr_linea_base);
     }
 }

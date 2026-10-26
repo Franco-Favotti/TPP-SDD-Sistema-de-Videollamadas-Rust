@@ -318,6 +318,8 @@ impl VideoScreen {
                     RtcpSource::Sr => self.sr_stats = Some(stats),
                     RtcpSource::Rr => self.rr_stats = Some(stats),
                 },
+                // El indicador de calidad lo consume el Hito 3.
+                EngineEvent::CallQuality(_) => {}
             }
         }
     }

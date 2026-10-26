@@ -116,3 +116,19 @@ Empezá con un veredicto de una línea: "listo para cerrar" solo si todo dio ✅
 - Las salidas largas se resumen en la tabla y se muestran completas si el usuario las pide.
 - Si la tarea se va a registrar en la bitácora, la skill `roomrtc-bitacora` puede guardar
   estas salidas en `docs/experimento/salidas/`.
+
+## 6. `test_credentials.csv` después de los tests
+
+Los tests de `src/server/storage.rs` borran y reescriben `test_credentials.csv`, y el
+resultado depende de qué test corre último. Es un defecto preexistente de los tests del
+servidor, fuera del alcance de la feature.
+
+```bash
+git status --short -- test_credentials.csv
+```
+
+- Si sale vacío, no hay nada que avisar.
+- Si sale ` M` (modificado) o ` D` (borrado), agregá al final del reporte un aviso con esa
+  línea y sugerí restaurarlo con `git restore test_credentials.csv`. No lo restaures vos
+  (esta skill no edita archivos) y no lo cuentes como falla del cambio: el veredicto no
+  cambia.

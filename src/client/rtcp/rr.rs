@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::client::rtcp::packet::{ReceptionReportBlock, RtcpHeader, RtcpPacketType};
 
@@ -12,11 +12,39 @@ pub struct RemoteRtcpStats {
     pub transit: i64,
 
     pub last_sr_ntp: u32,
-    pub last_sr_arrival: Instant,
 
     pub clock_rate: u32,
     pub first_arrival: Instant,
     pub first_rtp_timestamp: u32,
+
+    /// Paquetes esperados y recibidos al armar el reporte anterior (RFC 3550 A.3).
+    pub expected_prior: u32,
+    pub received_prior: u32,
+    /// Llegada del último SR, como tiempo desde el inicio de la llamada.
+    pub last_sr_at: Duration,
+}
+
+impl RemoteRtcpStats {
+    /// Estadísticas de un SSRC remoto a partir de su primer paquete RTP.
+    ///
+    /// `first_arrival` toma el instante actual; ningún cálculo de calidad compara contra ellos.
+    pub fn new(base_seq: u32, first_rtp_timestamp: u32, clock_rate: u32) -> Self {
+        RemoteRtcpStats {
+            base_seq,
+            highest_seq: base_seq,
+            packets_received: 0,
+            cumulative_lost: 0,
+            jitter: 0,
+            transit: 0,
+            last_sr_ntp: 0,
+            clock_rate,
+            first_arrival: Instant::now(),
+            first_rtp_timestamp,
+            expected_prior: 0,
+            received_prior: 0,
+            last_sr_at: Duration::ZERO,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
