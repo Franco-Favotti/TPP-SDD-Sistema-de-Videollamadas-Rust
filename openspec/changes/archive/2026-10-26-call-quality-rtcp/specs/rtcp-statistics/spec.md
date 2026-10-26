@@ -32,20 +32,18 @@ eso los reportes que arma el cliente no incluyen bloques sobre nuestros propios 
 ### Requirement: LSR y DLSR de cada bloque de reporte
 
 Al recibir un SR cuyo SSRC emisor ya tiene estadísticas de recepción, el cliente SHALL guardar en
-esa entrada `last_sr_ntp = (ntp >> 16) as u32` (NTP compacto, en 1/65536 s) y `last_sr_at`, el
-instante de llegada medido como `Duration` desde el inicio de la llamada (`call_start`). Si la
-entrada no existe, no guarda nada (R9). Cada bloque de reporte SHALL llevar `lsr = last_sr_ntp` y
-`dlsr` = tiempo desde `last_sr_at` hasta el momento de armar el bloque, en 1/65536 s, saturado a
-`u32::MAX`. Si todavía no llegó ningún SR (`last_sr_ntp` 0), `dlsr` SHALL valer 0 (RFC 3550).
-
-Implementación: `process_rtcp`, rama `RtcpPacket::Sr` (`src/client/thread.rs`), y `compute_dlsr`
-(`src/client/rtcp/packet.rs`).
+esa entrada `last_sr_ntp` (NTP compacto) y `last_sr_at`, su llegada como `Duration` desde
+`call_start`. Si la entrada no existe, no guarda nada (R9). Cada bloque de reporte SHALL llevar
+`lsr = last_sr_ntp` y `dlsr` = tiempo desde `last_sr_at` hasta armar el bloque, en 1/65536 s,
+saturado a `u32::MAX`. Si todavía no llegó ningún SR (`last_sr_ntp` 0), `dlsr` SHALL valer 0
+(RFC 3550).
 
 #### Scenario: LSR desde el NTP del SR
 - **GIVEN** un peer conocido con una entrada para el SSRC 2222 y un SR de ese SSRC con timestamp
   NTP `0xAAAA_BBBB_CCCC_DDDD`
 - **WHEN** se procesa
-- **THEN** `last_sr_ntp` de la entrada 2222 vale `0xBBBB_CCCC`
+- **THEN** `last_sr_ntp` de la entrada 2222 vale `0xBBBB_CCCC` (`(ntp >> 16) as u32`: los 32 bits
+  centrales del NTP, en 1/65536 s)
 
 #### Scenario: DLSR de 1,5 s
 - **GIVEN** una entrada con un SR recibido (`last_sr_ntp` distinto de 0) y `last_sr_at` de 10 s desde `call_start`
@@ -61,12 +59,10 @@ Implementación: `process_rtcp`, rama `RtcpPacket::Sr` (`src/client/thread.rs`),
 
 Al recibir un SR de un peer conocido cuyo SSRC emisor ya tiene estadísticas de recepción, el
 cliente SHALL guardar el LSR y su llegada y emitir un `EngineEvent::RtcpStats` con `source: Sr` y
-las estadísticas de recepción locales de ese SSRC (`cumulative_lost`, `highest_seq`, `jitter_ms`),
-con `media` Audio si `clock_rate` es 48 000 y Video si no. Si el `clock_rate` de la entrada es 0,
-guarda el LSR pero no emite `RtcpStats`. Si la entrada no existe, el SR no la crea y no emite
-eventos (R9). Un SR de dirección desconocida no emite eventos.
-
-Implementación: `process_rtcp`, rama `RtcpPacket::Sr` (`src/client/thread.rs`).
+las estadísticas de recepción locales de ese SSRC, con `media` Audio si `clock_rate` es 48 000 y
+Video si no. Si el `clock_rate` de la entrada es 0, guarda el LSR pero no emite `RtcpStats`. Si la
+entrada no existe, el SR no la crea y no emite eventos (R9). Un SR de dirección desconocida no
+emite eventos.
 
 #### Scenario: SR de un peer con estadísticas de video
 - **GIVEN** un peer conocido cuya entrada 2222 tiene `cumulative_lost` 3, `highest_seq` 500,
@@ -82,22 +78,20 @@ Implementación: `process_rtcp`, rama `RtcpPacket::Sr` (`src/client/thread.rs`).
 
 ### Requirement: Procesamiento de RR entrantes
 
-Al recibir un RR de una dirección que corresponde a un peer conocido, el cliente SHALL emitir, por
-cada bloque de reporte sobre uno de nuestros SSRC, un `EngineEvent::RtcpStats` con `source: Rr` y
-los valores del bloque: `fraction_lost`, `cumulative_lost` y `highest_seq` tal como llegan, y
-`jitter_ms` calculado con el reloj del SSRC local (90 000 para video, 48 000 para audio; R14). Los
-bloques sobre otros SSRC no emiten `RtcpStats` ni eventos de calidad. Un RR truncado o con
-`report_count` mayor a los bloques presentes se descarta sin eventos (R5). Un RR de una dirección
-desconocida no emite eventos.
-
-Implementación: `src/client/thread.rs` (`process_rtcp`, rama `RtcpPacket::Rr`).
+Al recibir un RR de un peer conocido, el cliente SHALL emitir, por cada bloque sobre uno de
+nuestros SSRC, un `RtcpStats` con `source: Rr`, `fraction_lost`, `cumulative_lost` y `highest_seq`
+tal como llegan en el bloque, y `jitter_ms` con el reloj del SSRC local (R14). Los bloques sobre
+otros SSRC no emiten `RtcpStats` ni eventos de calidad. Un RR truncado o con `report_count` mayor a
+los bloques presentes se descarta sin eventos (R5). Un RR de una dirección desconocida no emite
+eventos.
 
 #### Scenario: RR con un bloque
 - **GIVEN** un peer conocido y un RR con un bloque sobre nuestro SSRC de video 1111 con
   `fraction_lost` 26, `cumulative_lost` 5, `highest_seq` 900 y `jitter` 4050
 - **WHEN** se procesa
 - **THEN** se emite exactamente un `RtcpStats` con `source` Rr, `fraction_lost` 26,
-  `cumulative_lost` 5, `highest_seq` 900 y `jitter_ms` 45,0
+  `cumulative_lost` 5, `highest_seq` 900 y `jitter_ms` 45,0 (4050 ticks con el reloj de video,
+  90 000 Hz; el de audio es 48 000 Hz, ver `calidad_2_9`)
 
 #### Scenario: RR con dos bloques
 - **GIVEN** un peer conocido y un RR con bloques sobre nuestros SSRC 1111 (video) y 1112 (audio)

@@ -3210,6 +3210,167 @@
 - Commit / PR: pendiente (sin commit). Rama `feat/calidad-h2-rtcp`, sin
   publicar.
 
+### 2026-10-26 · Paso 7 · Hito 2, cierre: roomrtc-verify y archive
+- Pedido: verificar el Hito 2 con `roomrtc-verify` y archivar
+  `call-quality-rtcp` sincronizando sus specs. Además, acortar los 3
+  requisitos que superaban el límite de 500 caracteres sin cambiar reglas,
+  completar la task 3.5 sobre los archivos ya archivados y registrar el
+  archive.
+- Prompt o spec: seis prompts, en orden. El primer `/opsx:archive` se
+  interrumpió, porque el usuario rechazó la pregunta de cómo resolver los
+  requisitos largos, y se volvió a enviar igual.
+  ```
+  Verificá el hito 2 con la skill roomrtc-verify
+  ```
+  ```
+  /opsx:archive call-quality-rtcp
+  ```
+  ```
+  /opsx:archive call-quality-rtcp
+  ```
+  ```
+  Al acortar los 3 requisitos, mostrame el diff de cada uno antes y después: no
+  puede cambiar ninguna regla (SHALL), solo moverse detalle de "Implementación"
+  a los escenarios o al design. Aplicá el mismo texto acortado en el delta del
+  change (openspec/changes/call-quality-rtcp/specs/rtcp-statistics/spec.md), así
+  el change archivado y la spec principal coinciden. Después corré
+  openspec validate --specs --strict y openspec validate call-quality-rtcp --strict.
+  ```
+  ```
+  Hacé la task 3.5 ahora, sobre los archivos ya archivados:
+  - En openspec/specs/rtcp-statistics/spec.md, marcá las 4 observaciones (A, B, C
+    y la del DLSR sin SR) como "corregida en call-quality-rtcp", sin borrar su
+    texto.
+  - Tildá la 3.5 en openspec/changes/archive/2026-10-26-call-quality-rtcp/tasks.md.
+  - Corré openspec validate --specs --strict y mostrame el resultado.
+  Después usá la skill roomrtc-bitacora para registrar el archive del Hito 2: la
+  sincronización, los 3 requisitos acortados por el límite de 500 caracteres (sin
+  cambiar reglas), que el archive se hizo antes de la 3.5 y se completó después,
+  y el resultado de las validaciones.
+  ```
+  Spec: `openspec/changes/archive/2026-10-26-call-quality-rtcp/`:
+  - `specs/call-quality/spec.md`: 4 requisitos ADDED. Son los eventos de
+    calidad de envío y de recepción, BYE y PLI sin eventos de calidad, y el
+    formato de RTCP en el cable sin cambios.
+  - `specs/rtcp-statistics/spec.md`:
+    - 2 ADDED: pérdida por intervalo en los bloques de reporte y
+      estadísticas de recepción solo desde RTP.
+    - 5 MODIFIED: LSR y DLSR, y procesamiento de SR, RR, BYE y PLI.
+  - Ahora sincronizados en `openspec/specs/`.
+- Resultado:
+  - **`roomrtc-verify`**, con base `10520eb` (merge del PR #4, último commit
+    del Hito 1; no hay tag del hito) y el código commiteado hasta `e61fc4c`:
+    "listo para cerrar".
+    - `cargo test` → `test result: ok. 138 passed; 0 failed; 0 ignored`.
+    - `cargo clippy --all-targets` → los 2 avisos de la línea base
+      (`video_jitter_buffer.rs:268:24` y `ice/agent.rs:103:9`).
+    - `cargo fmt --all -- --check` → exit 0.
+    - De los 107 tests de la línea base no falta ninguno: `comm -23` sale
+      vacío.
+    - No hay `#[ignore]` nuevo.
+    - No se quitó ningún `assert`. El único cambio a un test existente es
+      el helper `insert_dummy_peer` (`peer.rs`), que pasó a usar
+      `..PeerInfo::new(..)`. Se comparó campo por campo con el literal
+      anterior y no cambia lo que se compara.
+    - Los criterios 2.1 a 2.9 tienen un test cada uno y los 9 pasan.
+    - `test_credentials.csv` está sin cambios.
+  - **Primer `/opsx:archive`**:
+    - Estado: 4 artefactos en `done` y tasks 22/23. Faltaba la 3.5, que dice
+      "Al archivar".
+    - El usuario eligió "Sincronizar ahora". La sync se hizo con un script
+      del scratchpad (`sync.py`), que reemplaza cada bloque MODIFIED entero
+      y agrega los ADDED al final de `## Requirements`. Resultado:
+      `call-quality/spec.md: 4 ADDED, 0 MODIFIED` y
+      `rtcp-statistics/spec.md: 2 ADDED, 5 MODIFIED`.
+    - `openspec validate --specs --strict` dio
+      `Totals: 1 passed, 1 failed (2 items)`, con 3 avisos
+      `Requirement text is very long (>500 characters)` en rtcp-statistics.
+      Antes de la sync pasaba: se comprobó con `git stash` sobre
+      `openspec/specs` y la validación dio `2 passed`.
+    - Los 3 requisitos eran MODIFIED: LSR y DLSR (704 caracteres), SR (624) y
+      RR (688). `openspec validate call-quality-rtcp --strict` no los había
+      detectado porque en el change solo controla el largo de los ADDED.
+    - Claude no archivó y preguntó cómo seguir. El usuario rechazó la
+      pregunta e interrumpió.
+  - **Segundo `/opsx:archive`**:
+    - Se comprobó que los 11 bloques del delta estaban en las specs
+      principales tal cual (`OK` en los 11) y sin encabezados de delta.
+    - El usuario eligió "Archivar ahora", con la 3.5 sin hacer y los 3 avisos
+      todavía abiertos.
+    - El change se movió a
+      `openspec/changes/archive/2026-10-26-call-quality-rtcp/`, junto con
+      `.openspec.yaml`, y `openspec list` quedó sin changes activos.
+    - **El archive se hizo antes de completar la task 3.5.**
+  - **Los 3 requisitos acortados**, sin cambiar reglas:
+    - Largos: LSR y DLSR pasó de 704 a 482, SR de 624 a 496 y RR de 688 a 492.
+    - Las 19 apariciones de SHALL siguen. Comparando las oraciones con SHALL
+      antes y después, 4 cambiaron. En esas 4 solo se quitaron paréntesis
+      explicativos o se reformuló sin cambiar el sentido.
+    - Las reglas sin SHALL siguen en el texto: entrada inexistente (R9),
+      `clock_rate` 0, RR truncado (R5), dirección desconocida y bloques
+      sobre otros SSRC.
+    - Qué se movió y adónde:
+      - Las 3 líneas "Implementación:": `process_rtcp` (ramas Sr y Rr) y
+        `compute_dlsr` ya figuraban en D1, D2 y D5 del design archivado. No se
+        agregó texto al design.
+      - `(ntp >> 16) as u32` y "1/65536 s": al THEN del escenario "LSR desde
+        el NTP del SR".
+      - El reloj de video (90 000 Hz): al THEN de "RR con un bloque". El de
+        audio (48 000 Hz) ya lo cubre `calidad_2_9`.
+      - Los campos `cumulative_lost`, `highest_seq` y `jitter_ms` del SR:
+        ya estaban en el THEN de "SR de un peer con estadísticas de video".
+      - "De una dirección que corresponde a un peer conocido" pasó a "de un
+        peer conocido". El requisito sigue diciendo que un RR de una
+        dirección desconocida no emite eventos.
+      - `EngineEvent::RtcpStats` pasó a `RtcpStats`, que es el mismo tipo.
+      - En el RR, además, "por cada bloque de reporte" pasó a "por cada
+        bloque", y "los valores del bloque: X, Y y Z tal como llegan" a
+        "X, Y y Z tal como llegan en el bloque".
+    - Tomó cuatro pasadas: la primera dejó el RR en 528, la segunda en 505, la
+      tercera en 492, y la cuarta solo reacomodó una línea de más de 100
+      caracteres.
+    - El mismo texto se aplicó en la spec principal y en el delta archivado,
+      y `diff` confirma que esos bloques son iguales en los dos archivos.
+  - **Task 3.5, completada después del archive**:
+    - En `openspec/specs/rtcp-statistics/spec.md` se agregó
+      `**Estado:** corregida en call-quality-rtcp.` debajo de las
+      Observaciones A, B y C y en la viñeta de `compute_dlsr` (DLSR sin SR).
+      El diff solo agrega líneas.
+    - `grep -c "corregida en call-quality-rtcp"` → 4.
+    - 3.5 tildada en el `tasks.md` archivado. Quedan 0 tasks sin tildar.
+  - **Validaciones**:
+    - `openspec validate --specs --strict`, después de acortar y otra vez
+      después de la 3.5 → `✓ spec/call-quality`, `✓ spec/rtcp-statistics`,
+      `Totals: 2 passed, 0 failed (2 items)`, exit 0.
+    - `openspec validate call-quality-rtcp --strict` en el repo →
+      `Unknown item 'call-quality-rtcp'`, porque el change ya estaba
+      archivado. Para validarlo, Claude copió `openspec/config.yaml`,
+      `openspec/specs/` y el change archivado a una raíz de OpenSpec temporal
+      en el scratchpad, sin tocar el repo. Ahí dio
+      `Change 'call-quality-rtcp' is valid`, exit 0.
+- Intervenciones:
+  - El usuario rechazó la pregunta de cómo resolver los 3 requisitos largos
+    y volvió a lanzar `/opsx:archive`. En la segunda corrida eligió archivar
+    antes de resolverlos y antes de la 3.5.
+  - Al pedir el acortamiento, el usuario puso el criterio: ninguna regla
+    (SHALL) cambia; solo se mueve detalle a los escenarios o al design.
+    Claude avisó que sacando solo "Implementación:" no alcanzaba (quedaban
+    576, 544 y 608 caracteres) y movió además los paréntesis explicativos.
+  - El usuario pidió aplicar el texto en
+    `openspec/changes/call-quality-rtcp/...` y validar el change por
+    nombre. Como el change ya estaba archivado, se usaron la ruta
+    `archive/2026-10-26-call-quality-rtcp/` y la raíz temporal (ver
+    Resultado).
+  - El usuario pidió hacer la 3.5 sobre los archivos ya archivados.
+- Commit / PR:
+  - Esta etapa: pendiente. Sin commitear: specs principales, change
+    movido al archivo y esta entrada.
+  - Aclaración de la entrada anterior ("Hito 2, correcciones del code
+    review"), que decía "pendiente": el commit es
+    `e61fc4c fix: hallazgos del code review del hito 2`
+    (2026-10-26 11:35:21; 14 archivos, 683 inserciones y 40 borrados).
+  - Rama `feat/calidad-h2-rtcp` sin publicar. PR pendiente.
+
 ## Mediciones
 
 ### Línea base local (paso 2)

@@ -22,7 +22,7 @@
 - [x] 3.2 Verificar las reglas de `CLAUDE.md`: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets` con los mismos 2 avisos de la línea base; `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used` exit 0; en el diff no hay `-> Result<_, String>` ni `Box<dyn Error>` nuevos; `cargo test calidad_ -- --list` con 23 nombres que coinciden con `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`; en los tests nuevos no aparecen `UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`, `thread::sleep`, `Instant::now`, `SystemTime::now` ni `Config::load`
 - [x] 3.3 Verificar el alcance: `git diff --stat v0.1.0-baseline -- src/server/` vacío; los archivos de `src/` modificados son solo los de "Impact" en `proposal.md`; los tests existentes de `src/client/rtcp/` pasan sin editarse
 - [x] 3.4 Verificar que `cargo valgrind test --lib` termina sin errores ni fugas y que `openspec validate call-quality-rtcp --strict` pasa
-- [ ] 3.5 Al archivar: en `openspec/specs/rtcp-statistics/spec.md`, marcar como "corregida en call-quality-rtcp" (sin borrar su texto) las Observaciones A, B y C y, en "Otras observaciones", la de `compute_dlsr` con DLSR distinto de 0 sin SR previo (la corrige la task 4.5); verificar con `grep -c "corregida en call-quality-rtcp"` que da 4 y que `openspec validate --specs --strict` pasa
+- [x] 3.5 Al archivar: en `openspec/specs/rtcp-statistics/spec.md`, marcar como "corregida en call-quality-rtcp" (sin borrar su texto) las Observaciones A, B y C y, en "Otras observaciones", la de `compute_dlsr` con DLSR distinto de 0 sin SR previo (la corrige la task 4.5); verificar con `grep -c "corregida en call-quality-rtcp"` que da 4 y que `openspec validate --specs --strict` pasa
 
 ## 4. Revisión del code review
 
