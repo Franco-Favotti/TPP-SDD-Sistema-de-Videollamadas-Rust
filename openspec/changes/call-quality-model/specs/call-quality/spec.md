@@ -57,6 +57,8 @@ o no numérica (R5). Los valores en el límite (RTT de 60 s, jitter de 10 s) SHA
 - **AND** una muestra con pérdida de 101 % y otra con pérdida no numérica (NaN) se rechazan con
   el error de pérdida fuera de rango
 - **AND** la conversión de jitter con `clock_rate` 0 se rechaza con el error de reloj inválido
+- **AND** una muestra con RTT de 60 s y otra con jitter de 10 s, con el resto de las métricas
+  válidas, se aceptan
 
 ### Requirement: Clasificación por la peor métrica
 El cliente SHALL clasificar una muestra válida como "Mala" si alguna métrica es mayor o igual a su

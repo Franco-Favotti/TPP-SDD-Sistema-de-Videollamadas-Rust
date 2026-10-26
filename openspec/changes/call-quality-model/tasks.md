@@ -19,10 +19,10 @@
 
 ## 3. Verificación del hito
 
-- [ ] 3.1 Borrar `.claude/fase-roja` y verificar que `cargo test` da 121 pasan (107 de la línea base + 14) y 0 fallan
-- [ ] 3.2 Verificar las reglas de `CLAUDE.md`: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets` con los mismos 2 avisos de la línea base; `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used` exit 0; `cargo test calidad_ -- --list` con 14 nombres que coinciden con `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`; en los tests nuevos no aparecen `UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`, `thread::sleep`, `Instant::now`, `SystemTime::now` ni `Config::load`
-- [ ] 3.3 Verificar el alcance: `git diff --stat v0.1.0-baseline -- src/server/` vacío; los archivos de `src/` modificados son solo `src/client/call/quality.rs`, `src/client/call/mod.rs` y `src/client/rtcp/packet.rs`; los tests existentes de `src/client/rtcp/` pasan sin editarse
-- [ ] 3.4 Verificar que `cargo valgrind test --lib` termina sin errores ni fugas y que `openspec validate call-quality-model --strict` pasa
+- [x] 3.1 Borrar `.claude/fase-roja` y verificar que `cargo test` da 121 pasan (107 de la línea base + 14) y 0 fallan
+- [x] 3.2 Verificar las reglas de `CLAUDE.md`: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets` con los mismos 2 avisos de la línea base; `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used` exit 0; `cargo test calidad_ -- --list` con 14 nombres que coinciden con `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`; en los tests nuevos no aparecen `UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`, `thread::sleep`, `Instant::now`, `SystemTime::now` ni `Config::load`
+- [x] 3.3 Verificar el alcance: `git diff --stat v0.1.0-baseline -- src/server/` vacío; los archivos de `src/` modificados son solo `src/client/call/quality.rs`, `src/client/call/mod.rs` y `src/client/rtcp/packet.rs`; los tests existentes de `src/client/rtcp/` pasan sin editarse
+- [x] 3.4 Verificar que `cargo valgrind test --lib` termina sin errores ni fugas y que `openspec validate call-quality-model --strict` pasa
 
 ## Workflow follow-up
 

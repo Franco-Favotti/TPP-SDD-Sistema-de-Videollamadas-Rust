@@ -359,28 +359,40 @@ mod tests {
 
     #[test]
     fn calidad_1_8_rechaza_muestras_invalidas() {
-        assert!(matches!(
-            QualitySample::new(1.0, 20.0, Some(-1.0)),
-            Err(QualityError::RttNegativo(_))
-        ));
-        assert!(matches!(
-            QualitySample::new(1.0, 20.0, Some(61_000.0)),
-            Err(QualityError::RttFueraDeRango(_))
-        ));
-        assert!(matches!(
-            QualitySample::new(1.0, 11_000.0, Some(100.0)),
-            Err(QualityError::JitterFueraDeRango(_))
-        ));
+        let rechazo = |loss, jitter, rtt| {
+            QualitySample::new(loss, jitter, rtt).expect_err("la muestra debía rechazarse")
+        };
+
+        let err = rechazo(1.0, 20.0, Some(-1.0));
+        assert!(matches!(err, QualityError::RttNegativo(_)));
+        assert_eq!(err.to_string(), "RTT negativo: -1 ms");
+
+        let err = rechazo(1.0, 20.0, Some(61_000.0));
+        assert!(matches!(err, QualityError::RttFueraDeRango(_)));
+        assert_eq!(err.to_string(), "RTT fuera de rango: 61000 ms");
+
+        let err = rechazo(1.0, 11_000.0, Some(100.0));
+        assert!(matches!(err, QualityError::JitterFueraDeRango(_)));
+        assert_eq!(err.to_string(), "Jitter fuera de rango: 11000 ms");
+
         // Casos adicionales: pérdida fuera de rango y reloj inválido.
-        assert!(matches!(
-            QualitySample::new(101.0, 20.0, Some(100.0)),
-            Err(QualityError::PerdidaFueraDeRango(_))
-        ));
-        assert!(matches!(
-            QualitySample::new(f64::NAN, 20.0, Some(100.0)),
-            Err(QualityError::PerdidaFueraDeRango(_))
-        ));
-        assert_eq!(jitter_ms(4050, 0), Err(QualityError::ClockRateInvalido));
+        let err = rechazo(101.0, 20.0, Some(100.0));
+        assert!(matches!(err, QualityError::PerdidaFueraDeRango(_)));
+        assert_eq!(err.to_string(), "Perdida fuera de rango: 101 %");
+
+        let err = rechazo(f64::NAN, 20.0, Some(100.0));
+        assert!(matches!(err, QualityError::PerdidaFueraDeRango(_)));
+
+        let err = jitter_ms(4050, 0).expect_err("clock_rate 0 debía rechazarse");
+        assert_eq!(err, QualityError::ClockRateInvalido);
+        assert_eq!(err.to_string(), "Clock rate invalido: 0");
+
+        // Los valores en el límite se aceptan y la muestra los conserva.
+        let s = QualitySample::new(1.0, 20.0, Some(60_000.0)).expect("RTT de 60 s aceptado");
+        assert_eq!(s.rtt_ms(), Some(60_000.0));
+        let s = QualitySample::new(1.0, 10_000.0, Some(100.0)).expect("jitter de 10 s aceptado");
+        assert_eq!(s.jitter_ms(), 10_000.0);
+        assert_eq!(s.loss_pct(), 1.0);
     }
 
     #[test]
@@ -439,6 +451,12 @@ mod tests {
             QualityLevel::Buena
         );
         assert_eq!(tracker.level(secs(5)), QualityLevel::SinDatos);
+
+        // `reset` descarta el estado: vuelve a "Sin datos" aunque haya un reporte reciente.
+        tracker.on_sample(&buena(), secs(6));
+        assert_eq!(tracker.level(secs(6)), QualityLevel::Buena);
+        tracker.reset();
+        assert_eq!(tracker.level(secs(6)), QualityLevel::SinDatos);
     }
 
     #[test]
