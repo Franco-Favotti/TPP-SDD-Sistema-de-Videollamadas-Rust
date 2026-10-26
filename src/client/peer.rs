@@ -813,9 +813,7 @@ impl PeerState {
     }
 
     pub fn get_peer_by_addr_mut(&mut self, addr: &SocketAddr) -> Option<&mut PeerInfo> {
-        self.peers
-            .values_mut()
-            .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
+        find_peer_by_addr_mut(&mut self.peers, addr)
     }
 
     /// Busca un peer que tenga registrado el SSRC especificado.
@@ -897,6 +895,16 @@ impl PeerState {
 }
 
 pub type SharedPeerState = Arc<Mutex<PeerState>>;
+
+/// Peer con esa dirección RTP o SCTP, sobre el mapa de peers (sin necesitar un `PeerState`).
+pub fn find_peer_by_addr_mut<'a>(
+    peers: &'a mut HashMap<PeerId, PeerInfo>,
+    addr: &SocketAddr,
+) -> Option<&'a mut PeerInfo> {
+    peers
+        .values_mut()
+        .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
+}
 
 pub fn create_peer_state(
     local_sdp: Sdp,

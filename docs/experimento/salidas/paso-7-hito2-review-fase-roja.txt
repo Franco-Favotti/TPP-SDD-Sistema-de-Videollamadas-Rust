@@ -1,0 +1,25 @@
+test client::thread::tests::sdes_tipico_no_emite_calidad ... ok
+
+failures:
+
+---- client::rtcp::packet::packet_tests::dlsr_cero_sin_sr_previo stdout ----
+
+thread 'client::rtcp::packet::packet_tests::dlsr_cero_sin_sr_previo' (70359) panicked at src/client/rtcp/packet.rs:387:9:
+assertion `left == right` failed
+  left: 1966080
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion stdout ----
+
+thread 'client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion' (70361) panicked at src/client/thread.rs:967:9:
+assertion failed: calidad(&events).is_empty()
+
+
+failures:
+    client::rtcp::packet::packet_tests::dlsr_cero_sin_sr_previo
+    client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

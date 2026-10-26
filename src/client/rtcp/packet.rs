@@ -207,7 +207,11 @@ pub fn now_ntp() -> u64 {
 }
 
 /// Tiempo desde la llegada del último SR hasta `now` (los dos desde el inicio de la llamada).
+/// Vale 0 si todavía no llegó ningún SR (LSR 0), como pide RFC 3550.
 pub fn compute_dlsr(stats: &RemoteRtcpStats, now: Duration) -> u32 {
+    if stats.last_sr_ntp == 0 {
+        return 0;
+    }
     let delay = now.saturating_sub(stats.last_sr_at);
     let secs = delay.as_secs();
     let subsec = delay.subsec_nanos() as u64;
@@ -367,9 +371,25 @@ mod packet_tests {
     #[test]
     fn dlsr_de_1_5_s_desde_last_sr_at() {
         let mut stats = RemoteRtcpStats::new(1000, 0, 90_000);
+        stats.last_sr_ntp = 0xBBBB_CCCC; // llegó un SR
         stats.last_sr_at = Duration::from_secs(10);
 
         assert_eq!(compute_dlsr(&stats, Duration::from_millis(11_500)), 98_304);
+    }
+
+    #[test]
+    fn dlsr_cero_sin_sr_previo() {
+        use crate::client::peer::PeerId;
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 2)), 5000);
+        let mut bob = PeerInfo::new(PeerId("bob".to_string()), addr, "bob".to_string());
+        bob.remote_stats
+            .insert(2222, RemoteRtcpStats::new(1000, 0, 90_000));
+
+        let bloques = build_reception_reports(&mut bob, Duration::from_secs(30));
+        assert_eq!(bloques[0].lsr, 0);
+        assert_eq!(bloques[0].dlsr, 0);
     }
 
     /// Bytes de `v0.1.0-baseline` para el RR de `rr_tests` y el SR de `sr_tests`, obtenidos en un

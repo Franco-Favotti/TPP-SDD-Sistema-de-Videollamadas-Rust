@@ -11,7 +11,7 @@ use crate::{
             network::NetworkPacket,
             rtp::{RtpPacket, RtpSession},
         },
-        peer::{PeerId, PeerInfo, PeerState, SharedPeerState},
+        peer::{find_peer_by_addr_mut, PeerId, PeerInfo, PeerState, SharedPeerState},
         rtcp::{
             packet::{
                 build_reception_reports, now_ntp, ReceptionReportBlock, RtcpHeader, RtcpPacket,
@@ -510,7 +510,7 @@ pub fn process_rtcp(
             }
 
             // 2) fallback por dirección
-            if let Some(peer) = peer_by_addr_mut(peers, &addr) {
+            if let Some(peer) = find_peer_by_addr_mut(peers, &addr) {
                 peer.is_active = false;
                 out.bye_peer = Some(peer.id.clone());
                 // si tenía algún ssrc conocido, avisamos el primero (si existe)
@@ -523,7 +523,7 @@ pub fn process_rtcp(
         RtcpPacket::Sr(sr) => {
             // Solo el RTP crea entradas: el SR actualiza el LSR de una que ya existe (R9).
             let Some(stats) =
-                peer_by_addr_mut(peers, &addr).and_then(|p| p.remote_stats.get_mut(&sr.ssrc))
+                find_peer_by_addr_mut(peers, &addr).and_then(|p| p.remote_stats.get_mut(&sr.ssrc))
             else {
                 return out;
             };
@@ -545,7 +545,7 @@ pub fn process_rtcp(
         RtcpPacket::Rr(rr) => {
             // RR truncado o con report_count mayor a los bloques presentes: se descarta (R5).
             if usize::from(rr.header.report_count) != rr.reports.len()
-                || peer_by_addr_mut(peers, &addr).is_none()
+                || find_peer_by_addr_mut(peers, &addr).is_none()
             {
                 return out;
             }
@@ -607,24 +607,25 @@ fn media_of_clock_rate(clock_rate: u32) -> RtcpMediaKind {
     }
 }
 
-/// Peer con esa dirección RTP o SCTP, como `PeerState::get_peer_by_addr_mut`.
-fn peer_by_addr_mut<'a>(
-    peers: &'a mut HashMap<PeerId, PeerInfo>,
-    addr: &SocketAddr,
-) -> Option<&'a mut PeerInfo> {
-    peers
-        .values_mut()
-        .find(|p| p.remote_addr == *addr || p.sctp_remote_addr == Some(*addr))
-}
-
 /// Bloques del reporte de recepción para un peer y sus eventos de calidad de sentido recepción.
+///
+/// Solo emite eventos para los SSRC que recibieron RTP desde el reporte anterior: si el par se
+/// cae sin BYE, las muestras dejan de llegar y el indicador pasa a "Sin datos" (R7).
 pub fn reception_report(
     peer: &mut PeerInfo,
     now: Duration,
 ) -> (Vec<ReceptionReportBlock>, Vec<EngineEvent>) {
+    // Antes de armar los bloques, que actualizan `received_prior`.
+    let with_new_rtp: Vec<u32> = peer
+        .remote_stats
+        .iter()
+        .filter(|(_, stats)| stats.packets_received != stats.received_prior)
+        .map(|(ssrc, _)| *ssrc)
+        .collect();
     let blocks = build_reception_reports(peer, now);
     let events = blocks
         .iter()
+        .filter(|block| with_new_rtp.contains(&block.ssrc))
         .filter_map(|block| {
             let clock_rate = peer.remote_stats.get(&block.ssrc)?.clock_rate;
             let jitter = jitter_ms(block.jitter, clock_rate).ok()?;
@@ -658,6 +659,12 @@ pub fn rtcp_handler_thread(
         };
         let packet = RtcpPacket::from_bytes(&data, &logger);
         match &packet {
+            RtcpPacket::Sr(sr) => logger.info(format!(
+                "[RTCP] SR recibido de {} (ssrc {}, NTP compacto {:#010x})",
+                addr,
+                sr.ssrc,
+                (sr.sender_info.ntp_timestamp >> 16) as u32
+            )),
             RtcpPacket::Bye(bye) => logger.info(format!(
                 "[RTCP] BYE recibido desde {:?} (ssrc {})",
                 addr, bye.ssrc
@@ -683,14 +690,6 @@ pub fn rtcp_handler_thread(
         };
 
         for event in outcome.events {
-            if let EngineEvent::RtcpStats(stats) = &event {
-                if stats.source == RtcpSource::Sr {
-                    logger.info(format!(
-                        "[RTCP] SR recibido de {}: jitter ~ {:.2} ms, lost={}, highest_seq={}",
-                        addr, stats.jitter_ms, stats.cumulative_lost, stats.highest_seq,
-                    ));
-                }
-            }
             let _ = event_tx.send(event);
         }
         if outcome.force_keyframe {
@@ -958,6 +957,32 @@ mod tests {
         assert!(cerca(q[0].sample.loss_pct(), perdida, 1e-6));
         assert!(cerca(q[0].sample.jitter_ms(), 45.0, 1e-6));
         assert_eq!(q[0].sample.rtt_ms(), None);
+
+        // Bob se cae sin BYE: sin RTP nuevo, el bloque sigue pero no hay muestra (R7).
+        let (blocks, events) =
+            reception_report(bob(&mut peers), ctx().now + Duration::from_secs(1));
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].ssrc, SSRC_BOB);
+        assert!(calidad(&events).is_empty());
+    }
+
+    #[test]
+    fn sdes_tipico_no_emite_calidad() {
+        // SDES (202) de un chunk con CNAME "bob@192.168.1.2"; `RtcpPacket::from_bytes` parsea los
+        // tipos desconocidos con `RrPacket::from_bytes`.
+        let mut bytes = vec![0x81, 202, 0x00, 0x06];
+        bytes.extend_from_slice(&SSRC_BOB.to_be_bytes());
+        bytes.extend_from_slice(&[1, 15]);
+        bytes.extend_from_slice(b"bob@192.168.1.2");
+        bytes.extend_from_slice(&[0, 0, 0]); // fin de items y relleno a 32 bits
+        assert_eq!(bytes.len(), 28);
+
+        let mut peers = peers_con_bob();
+        let sdes = RtcpPacket::Rr(RrPacket::from_bytes(&bytes));
+        let out = process_rtcp(&sdes, bob_addr(), &mut peers, &ctx());
+
+        assert!(out.events.is_empty());
+        assert!(bob(&mut peers).remote_stats.is_empty());
     }
 
     #[test]

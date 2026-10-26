@@ -3040,6 +3040,176 @@
   - Rama sin publicar (`git ls-remote --heads origin feat/calidad-h2-rtcp`
     sale vacío). PR pendiente. Esta entrada queda sin commitear.
 
+### 2026-10-26 · Paso 7 · Hito 2, correcciones del code review
+- Pedido: correr `/code-review` sobre la rama del Hito 2, verificar cada uno de
+  los 7 hallazgos contra el código y clasificarlos. Corregir en este change los
+  hallazgos 1, 2, 5 y 6, pasando primero por OpenSpec y por una fase roja, y
+  documentar el 3, el 4 y el 7.
+- Prompt o spec: tres prompts, en orden. El primero fue el comando, sin
+  argumentos (corrió en segundo plano):
+  ```
+  /code-review
+  ```
+  ```
+  Clasificación del code review (verificá cada punto contra el código antes de actuar):
+  - Arreglar ahora: 1, 2, 5 y 6.
+  - 3: verificá si con la cámara apagada el cliente igual manda RTP de video
+    (frames negros). Si es así, alcanza con documentarlo; si no, avisame.
+  - 4: dejarlo (riesgo documentado). Verificá con un test que un SDES típico no
+    genera CallQuality.
+  - 7: no aplica; con la opción (a) hay un tracker por sentido y por medio, así
+    que cada uno recibe una muestra por segundo. Anotalo para el Hito 3.
+
+  1. /opsx:update call-quality-rtcp:
+     - Sentido recepción (2.5): sin RTP nuevo en el intervalo, reception_report no
+       emite CallQuality (así R7 lleva a "Sin datos" a los 5 s si el par se cae).
+       Agregalo al escenario 2.5 y al 2.5 de test_aceptacion_calidad.md.
+     - LSR y DLSR: si no llegó ningún SR (LSR 0), el DLSR vale 0 (RFC 3550).
+       Agregalo al escenario de DLSR y marcá en la tarea 3.5 que la observación del
+       DLSR también queda corregida.
+     - Tasks nuevas, en un grupo 4: tests que reproduzcan 1 y 2, los arreglos de 1,
+       2, 5 y 6, y el test del SDES.
+  2. Agregá primero los casos que reproducen 1 y 2 y mostrame que fallan.
+  3. Después corregí 1, 2, 5 y 6 y mostrame cargo test (todo en verde) y Clippy.
+  Al final: openspec validate call-quality-rtcp --strict y /opsx:verify.
+  ```
+  ```
+  Acepto el ajuste de dlsr_de_1_5_s (con LSR real) y los riesgos documentados de
+  RTT sin cámara física y en audio. La sugerencia de get_peer_by_addr la dejamos:
+  anotala como mejora posible fuera de alcance. Corré cargo valgrind test --lib y
+  guardá la salida. Después usá la skill roomrtc-bitacora para registrar el code
+  review del Hito 2: la tabla de los 7 hallazgos con su verificación y
+  clasificación (7 fue un falso positivo detectado gracias a la decisión (a) del
+  explore), la fase roja de 1 y 2, los arreglos, el ajuste de dlsr_de_1_5_s, el
+  test del SDES, el /opsx:verify final y que 138 tests pasan.
+  ```
+  Spec: `openspec/changes/call-quality-rtcp/`, revisado con `/opsx:update`:
+  - `specs/call-quality/spec.md`, "Evento de calidad del sentido recepción":
+    solo emite para los bloques con RTP nuevo desde el reporte anterior. El
+    escenario 2.5 suma una segunda llamada sin RTP nuevo: el bloque sigue y no
+    hay evento.
+  - `specs/rtcp-statistics/spec.md`, "LSR y DLSR de cada bloque de reporte":
+    con `last_sr_ntp` 0, `dlsr` vale 0 (RFC 3550). Escenario nuevo "DLSR 0 sin
+    SR previo". El GIVEN de "DLSR de 1,5 s" pasa a decir que llegó un SR
+    (`last_sr_ntp` distinto de 0).
+  - `design.md`:
+    - D1: `find_peer_by_addr_mut` en `peer.rs`, y log del SR desde el
+      paquete.
+    - D2: guarda de LSR 0 en `compute_dlsr`.
+    - D6: emitir solo con `packets_received != received_prior`, más la nota
+      del hallazgo 7 para el Hito 3.
+    - D7: los tests nuevos.
+    - Riesgos: cámara apagada, sin cámara física y SDES.
+    - Non-Goals: unificar `get_peer_by_addr`.
+  - `proposal.md`: las dos reglas nuevas y la revisión del code review.
+  - `tasks.md`:
+    - La 3.5 suma la observación del DLSR de "Otras observaciones" (el
+      `grep -c` pasa a dar 4).
+    - Grupo nuevo "4. Revisión del code review" (4.1 a 4.8).
+  - `docs/feature/test_aceptacion_calidad.md`, criterio 2.5: sin RTP nuevo, el
+    bloque se sigue enviando pero no hay evento de calidad.
+- Resultado:
+  - `/code-review` informó 7 hallazgos sobre el diff del Hito 2. El reviewer
+    no compiló ni corrió nada. Claude verificó cada uno contra el código antes
+    de actuar:
+
+    | # | Hallazgo | Verificación | Decisión |
+    |---|---|---|---|
+    | 1 | `reception_report` emite `CallQuality` de recepción cada segundo aunque no llegue RTP, y R7 nunca lleva a "Sin datos" si el par se cae sin BYE | Confirmado: con las stats congeladas, `interval_fraction_lost(0, 0)` da 0 y se emite "pérdida 0 %" cada segundo (`thread.rs`, `reception_report`) | Corregido |
+    | 2 | `compute_dlsr` da DLSR distinto de 0 sin SR previo, porque `last_sr_at` arranca en `Duration::ZERO` | Confirmado: con LSR 0, el DLSR es el tiempo desde `call_start` (`packet.rs`, `compute_dlsr`) | Corregido |
+    | 3 | Sin RTT de envío para el audio ni para el video con la cámara apagada | Video: con la cámara apagada, `camera.rs` manda `black_frame_data` al encoder, así que sale RTP de video y el par acepta el SR. Audio: el SR sale solo con el SSRC de video, así que el audio siempre va con LSR 0 (ya figuraba en Riesgos). Sin cámara física, `start_camera` devuelve `Err` y no sale RTP de video | Documentado en Riesgos; el usuario acepta los casos sin cámara física y de audio |
+    | 4 | Los tipos RTCP desconocidos (SDES, APP, XR) se parsean como RR | Confirmado en `RtcpPacket::from_bytes`; ya estaba en Riesgos | Riesgo documentado, más el test `sdes_tipico_no_emite_calidad` |
+    | 5 | `peer_by_addr_mut` (`thread.rs`) copia `PeerState::get_peer_by_addr_mut` (`peer.rs`) | Confirmado: copia literal | Corregido |
+    | 6 | El log del SR se arma desde los `RtcpStats` emitidos, así que un SR sin evento no se loguea | Confirmado: el log dependía de `source == Sr` | Corregido |
+    | 7 | Unas 4 muestras por segundo hacen que la histéresis de R6 dependa de la cantidad de streams | No aplica: con la opción (a), hay un tracker por sentido y por medio y cada uno recibe una muestra por segundo | Falso positivo; anotado en D6 para el Hito 3 |
+
+  - `/opsx:update`: la primera corrida de
+    `openspec validate call-quality-rtcp --strict` dio exit 1 con
+    `[WARNING] call-quality/spec.md: ADDED "Evento de calidad del sentido recepción": Requirement text is very long (>500 characters)`.
+    Claude movió la justificación de R7 al escenario y a D6, y la segunda
+    corrida dio `Change 'call-quality-rtcp' is valid`.
+  - Tasks 4.1 a 4.3, fase roja (sin `.claude/fase-roja`):
+    - Primera corrida: `test result: FAILED. 1 passed; 3 failed`. También
+      falló `sdes_tipico_no_emite_calidad`, por un error de Claude al contar
+      bytes en el test (`left: 32` / `right: 28`): el relleno del chunk eran
+      3 ceros, no 7. Se corrigió el test, no el código.
+    - Segunda corrida: `test result: FAILED. 2 passed; 2 failed`:
+      - `dlsr_cero_sin_sr_previo`: `left: 1966080` / `right: 0` (30 s ×
+        65 536; hallazgo 2).
+      - `calidad_2_5_reporte_propio_emite_calidad_de_recepcion`:
+        `assertion failed: calidad(&events).is_empty()` (hallazgo 1).
+      - `sdes_tipico_no_emite_calidad` pasa desde el principio: el SDES de 28
+        bytes no completa un bloque de 24, el `report_count` no coincide y
+        `process_rtcp` lo descarta.
+    - Salida: `docs/experimento/salidas/paso-7-hito2-review-fase-roja.txt`.
+  - Tasks 4.4 a 4.7:
+    - Hallazgo 1: `reception_report` anota, antes de
+      `build_reception_reports`, qué SSRC tienen
+      `packets_received != received_prior` y solo emite eventos para esos. El
+      bloque se sigue mandando en el RR, así que el cable no cambia.
+    - Hallazgo 2: `compute_dlsr` devuelve 0 si `last_sr_ntp` es 0.
+    - Hallazgo 5: la función libre `find_peer_by_addr_mut` (`peer.rs`) la usan
+      `PeerState::get_peer_by_addr_mut` y `process_rtcp`. Se borró
+      `peer_by_addr_mut` de `thread.rs`.
+    - Hallazgo 6: `rtcp_handler_thread` loguea
+      `[RTCP] SR recibido de {addr} (ssrc …, NTP compacto …)` desde el paquete,
+      en el mismo `match` que BYE y PLI. Se sacó el log que salía de los
+      eventos.
+  - Ajuste de `dlsr_de_1_5_s_desde_last_sr_at`: con el arreglo del hallazgo 2,
+    el test falló, porque su fixture fijaba solo `last_sr_at` y dejaba LSR en 0
+    (ahora significa "no llegó ningún SR"). Claude comprobó que el test no está
+    en la línea base: `git show v0.1.0-baseline:src/client/rtcp/packet.rs` no
+    lo tiene, y lo agregó `606f8fc` en este change. Por eso no lo cubre la
+    regla 3. Le agregó `last_sr_ntp = 0xBBBB_CCCC` y ajustó el GIVEN de
+    su escenario. El usuario aceptó el ajuste.
+  - Task 4.8 y verificación final:
+    - `cargo test` → `test result: ok. 138 passed; 0 failed` (136 + 2:
+      `dlsr_cero_sin_sr_previo` y `sdes_tipico_no_emite_calidad`). Salida:
+      `docs/experimento/salidas/paso-7-hito2-review-cargo-test.txt`.
+    - `cargo clippy --all-targets` → los 2 avisos de la línea base
+      (`sort_by_key` e iterar sobre los valores del mapa). Salida:
+      `docs/experimento/salidas/paso-7-hito2-review-cargo-clippy.txt`.
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+    - `cargo fmt --all -- --check` → exit 0.
+    - `cargo test calidad_ -- --list` → 23 nombres.
+    - `git diff --stat v0.1.0-baseline -- src/server/` → vacío.
+    - `cargo valgrind test --lib` → exit 0,
+      `test result: ok. 138 passed; 0 failed`, sin errores ni fugas
+      informados. Salida:
+      `docs/experimento/salidas/paso-7-hito2-review-cargo-valgrind.txt`.
+    - `openspec validate call-quality-rtcp --strict` → válido.
+  - `/opsx:verify` final:
+    - Tasks: 22/23. La única pendiente es la 3.5, que por diseño se hace en el
+      archive. Es el único CRITICAL.
+    - Los 9 requisitos están implementados y los 22 escenarios tienen test.
+      Sin warnings.
+    - 1 sugerencia: `PeerState::get_peer_by_addr` (la versión inmutable)
+      conserva su propia copia de la regla de dirección. Queda anotada en los
+      Non-Goals de `design.md` como mejora posible fuera de alcance.
+  - Archivos de `src/` modificados en esta etapa: `peer.rs`, `rtcp/packet.rs` y
+    `thread.rs`, todos dentro de "Impact" de `proposal.md`.
+- Intervenciones:
+  - El usuario clasificó los 7 hallazgos y pidió verificar el 3 y el 4 antes
+    de decidir.
+  - **El hallazgo 7 fue un falso positivo**, detectado gracias a la decisión
+    (a) del explore del Hito 2: un evento por bloque y un `QualityTracker` por
+    sentido y por medio. El reviewer contó las muestras de todos los streams
+    juntos (unas 4 por segundo). Con un tracker por sentido y por medio, cada
+    uno recibe una muestra por segundo, y los "3 reportes seguidos" de R6
+    siguen contando reportes.
+  - En el hallazgo 3, Claude avisó que hay dos casos que la cámara apagada no
+    explica: sin cámara física no hay RTP de video ni RTT de envío, y el audio
+    nunca tiene LSR. El usuario los aceptó como riesgos documentados.
+  - El usuario aceptó el ajuste de `dlsr_de_1_5_s_desde_last_sr_at` y pidió
+    dejar la sugerencia de `get_peer_by_addr` como mejora fuera de alcance.
+  - La validación estricta obligó a acortar el requisito de recepción (ver
+    Resultado).
+  - Claude guardó primero las salidas como `paso-8-…` y las renombró a
+    `paso-7-…` antes de registrar la etapa, porque el Hito 2 es el paso 7.
+- Commit / PR: pendiente (sin commit). Rama `feat/calidad-h2-rtcp`, sin
+  publicar.
+
 ## Mediciones
 
 ### Línea base local (paso 2)

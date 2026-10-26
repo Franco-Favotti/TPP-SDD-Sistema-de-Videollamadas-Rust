@@ -22,7 +22,18 @@
 - [x] 3.2 Verificar las reglas de `CLAUDE.md`: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets` con los mismos 2 avisos de la línea base; `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used` exit 0; en el diff no hay `-> Result<_, String>` ni `Box<dyn Error>` nuevos; `cargo test calidad_ -- --list` con 23 nombres que coinciden con `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`; en los tests nuevos no aparecen `UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`, `thread::sleep`, `Instant::now`, `SystemTime::now` ni `Config::load`
 - [x] 3.3 Verificar el alcance: `git diff --stat v0.1.0-baseline -- src/server/` vacío; los archivos de `src/` modificados son solo los de "Impact" en `proposal.md`; los tests existentes de `src/client/rtcp/` pasan sin editarse
 - [x] 3.4 Verificar que `cargo valgrind test --lib` termina sin errores ni fugas y que `openspec validate call-quality-rtcp --strict` pasa
-- [ ] 3.5 Al archivar: en `openspec/specs/rtcp-statistics/spec.md`, marcar las Observaciones A, B y C como "corregida en call-quality-rtcp" (sin borrar su texto); verificar con `grep -c "corregida en call-quality-rtcp"` que da 3 y que `openspec validate --specs --strict` pasa
+- [ ] 3.5 Al archivar: en `openspec/specs/rtcp-statistics/spec.md`, marcar como "corregida en call-quality-rtcp" (sin borrar su texto) las Observaciones A, B y C y, en "Otras observaciones", la de `compute_dlsr` con DLSR distinto de 0 sin SR previo (la corrige la task 4.5); verificar con `grep -c "corregida en call-quality-rtcp"` que da 4 y que `openspec validate --specs --strict` pasa
+
+## 4. Revisión del code review
+
+- [x] 4.1 Tests que reproducen los hallazgos 1 y 2 (fase roja): en `calidad_2_5`, una segunda llamada a `reception_report` sin RTP nuevo de bob devuelve el bloque de 2222 y ningún `CallQuality`; en el módulo de tests de `packet.rs`, `dlsr_cero_sin_sr_previo` (escenario "DLSR 0 sin SR previo": `last_sr_ntp` 0, bloque armado a los 30 s, `lsr` y `dlsr` 0). Verificar que los dos fallan
+- [x] 4.2 Test del hallazgo 4 (riesgo documentado): `sdes_tipico_no_emite_calidad` en `thread.rs`, con los bytes de un SDES (tipo 202) de un chunk con un CNAME parseados con `RrPacket::from_bytes` y procesados con `process_rtcp`; no emite eventos. Pasa desde el principio y así se registra
+- [x] 4.3 Registrar la fase roja de 4.1 y 4.2 en `docs/experimento/salidas/`
+- [x] 4.4 Hallazgo 1: `reception_report` emite `CallQuality` solo para las entradas con `packets_received != received_prior` antes de armar los bloques (D6). Verificar que pasa `calidad_2_5`
+- [x] 4.5 Hallazgo 2: `compute_dlsr` devuelve 0 si `last_sr_ntp` es 0 (D2). Verificar que pasa `dlsr_cero_sin_sr_previo` y siguen pasando `dlsr_de_1_5_s_desde_last_sr_at` y `calidad_2_8`
+- [x] 4.6 Hallazgo 5: mover la búsqueda por dirección a `find_peer_by_addr_mut` en `peer.rs`, que usan `PeerState::get_peer_by_addr_mut` y `process_rtcp`; borrar `peer_by_addr_mut` de `thread.rs` (D1)
+- [x] 4.7 Hallazgo 6: loguear "SR recibido" desde el paquete en el `match` previo al lock de `rtcp_handler_thread`, y sacar el log que se arma desde los eventos (D1)
+- [x] 4.8 Verificar: `cargo test` da 138 pasan (136 + 2) y 0 fallan; `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets` con los 2 avisos de la línea base; `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used` exit 0; `openspec validate call-quality-rtcp --strict` pasa
 
 ## Workflow follow-up
 

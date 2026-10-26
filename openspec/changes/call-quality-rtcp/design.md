@@ -32,6 +32,9 @@ Ver `proposal.md` (Why) y los deltas de `specs/`. Estado actual relevante:
 - Consumir `EngineEvent::CallQuality` en la UI (`QualityPanel`, Hito 3).
 - Corregir el parser de RTCP (ver Riesgos) o `advance_timestamp`.
 - Cambiar `last_seen` o `first_arrival` a `Duration` (opción B del explore, descartada).
+- Unificar `PeerState::get_peer_by_addr` (versión inmutable, `peer.rs`), que conserva su propia
+  copia de la regla de dirección; el hallazgo 5 solo cubre la versión `_mut`. Mejora posible: un
+  método `PeerInfo::has_addr` que usen las dos (sugerencia del `/opsx:verify`, fuera de alcance).
 
 ## Decisions
 
@@ -58,7 +61,14 @@ pub fn process_rtcp(packet: &RtcpPacket, addr: SocketAddr,
 El hilo: `from_bytes` → lock → `process_rtcp(&pkt, addr, &mut state.peers, &ctx)` → si
 `bye_peer`, `last_seen = Instant::now()` → unlock → envía `events` → si `force_keyframe`,
 `store(true)`. La búsqueda por dirección y por SSRC se hace sobre el mapa (lo que hoy hacen
-`get_peer_by_addr_mut` y el `find` del BYE).
+`get_peer_by_addr_mut` y el `find` del BYE). La regla de búsqueda por dirección vive en una sola
+función libre de `peer.rs`, `find_peer_by_addr_mut(&mut HashMap<PeerId, PeerInfo>, &SocketAddr)`,
+que usan `process_rtcp` y `PeerState::get_peer_by_addr_mut` (hallazgo 5 del code review: había
+dos copias).
+
+El log "SR recibido" sale del paquete en `rtcp_handler_thread`, en el mismo `match` previo al lock
+que loguea BYE y PLI (dirección, SSRC emisor y NTP compacto), y no de los eventos emitidos: así se
+loguea todo SR recibido, aunque no emita `RtcpStats` (hallazgo 6 del code review).
 
 Alternativas descartadas: recibir `&mut PeerInfo` (el BYE busca entre todos los peers por SSRC);
 recibir `&mut PeerState` (no se puede construir sin sockets); un constructor de test de
@@ -72,7 +82,9 @@ recibir `&mut PeerState` (no se puede construir sin sockets); un constructor de 
   que guardó el handler.
 - `RemoteRtcpStats.last_sr_arrival: Instant` pasa a `last_sr_at: Duration`, y
   `compute_dlsr(stats, now: Duration)` devuelve `now.saturating_sub(last_sr_at)` en 1/65536 s,
-  saturado a `u32::MAX`.
+  saturado a `u32::MAX`, y 0 si `last_sr_ntp` es 0 (nunca llegó un SR; RFC 3550). Sin esa guarda,
+  `last_sr_at` arranca en `Duration::ZERO` y el DLSR sería el tiempo desde `call_start` (hallazgo 2
+  del code review).
 - `process_rtcp` no toca `last_seen`: devuelve `bye_peer` y el hilo lo actualiza con
   `Instant::now()` (solo lo usa `cleanup_inactive`).
 - **Excepción a la regla 4 (opción A):** `PeerInfo::new` y `RemoteRtcpStats::new` crean
@@ -163,11 +175,20 @@ EngineEvent::CallQuality(CallQualityEvent)
   `CallQuality` (sí su `RtcpStats`). Así una muestra fuera de rango nunca llega a la UI.
 - Recepción: `reception_report(peer: &mut PeerInfo, now) -> (Vec<ReceptionReportBlock>,
   Vec<EngineEvent>)` en `thread.rs` llama a `build_reception_reports` y arma un evento por bloque
-  con el `clock_rate` de la entrada (48 000 → Audio, otro → Video) y RTT `None`. Queda en
+  con el `clock_rate` de la entrada (48 000 → Audio, otro → Video) y RTT `None`, solo para las
+  entradas que recibieron RTP desde el reporte anterior. Antes de llamar a
+  `build_reception_reports` (que actualiza `received_prior`), anota qué entradas tienen
+  `packets_received != received_prior`; los bloques de las demás se envían igual pero no emiten
+  evento. Sin esto, un par que se cae sin BYE deja las estadísticas congeladas y cada segundo sale
+  una muestra con pérdida 0 %, así que R7 nunca lleva a "Sin datos" (hallazgo 1 del code review).
+  Queda en
   `thread.rs` y no en `rtcp/packet.rs` para que `rtcp/` no dependa de `call/`.
 - Un evento por bloque (opción a del explore). **Impacto en el Hito 3:** `QualityPanel` mantiene un
   `QualityTracker` por sentido y por medio y los combina con `peor()`; con un tracker por sentido,
-  las muestras alternadas de audio y video romperían la histéresis de R6.
+  las muestras alternadas de audio y video romperían la histéresis de R6. El code review (hallazgo
+  7) contó unas 4 muestras por segundo en total; con un tracker por sentido y por medio, cada uno
+  recibe una por segundo y los "3 reportes seguidos" de R6 siguen contando reportes. No aplica
+  mientras el Hito 3 respete esta estructura.
 - La conversión de jitter de las ramas Sr y Rr usa `quality::jitter_ms` (guarda de `clock_rate`
   0, hallazgo 5 del Hito 1); las tres copias de `thread.rs` desaparecen. En la rama Sr, un
   `clock_rate` 0 no emite `RtcpStats`.
@@ -191,15 +212,27 @@ EngineEvent::CallQuality(CallQualityEvent)
   temporal sobre ese tag (fuera del árbol de trabajo, que no se toca). Es una regresión: pasa desde
   la fase roja, y así se registra.
 - Comparaciones de `f64` con tolerancia (`clippy::float_cmp`).
+- Revisión del code review (tasks del grupo 4): `calidad_2_5` suma una segunda llamada a
+  `reception_report` sin RTP nuevo; `dlsr_cero_sin_sr_previo` (`packet.rs`) cubre el escenario
+  "DLSR 0 sin SR previo"; `sdes_tipico_no_emite_calidad` (`thread.rs`) parsea un SDES con un
+  CNAME (tipo 202) con `RrPacket::from_bytes`, que es lo que hace `RtcpPacket::from_bytes` con un
+  tipo desconocido, y verifica que `process_rtcp` no emite eventos. Los dos últimos no llevan
+  prefijo `calidad_` porque no son criterios de `test_aceptacion_calidad.md`.
 
 ## Risks / Trade-offs
 
 - [Los bloques sobre nuestro audio llegan con LSR 0, porque nuestro SR sale con el SSRC de video y
   el par solo guarda LSR en esa entrada] → El RTT de audio es "sin dato" (R4) y no baja el nivel;
-  el de video sí se mide. Se acepta.
+  el de video sí se mide. Se acepta. Con la cámara apagada el cliente sigue enviando RTP de video
+  (frames negros, `camera.rs`), así que el par tiene la entrada de nuestro SSRC de video, acepta
+  el SR y el RTT de video se mide igual (hallazgo 3 del code review). Si no hay cámara física,
+  `start_camera` falla, no sale RTP de video, el par descarta nuestros SR y nuestro RTT de envío
+  es siempre "sin dato"; también se acepta.
 - [`RtcpPacket::from_bytes` interpreta un tipo desconocido (por ejemplo SDES, 202) como RR y puede
   producir bloques basura] → Fuera de alcance (formato y parser sin cambios). Mitigación parcial:
-  el filtro por SSRC local y la validación de R5.
+  el filtro por SSRC local y la validación de R5. Un SDES típico (un CNAME) no alcanza a formar un
+  bloque de 24 bytes y su `report_count` no coincide, así que se descarta;
+  `sdes_tipico_no_emite_calidad` lo verifica (hallazgo 4 del code review).
 - [El parser no extiende el signo de los 24 bits de `cumulative_lost`] → Fuera de alcance; el
   indicador no usa `cumulative_lost`.
 - [Un SR que llega antes del primer RTP ya no crea la entrada, así que ese LSR se pierde] → Se

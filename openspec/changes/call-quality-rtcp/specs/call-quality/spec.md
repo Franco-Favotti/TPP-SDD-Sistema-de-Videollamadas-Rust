@@ -26,14 +26,16 @@ jitter en ms con el reloj de ese medio (R14) y el RTT en ms desde LSR, DLSR y la
 - **THEN** el evento de calidad de sentido envío tiene medio audio y jitter 45 ms
 
 ### Requirement: Evento de calidad del sentido recepción
-Al armar el reporte de recepción periódico, el cliente SHALL emitir, por cada bloque, un evento de
-calidad de sentido recepción con el medio del SSRC remoto, la pérdida en % y el jitter en ms con
-el reloj de esas estadísticas, tomados del mismo bloque, y RTT "sin dato".
+Al armar el reporte de recepción periódico, el cliente SHALL emitir, por cada bloque cuyo SSRC
+recibió RTP nuevo desde el reporte anterior, un evento de calidad de sentido recepción con el medio
+del SSRC remoto, la pérdida en % y el jitter en ms con el reloj de esas estadísticas, tomados del
+mismo bloque, y RTT "sin dato". Un bloque sin RTP nuevo SHALL no emitir evento de calidad (R7).
 
 #### Scenario: calidad_2_5_reporte_propio_emite_calidad_de_recepcion
 - **GIVEN** estadísticas de recepción de bob para su SSRC de video 2222
 - **WHEN** se llama a `reception_report` para bob
 - **THEN** se emite un evento de calidad de sentido recepción y medio video con la pérdida y el jitter del bloque armado y RTT "sin dato"
+- **AND** si se vuelve a llamar sin que llegue RTP nuevo de bob (por ejemplo, porque se cayó sin BYE), el reporte sigue teniendo el bloque de 2222 y no se emite ningún evento de calidad, así el indicador pasa a "Sin datos" a los 5 s
 
 ### Requirement: BYE y PLI sin eventos de calidad
 El procesamiento de BYE y PLI SHALL seguir como en la línea base (R12): el BYE emite el evento

@@ -18,7 +18,9 @@ sockets ni hilos en los tests, para que el Hito 3 solo tenga que mostrarlo.
 - Nueva variante `EngineEvent::CallQuality`, una por bloque de reporte, con sentido (`Envio` o
   `Recepcion`), medio (audio o video), pérdida en %, jitter en ms y RTT opcional en ms:
   - `Envio`: por cada bloque del RR del par sobre uno de nuestros SSRC, con RTT desde LSR y DLSR.
-  - `Recepcion`: por cada bloque de nuestro reporte de recepción de cada segundo, con RTT `None`.
+  - `Recepcion`: por cada bloque de nuestro reporte de recepción de cada segundo cuyo SSRC recibió
+    RTP en el intervalo, con RTT `None`. Sin RTP nuevo no hay evento, para que R7 pase a "Sin
+    datos" si el par se cae sin BYE.
 - El jitter se convierte con `quality::jitter_ms` según el SSRC local al que se refiere el bloque:
   90 kHz para video y 48 kHz para audio (R14).
 - Los bloques de un RR que no se refieren a nuestros SSRC se filtran y no emiten eventos. Un RR
@@ -30,7 +32,10 @@ sockets ni hilos en los tests, para que el Hito 3 solo tenga que mostrarlo.
   calcula `fraction_lost` por intervalo con `interval_fraction_lost`, guardando `expected_prior` y
   `received_prior` en `RemoteRtcpStats` (R8). Se elimina `calc_fraction_lost`.
 - El reloj del motor RTCP es `Duration` desde un `call_start` compartido por los dos hilos RTCP;
-  `last_sr_arrival: Instant` pasa a `last_sr_at: Duration` y `compute_dlsr` recibe `now`.
+  `last_sr_arrival: Instant` pasa a `last_sr_at: Duration` y `compute_dlsr` recibe `now`. Sin SR
+  recibido (LSR 0), el DLSR vale 0 (RFC 3550).
+- La búsqueda de peer por dirección queda en una sola función de `peer.rs`, y el log del SR
+  recibido sale del paquete y no de los eventos (revisión del code review).
 - `RemoteRtcpStats::new` y `PeerInfo::new` reemplazan los literales de struct repetidos. Se borra
   `rtp_handler_thread` (`thread.rs`), que no tiene llamadores.
 - Sin cambios: el manejo de BYE y PLI, el formato de RTCP en el cable, `src/server/` y la UI

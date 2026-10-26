@@ -36,7 +36,7 @@ esa entrada `last_sr_ntp = (ntp >> 16) as u32` (NTP compacto, en 1/65536 s) y `l
 instante de llegada medido como `Duration` desde el inicio de la llamada (`call_start`). Si la
 entrada no existe, no guarda nada (R9). Cada bloque de reporte SHALL llevar `lsr = last_sr_ntp` y
 `dlsr` = tiempo desde `last_sr_at` hasta el momento de armar el bloque, en 1/65536 s, saturado a
-`u32::MAX`.
+`u32::MAX`. Si todavía no llegó ningún SR (`last_sr_ntp` 0), `dlsr` SHALL valer 0 (RFC 3550).
 
 Implementación: `process_rtcp`, rama `RtcpPacket::Sr` (`src/client/thread.rs`), y `compute_dlsr`
 (`src/client/rtcp/packet.rs`).
@@ -48,9 +48,14 @@ Implementación: `process_rtcp`, rama `RtcpPacket::Sr` (`src/client/thread.rs`),
 - **THEN** `last_sr_ntp` de la entrada 2222 vale `0xBBBB_CCCC`
 
 #### Scenario: DLSR de 1,5 s
-- **GIVEN** una entrada con `last_sr_at` de 10 s desde `call_start`
+- **GIVEN** una entrada con un SR recibido (`last_sr_ntp` distinto de 0) y `last_sr_at` de 10 s desde `call_start`
 - **WHEN** se arma su bloque de reporte a los 11,5 s desde `call_start`
 - **THEN** `dlsr` vale 98 304 (1,5 × 65 536)
+
+#### Scenario: DLSR 0 sin SR previo
+- **GIVEN** una entrada con `last_sr_ntp` 0 (nunca llegó un SR)
+- **WHEN** se arma su bloque de reporte a los 30 s desde `call_start`
+- **THEN** `lsr` y `dlsr` valen 0
 
 ### Requirement: Procesamiento de SR entrantes
 
