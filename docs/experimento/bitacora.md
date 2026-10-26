@@ -2294,6 +2294,499 @@
 - Commit / PR: PR #3 (`feat/calidad-h1-modelo` → `feat/indicador_calidad`,
   `OPEN`). Esta entrada queda sin commitear.
 
+### 2026-10-26 · Paso 6 · Hito 1, cierre del hito
+- Pedido: cerrar el Hito 1. Hay que repasar los "pendiente" de sus entradas,
+  registrar qué se resolvió y qué pasa a los hitos siguientes, y fijar el
+  costo oficial.
+- Prompt o spec: dos prompts, en orden. Antes de escribir se le mostró al
+  usuario la lista de pendientes, como pidió en el primero.
+  ```
+  Usá la skill roomrtc-bitacora:
+  1. Cerrá el Hito 1.
+  1. Abrí el Hito 2: rama feat/calidad-h2-rtcp, change call-quality-rtcp, hora de
+     inicio 18:20
+  Antes de escribir, mostrame qué quedaba "pendiente" del Hito 1 en la bitácora.
+  ```
+  ```
+  Sí, escribí así, con estas correcciones:
+  - Hora de inicio del Hito 2: 08:20 (lo de 18:20 fue un error de tipeo).
+  - Costo de la sesión 2: tomá $6,45 de /usage como valor oficial y anotá que
+    ccusage da $6,09 (unos 6 % menos). Como la sesión 1 solo tiene ccusage
+    ($7,46), anotá que es una estimación que puede quedar por debajo. Total del
+    Hito 1: $13,91.
+  - Tokens de la sesión 2 (de /usage): 27,1k de entrada, 76,5k de salida, 13,5M
+    cache read, 288,4k cache write (Opus).
+  - new_maintainability_issues: probá la métrica new_code_smells con la API; si no
+    viene, dejá "no disponible" y anotá cuántos issues nuevos hay en total.
+  - No hace falta correr SonarQube sobre esta rama.
+  ```
+  Spec: `openspec/changes/archive/2026-10-26-call-quality-model/` (archivada)
+  y `openspec/specs/call-quality/spec.md`.
+- Resultado:
+  - **PRs del hito** (`gh pr list --state all`; los merges son de
+    `git log --graph`):
+
+    | PR | Título | Rama | Creado | Mergeado | +/− |
+    |---|---|---|---|---|---|
+    | #3 | feat/calidad h1 modelo | `feat/calidad-h1-modelo` → `feat/indicador_calidad` | 2026-10-26 01:58:26 | 02:15:21 (`ee461ef`) | +3669 / −2 |
+    | #4 | docs: costo y mediciones del hito 1 | `feat/calidad-h1-modelo` → `feat/indicador_calidad` | 02:31:30 | 02:32:17 (`10520eb`) | +452 / −11 |
+
+    El PR #4 trae `6706bb9 docs: costo y mediciones del hito 1`, que commitea
+    las entradas "Costo del Hito 1..." y "SonarQube Cloud del PR #3" junto
+    con sus dos salidas. `feat/indicador_calidad` quedó en `10520eb`, igual
+    local que en `origin`.
+  - **Pendientes de las entradas del Hito 1 que ya están resueltos.** Las
+    entradas originales no se modifican.
+    - "Apertura del Hito 1": el change se creó en `3fe926a`
+      (call-quality-model).
+    - Hora de inicio: 23:25, según la aclaración "Hora de inicio del Hito 1".
+    - Commits de "revisar", "tests en rojo", "correcciones del code review" y
+      "verificar": `3fe926a`, `bc7b250`, `1ef03c6`, `f0ba3b4` y `e95d5fd`,
+      todos en el PR #3.
+    - Prompts de `1ef03c6` y `f0ba3b4`: están en la aclaración "Prompts de
+      1ef03c6 y f0ba3b4, y cobertura".
+    - PR del cierre (`gh pr list` salía vacío): es el PR #3, mergeado.
+    - "Sin commitear" en las entradas de cierre, costo y SonarQube: `5a7788c`
+      (PR #3) y `6706bb9` (PR #4).
+    - Causa del corte de la VM, reinicio de las 01:42 e intervalo de 23:58 a
+      00:14: no se registran, por decisión del usuario (aclaración "Costo del
+      Hito 1...").
+  - **Costo oficial del Hito 1: 13,91 USD.**
+    - Sesión 1 (`949db29a`): 7,46 USD según `ccusage`. Es el único dato
+      disponible para esta sesión y es una estimación que puede quedar por
+      debajo del real.
+    - Sesión 2 (`8fe1408a`): el valor oficial es 6,45 USD, de `/usage`.
+      `ccusage` dio 6,09 USD, 0,36 USD menos (5,6 %, unos 6 %). Esa lectura
+      de `ccusage` se tomó a las 02:08:05, con la sesión en curso.
+    - Tokens de la sesión 2 según `/usage` (Opus), informados por el
+      usuario: 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché
+      y 288,4k de escritura de caché. No coinciden con los de `ccusage` para
+      la misma sesión (160 de entrada, 79 878 de salida, 12 392 199 de
+      lectura y 275 857 de escritura). No se verificó la causa.
+  - **`new_code_smells` del PR #3**: no se pudo consultar. Esta vez
+    `SONAR_TOKEN` no estaba definida en el shell (`test -n "$SONAR_TOKEN"`
+    falló) y la llamada a `api/measures/component` con
+    `metricKeys=new_code_smells,new_bugs,new_vulnerabilities,new_violations`
+    respondió `HTTP 401` (2026-10-26 08:33:41). Por eso las métricas nuevas
+    por tipo siguen como "no disponible". El total de issues nuevos es 0
+    (`new_violations`, `periods[0].value` = `"0"`, en
+    `docs/experimento/salidas/paso-6-hito1-sonar-pr3.json`).
+  - **SonarQube de la rama después del merge**: no se corre, por decisión
+    del usuario.
+  - **Pasan a los hitos siguientes**:
+    - Hito 2, hallazgo 4 del code review: `calc_fraction_lost` puede
+      desbordar si `highest_seq < base_seq`.
+    - Hito 2, hallazgo 5: la conversión de jitter a ms está duplicada en
+      `thread.rs` (líneas 514, 519 y 571) y no tiene guarda para
+      `clock_rate` 0.
+    - Hito 3, hallazgo 6: `QualityThresholds` no valida buena ≤ mala ni
+      rechaza NaN.
+- Intervenciones: el usuario fijó el costo oficial (6,45 USD de `/usage` para
+  la sesión 2), informó los tokens de `/usage`, pidió probar
+  `new_code_smells` y descartó correr SonarQube sobre la rama.
+- Commit / PR: PRs #3 y #4, los dos mergeados (`ee461ef` y `10520eb`). Esta
+  entrada queda sin commitear.
+
+### 2026-10-26 · Paso 7 · Apertura del Hito 2 (integración con el motor RTCP)
+- Pedido: abrir el Hito 2 de `docs/feature/test_aceptacion_calidad.md`
+  (integración con el motor RTCP, sin sockets ni hilos; criterios 2.1 a 2.9).
+- Prompt o spec: los mismos dos prompts de la entrada anterior. La hora de
+  inicio que vale es la del segundo, porque corrige la del primero.
+  El change `call-quality-rtcp` todavía no existe: `openspec/changes/` solo
+  tiene `archive/`.
+- Resultado:
+  - Inicio del Hito 2: 2026-10-26 a las 08:20, informado por el usuario.
+  - Rama `feat/calidad-h2-rtcp`, creada desde `10520eb` (el merge del PR #4)
+    según el reflog (`checkout: moving from feat/indicador_calidad to
+    feat/calidad-h2-rtcp`, 2026-10-26 08:17:25 -0300). No tiene commits
+    propios ni está publicada: `git ls-remote --heads origin` no la lista.
+  - Punto de partida: `git status` limpio y Hito 1 mergeado en
+    `feat/indicador_calidad`.
+  - Change previsto: `call-quality-rtcp`. Según `CLAUDE.md` (regla 5), se
+    crea con `/opsx:propose` antes de tocar `src/`. Pendiente.
+  - Vienen del Hito 1 los hallazgos 4 (`calc_fraction_lost` puede desbordar)
+    y 5 (conversión de jitter duplicada en `thread.rs`, sin guarda de
+    `clock_rate` 0).
+- Intervenciones: el usuario corrigió la hora de inicio (de 18:20 a 08:20).
+- Commit / PR: pendiente.
+
+### 2026-10-26 · Paso 6 (aclaración) · Issues nuevos de mantenibilidad del PR #3
+- Pedido: cerrar el pendiente de `new_code_smells` de la entrada "Hito 1,
+  cierre del hito" sin volver a consultar la API.
+- Prompt o spec:
+  ```
+    No hace falta: dejá new_code_smells como "no disponible" y usá el total de
+    issues nuevos del PR #3 (new_violations). Si es 0, anotá que los de
+    mantenibilidad también lo son.
+  ```
+- Resultado:
+  - `new_code_smells` queda como "no disponible", y no se reintenta la
+    consulta.
+  - `new_violations` del PR #3 vale 0: `periods[0].value` = `"0"` en
+    `docs/experimento/salidas/paso-6-hito1-sonar-pr3.json`. Como es el total
+    de issues nuevos, los de mantenibilidad también son 0, y lo mismo pasa
+    con los de reliability y security.
+  - En Mediciones, en la fila "Código nuevo: issues de Reliability /
+    Security / Maintainability" de la columna Hito 1, se agregó esa
+    deducción sin borrar el "no disponible".
+- Intervenciones: el usuario decidió no reintentar la consulta y deducir el
+  valor del total.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-26 · Paso 7 · Explore del Hito 2 (función pura de RTCP y estadísticas por intervalo)
+- Pedido: con `/opsx:explore`, analizar `rtcp_handler_thread`,
+  `rtcp_sender_thread` y `build_reception_reports`, y proponer cinco cosas:
+  - cómo extraer una función pura que procese un `RtcpPacket`;
+  - cómo agregar `expected_prior` y `received_prior`;
+  - cómo evitar que el RR del par cree entradas en `remote_stats`;
+  - cómo armar el estado de test sin sockets;
+  - cómo distinguir audio de video para R14.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando
+  `/opsx:explore` con este argumento:
+  ```
+  Hito 2: conectar el módulo de calidad con RTCP. Analizá
+  rtcp_handler_thread y rtcp_sender_thread (src/client/thread.rs) y
+  build_reception_reports (src/client/rtcp/packet.rs). Proponé: cómo extraer una
+  función pura que procese un RtcpPacket sobre PeerState y devuelva eventos;
+  cómo agregar expected_prior y received_prior a RemoteRtcpStats sin tocar cada
+  inicialización (hay varias en thread.rs, peer.rs y threads/); cómo evitar que
+  el RR del par agregue entradas a remote_stats; cómo armar el estado de test sin
+  abrir sockets (PeerState::new exige UdpSocket, setup_peer_state hace bind) o si
+  la función pura recibe &mut PeerInfo; y cómo saber si un bloque del RR se
+  refiere a nuestro SSRC de audio o de video, para convertir el jitter con 48 o
+  90 kHz (R14).
+  ```
+  ```
+  Vamos con (a): un CallQuality por bloque, con media. En el Hito 3 habrá un
+  tracker por sentido y por medio, combinados con peor(); anotalo como impacto.
+  1. RTT del sentido recepción: None.
+  2. SR: solo actualiza LSR si la entrada ya existe; no crea entradas (MODIFIED
+     de rtcp-statistics).
+  3. Los bloques que no son sobre nuestros SSRC no emiten nada: se filtran
+     (MODIFIED).
+  4. Borrar rtp_handler_thread (thread.rs:678) como task explícita.
+  Además:
+  - Aceptado: process_rtcp sobre &mut HashMap<PeerId, PeerInfo>,
+    RemoteRtcpStats::new, build_reception_reports(&mut PeerInfo, now) dentro del
+    lock y event_tx en rtcp_sender_thread.
+  - Revisá el reloj: RtcpContext usa Instant, pero la regla 4 de CLAUDE.md no
+    permite Instant::now() en los tests. Proponé cómo resolverlo (por ejemplo
+    Duration desde el inicio de la llamada, como en el Hito 1) antes de proponer.
+  - Ajustá en docs/feature/test_aceptacion_calidad.md el Background del Hito 2:
+    el estado de test es un mapa de PeerInfo armado a mano (insert_dummy_peer),
+    no un PeerState.
+  - Anotá en el design que los bloques sobre audio llegan con LSR 0 (RTT sin
+    dato) y los dos riesgos fuera de alcance (parser de tipos desconocidos y
+    signo de cumulative_lost).
+  Registrá el explore en la bitácora con estas decisiones y después seguimos con
+  /opsx:propose call-quality-rtcp.
+  ```
+- Resultado:
+  - Contexto relevado:
+    - `openspec list --json` → `"changes": []`.
+    - `openspec list --specs` → `call-quality` (10 requisitos) y
+      `rtcp-statistics` (12).
+    - Claude leyó `thread.rs` (`rtcp_sender_thread`, `rtcp_handler_thread` y
+      `rtp_handler_thread`), `rtcp/packet.rs`, `rtcp/rr.rs`, `peer.rs`
+      (`PeerInfo`, `PeerState`, `set_peer_ssrc`, `setup_peer_state` e
+      `insert_dummy_peer`), los dos `threads/`, `connection.rs`,
+      `EngineEvent` y `quality.rs`.
+  - Hallazgos del relevamiento:
+    - **R9 genera un bucle.** El RR de bob crea en nuestro `remote_stats` una
+      entrada con nuestro propio SSRC, 1111. Desde ese momento,
+      `build_reception_reports` le devuelve a bob un bloque sobre 1111, y
+      cada peer queda reportándole al otro su propio SSRC.
+    - `rtcp_sender_thread` arma los bloques sobre copias de los peers
+      (`get_active_peers().cloned()`). Si `expected_prior` y
+      `received_prior` se actualizaran ahí, se perderían y la pérdida
+      volvería a ser acumulada.
+    - Literales `RemoteRtcpStats { … }`: 6 (`thread.rs:492,549,678`,
+      `peer.rs:815`, `video_threads.rs:252`, `audio_threads.rs:266`).
+      - `rtp_handler_thread` (`thread.rs:678`) es código muerto: no tiene
+        llamadores, y `rtc_engine` usa los hilos de `threads/`.
+      - `set_peer_ssrc` solo lo usa un test.
+    - `PeerState` no se puede construir sin sockets. `PeerInfo` sí, como
+      muestra `insert_dummy_peer` (`peer.rs:927`).
+    - Nuestros SSRC salen de `connection.rtp_session_video.ssrc()` y
+      `rtp_session_audio.ssrc()` (`connection.rs:184,187`). El handler hoy no
+      los recibe.
+    - `RrPacket::from_bytes` corta el bucle cuando falta un bloque y conserva
+      `header.report_count`. Por eso un RR truncado se puede detectar sin
+      tocar el parser, con `report_count != reports.len()`.
+    - Si el SR de bob llega antes que su primer RTP, la entrada se crea con
+      `base_seq` 0 y el primer intervalo daría una pérdida cercana a 255.
+  - Decisiones (propuestas por Claude y aceptadas por el usuario):
+    - **Función pura**: `process_rtcp(packet, addr, &mut HashMap<PeerId, PeerInfo>, &RtcpContext) -> RtcpOutcome`.
+      - `RtcpContext` lleva los SSRC locales de video y audio, el reloj y la
+        llegada en NTP compacto.
+      - `RtcpOutcome` lleva los eventos y `force_keyframe`.
+      - El hilo hace el lock, la llama, envía los eventos y hace el `store`
+        del PLI.
+    - **`RemoteRtcpStats::new`**: un constructor que deja `expected_prior` y
+      `received_prior` en 0 y reemplaza los literales que siguen en uso.
+    - **`build_reception_reports(&mut PeerInfo, now)`**:
+      - se llama dentro del lock, sobre el estado real;
+      - usa `interval_fraction_lost` y elimina `calc_fraction_lost`
+        (hallazgo 4).
+    - **`rtcp_sender_thread` recibe `event_tx`** para emitir los
+      `CallQuality` de sentido recepción (2.5).
+    - **Forma del evento, opción (a)**: un `CallQuality` por bloque, con un
+      campo `media` (audio o video). Impacto en el Hito 3: un tracker por
+      sentido y por medio, combinados con `peor()`.
+    - **RTT del sentido recepción**: `None`.
+    - **SR**: solo actualiza el LSR si la entrada ya existe y no crea
+      entradas. Es un MODIFIED de `rtcp-statistics`.
+    - **RR**: no crea entradas en `remote_stats` (R9). Los bloques que no son
+      sobre nuestros SSRC se filtran y no emiten nada, ni `CallQuality` ni
+      `RtcpStats`. Es un MODIFIED de `rtcp-statistics`.
+    - **R14**:
+      - bloque sobre el SSRC de video local → 90 kHz;
+      - bloque sobre el SSRC de audio local → 48 kHz;
+      - la conversión usa `quality::jitter_ms`, que tiene la guarda para
+        `clock_rate` 0 y elimina la duplicación de `thread.rs` (hallazgo 5).
+    - **RR truncado** o con `report_count` mayor a los bloques presentes: se
+      descarta entero (2.7), sin cambiar el parser.
+    - **`rtp_handler_thread`** (`thread.rs:678`) se borra, en una task
+      explícita.
+  - Para el `design.md` del change, a pedido del usuario:
+    - Los bloques sobre nuestro audio llegan con LSR 0, porque nuestro SR
+      sale con el SSRC de video. Su RTT es "sin dato" (R4).
+    - Quedan dos riesgos fuera de alcance:
+      - `RtcpPacket::from_bytes` interpreta un tipo desconocido como RR;
+      - el parser no extiende el signo de los 24 bits de `cumulative_lost`.
+    - Todavía no hay `design.md`: se escribe con `/opsx:propose`.
+  - **Reloj**: propuesta de Claude, a decidir por el usuario antes del
+    propose (ver la respuesta en la conversación).
+    - Problema: pasar a `Duration` no alcanza para la regla 4. Un test no
+      puede armar un `PeerInfo` ni un `RemoteRtcpStats` sin un `Instant`,
+      porque `last_seen` y `first_arrival` lo exigen, y la única forma de
+      obtenerlo es `Instant::now()`. `insert_dummy_peer` lo llama.
+    - Opciones:
+      - (A) constructores de producción que crean ese `Instant` adentro;
+      - (B) pasar `last_seen` y `first_arrival` a `Duration`, lo que toca
+        ICE, `cleanup_inactive` y los hilos RTP de `threads/`.
+    - Decisión del usuario, en un tercer prompt:
+      ```
+      Sí, (A). Dejá escrita la excepción en el design.md tal como la planteaste ("el
+      Instant interno de los constructores es opaco; ningún test compara tiempos
+      derivados de él"). Aceptados también: call_start compartido por los dos hilos,
+      last_sr_at y compute_dlsr con Duration, y last_seen actualizado por el hilo y
+      no por process_rtcp. Agregá la decisión a la entrada del explore en la bitácora.
+      ```
+      - **Opción (A)**: `PeerInfo::new(id, addr, ufrag)` y
+        `RemoteRtcpStats::new(base_seq, rtp_ts, clock_rate)` crean el
+        `Instant` internamente.
+        - Va al `design.md` como excepción a la regla 4: "el `Instant`
+          interno de los constructores es opaco; ningún test compara
+          tiempos derivados de él".
+        - `first_arrival` es el origen del jitter y se cancela en `D`.
+          `last_seen` no participa en los cálculos de calidad.
+      - **`call_start: Instant`**: se crea una sola vez en `RtcEngine` y lo
+        comparten `rtcp_handler_thread` y `rtcp_sender_thread`. Cada hilo
+        calcula `now = call_start.elapsed()`, y `RtcpContext.now` es un
+        `Duration`.
+      - **`last_sr_arrival: Instant` → `last_sr_at: Duration`**:
+        `compute_dlsr(stats, now: Duration)` calcula
+        `DLSR = now − last_sr_at`, determinístico en los tests.
+      - **BYE**: `process_rtcp` no toca `last_seen`. `RtcpOutcome` informa
+        el peer del BYE y el hilo hace `last_seen = Instant::now()`.
+  - Se ajustó el Background del Hito 2 en
+    `docs/feature/test_aceptacion_calidad.md`. El estado de test pasa a ser
+    un mapa `HashMap<PeerId, PeerInfo>` con el `PeerInfo` de bob armado a
+    mano, como en `insert_dummy_peer`, en lugar de un `PeerState`.
+  - No se escribió código ni ningún artefacto de OpenSpec:
+    `openspec list --json` sigue dando `"changes": []`.
+- Intervenciones: el usuario eligió la forma del evento y decidió los cuatro
+  puntos abiertos (RTT de recepción, SR, filtro de bloques y borrado de
+  `rtp_handler_thread`). También pidió revisar el reloj por la regla 4,
+  ajustar el Background del Hito 2 y dejar notas para el design.
+- Commit / PR: pendiente.
+
+### 2026-10-26 · Paso 7 · Hito 2, proponer: change call-quality-rtcp
+- Pedido: crear con `/opsx:propose` el change `call-quality-rtcp` usando las
+  decisiones del explore, incluida la excepción (A) del reloj, con los
+  criterios 2.1 a 2.9 como scenarios.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando
+  `/opsx:propose` con este argumento:
+  ```
+  call-quality-rtcp
+  Cambios: función pura process_rtcp sobre &mut HashMap<PeerId, PeerInfo> con
+  RtcpContext (SSRC locales, now: Duration desde call_start, arrival_compact) que
+  devuelve RtcpOutcome (eventos, force_keyframe y peer del BYE); pérdida por
+  intervalo con interval_fraction_lost en build_reception_reports(&mut PeerInfo,
+  now) dentro del lock, con expected_prior y received_prior;
+  RemoteRtcpStats::new y PeerInfo::new en lugar de los literales; borrar
+  rtp_handler_thread; EngineEvent::CallQuality por bloque con media, sentido
+  Envio (RR del par, con RTT) y Recepcion (nuestro reporte, RTT None); jitter
+  con quality::jitter_ms según el SSRC local (R14); el RR del par no crea
+  entradas en remote_stats; el SR solo actualiza LSR si la entrada existe;
+  bloques ajenos filtrados; RR truncado descartado sin eventos; BYE y PLI sin
+  cambios; formato de RTCP en el cable sin cambios. VideoScreen todavía ignora
+  el evento nuevo. Usá las decisiones del explore, incluida la excepción del
+  reloj (A). Scenarios: criterios 2.1 a 2.9.
+  ```
+  ```
+  Acepto las tres decisiones y el agregado al 2.1 (el bloque sobre 2222 no suma
+  eventos de calidad): dejalo en el documento y en el escenario. Registrá el
+  propose en la bitácora con esas decisiones. Después hacé la revisión:
+  Revisá el change call-quality-rtcp contra CLAUDE.md, docs/feature/ y las specs
+  actuales. Listá sin corregir: criterios 2.1 a 2.9 de test_aceptacion_calidad.md
+  que no tengan scenario, scenarios que necesiten sockets, hilos o tiempo real,
+  contradicciones con call-quality y rtcp-statistics (en particular, que el
+  MODIFIED del RR diga que los bloques ajenos no emiten RtcpStats ni
+  CallQuality), y tareas que toquen src/server/ o el formato de RTCP en el cable.
+  ```
+  Spec: `openspec/changes/call-quality-rtcp/`.
+  - `call-quality`: 4 requisitos ADDED.
+    - Evento de calidad del sentido envío (escenarios 2.1, 2.2 y 2.9).
+    - Evento de calidad del sentido recepción (2.5).
+    - BYE y PLI sin eventos de calidad (2.6).
+    - Formato de RTCP en el cable sin cambios (2.8).
+  - `rtcp-statistics`:
+    - 2 requisitos ADDED: pérdida por intervalo en los bloques de reporte
+      (2.4) y estadísticas de recepción solo desde RTP (2.3, RR y SR).
+    - 2 requisitos MODIFIED: procesamiento de SR entrantes y de RR entrantes.
+      El de RR suma el escenario 2.7 y conserva los escenarios de la línea
+      base.
+- Resultado:
+  - `openspec new change call-quality-rtcp` creó el change. Se escribieron
+    `proposal.md`, los dos deltas de `specs/`, `design.md` (D1 a D7, riesgos
+    y migración) y `tasks.md` (13 tareas en 3 grupos).
+  - `openspec validate call-quality-rtcp --strict` →
+    `Change 'call-quality-rtcp' is valid`. `openspec status` → 4/4
+    artefactos.
+  - Pregunta durante el propose: el SR modificado no tenía ningún criterio
+    entre 2.1 y 2.9. Claude preguntó cómo cubrirlo y el usuario eligió
+    "Ampliar el 2.3": el 2.3 suma que un SR sin entrada no crea ninguna y
+    que uno con entrada actualiza el LSR. Siguen siendo 9 tests.
+  - Ajustes en `docs/feature/test_aceptacion_calidad.md`:
+    - El 2.3 incluye el SR.
+    - El 2.1 suma que un bloque sobre un SSRC ajeno (2222) no agrega eventos
+      de calidad. Este agregado fue de Claude; el usuario lo aceptó y quedó
+      en el documento y en el escenario.
+  - Decisiones de Claude que el usuario aceptó:
+    1. La tarea 1.2 mueve tal cual la lógica actual del handler a
+       `process_rtcp`, sin cambiar el comportamiento, para que los tests
+       compilen. En la fase roja, 2.6 y 2.8 pasan desde el principio porque
+       son regresiones; los otros 7 tienen que fallar.
+    2. Cuentas esperadas: `cargo test` da 130 (121 + 9) y
+       `cargo test calidad_ -- --list` da 23 nombres.
+    3. `CallQualityEvent` lleva una `QualitySample` ya validada. Si la
+       muestra no pasa R5, el bloque emite igual su `RtcpStats` pero no el
+       `CallQuality`.
+  - `Impact` incluye `src/client/ui/video_screen.rs`, porque el `match`
+    sobre `EngineEvent` (línea 308) es exhaustivo y necesita una rama vacía.
+  - No se escribió código: `git status --short` muestra la bitácora,
+    `docs/feature/test_aceptacion_calidad.md` y
+    `openspec/changes/call-quality-rtcp/`.
+- Intervenciones: el usuario eligió cubrir el SR ampliando el 2.3, y aceptó
+  las tres decisiones y el agregado al 2.1.
+- Commit / PR: pendiente.
+
+### 2026-10-26 · Paso 7 · Hito 2, revisar: revisión del change y /opsx:update
+- Pedido: revisar `call-quality-rtcp` contra `CLAUDE.md`, `docs/feature/` y
+  las specs actuales, listar los hallazgos sin corregirlos, y después
+  corregirlos con `/opsx:update`.
+- Prompt o spec: la revisión la pidió el segundo prompt de la entrada
+  anterior. El update, este:
+  ```
+  Sí, corregilo con /opsx:update call-quality-rtcp:
+  1. Regla 2: en el scenario y el test de 2.7 agregá un RR completo con un bloque
+     sobre 1111 con jitter de 11 s: emite RtcpStats y no CallQuality. Sumalo al
+     2.7 en test_aceptacion_calidad.md.
+  2. El 2.7 parsea con RrPacket::from_bytes (sin Logger), no con RtcpPacket::from_bytes.
+  3. 2.5: redactalo como "al llamar a reception_report".
+  4. MODIFIED del RR: explícito que los bloques sobre otros SSRC no emiten ni
+     RtcpStats ni CallQuality; y en el test de 2.1, que el bloque sobre 2222
+     tampoco emite RtcpStats.
+  5. MODIFIED de "LSR y DLSR de cada bloque de reporte": guarda el LSR solo si la
+     entrada existe, usa last_sr_at (Duration desde call_start), escenario de DLSR
+     con last_sr_at, implementación en process_rtcp y compute_dlsr.
+  6. MODIFIED del SR: con clock_rate 0 no emite RtcpStats (igual que D6).
+  7. Actualizá las líneas "Implementación" de BYE y PLI a process_rtcp.
+  8. Task nueva para el archive: marcar las Observaciones A, B y C de
+     rtcp-statistics como "corregida en call-quality-rtcp".
+  9. docs/feature: en spec_indicador_calidad.md §4, "función pura sobre el mapa
+     de PeerInfo" en lugar de PeerState; en el Background del Hito 2, agregar
+     "now: Duration desde call_start, inyectado".
+  10. Task 1.4: los bytes de referencia se sacan con un git worktree sobre
+      v0.1.0-baseline.
+  El 2.7 queda cruzando capabilities: está bien así.
+  Después: openspec validate call-quality-rtcp --strict, y registrá la revisión y
+  el update en la bitácora.
+  ```
+  Spec: `openspec/changes/call-quality-rtcp/`.
+- Resultado:
+  - **Hallazgos de la revisión**, sin corregir en ese momento:
+    1. Criterios sin scenario: ninguno, los 9 tenían el suyo. Hueco frente
+       a la regla 2 de `CLAUDE.md`: ningún scenario probaba un RR completo
+       con valores fuera de rango, que no emite `CallQuality` pero sí
+       `RtcpStats`.
+    2. Sockets, hilos o tiempo real: ninguno.
+       - El 2.7 parseaba con `RtcpPacket::from_bytes`, que necesita un
+         `Logger`, y `Logger::new` escribe en `logs/`.
+       - La excepción (A) ya estaba declarada.
+       - El 2.5 hablaba del "reporte del segundo", aunque el test no usa
+         hilos.
+    3. Contradicciones:
+       - El MODIFIED del RR decía que los bloques ajenos "se ignoran", pero
+         no explícitamente "ni `RtcpStats` ni `CallQuality`".
+       - "LSR y DLSR de cada bloque de reporte" quedaba sin modificar.
+         Guardaba el LSR sin condición y usaba `last_sr_arrival`, lo que
+         contradecía al SR modificado.
+       - D6 (`clock_rate` 0 no emite `RtcpStats`) no estaba en la spec.
+       - El 2.7 cruza capabilities.
+       - Las líneas "Implementación" de BYE y PLI estaban desactualizadas.
+       - Las Observaciones A, B y C de `rtcp-statistics` quedaban
+         desactualizadas.
+       - §4 de `spec_indicador_calidad.md` decía `PeerState`.
+       - Al Background del Hito 2 le faltaba el `now: Duration`.
+    4. Tareas sobre `src/server/` o el formato en el cable: ninguna.
+  - **Correcciones aplicadas** (el usuario dejó el 2.7 cruzando
+    capabilities):
+    - `specs/rtcp-statistics/spec.md`:
+      - El scenario 2.7 pasa a llamarse
+        `calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad`.
+        Suma el RR completo con jitter de 11 s (990 000 ticks), que emite
+        `RtcpStats` y ningún evento de calidad, y parsea con
+        `RrPacket::from_bytes`.
+      - MODIFIED del RR: los bloques sobre otros SSRC "no emiten
+        `RtcpStats` ni eventos de calidad".
+      - MODIFIED nuevo de "LSR y DLSR de cada bloque de reporte": el LSR se
+        guarda solo si la entrada existe, con `last_sr_at` como `Duration`
+        desde `call_start`. El scenario de DLSR va de 10 s a 11,5 s, e
+        implementación en `process_rtcp` y `compute_dlsr`.
+      - MODIFIED del SR: con `clock_rate` 0 guarda el LSR y no emite
+        `RtcpStats`.
+      - MODIFIED de BYE y PLI: solo cambia la línea "Implementación"
+        (`process_rtcp` y `RtcpOutcome`). Texto y scenarios, iguales.
+    - `specs/call-quality/spec.md`:
+      - El AND del 2.1 dice que el bloque sobre 2222 no emite evento de
+        calidad ni `RtcpStats`.
+      - El 2.5 dice "se llama a `reception_report` para bob".
+    - `design.md`:
+      - D5 remite a los MODIFIED de LSR y SR, y al `clock_rate` 0.
+      - D7: 2.7 con `RrPacket::from_bytes` y el caso de 11 s; 2.1 sin
+        `RtcpStats` para 2222; 2.8 con `git worktree`.
+    - `proposal.md`: la capability `rtcp-statistics` menciona el LSR, el
+      `Duration`, y BYE y PLI.
+    - `tasks.md`:
+      - La 1.4 saca los bytes de un `git worktree` temporal sobre
+        `v0.1.0-baseline` y lo borra al terminar.
+      - Task nueva 3.5: al archivar, marcar las Observaciones A, B y C como
+        "corregida en call-quality-rtcp". Quedan 14 tareas.
+    - `docs/feature/test_aceptacion_calidad.md`:
+      - El 2.7 suma el RR con jitter de 11 s.
+      - El Background del Hito 2 dice "reloj: NTP compacto inyectado, y
+        now: Duration desde call_start, inyectado".
+    - `docs/feature/spec_indicador_calidad.md` §4: "una función pura sobre
+      el mapa de `PeerInfo` que reciba un `RtcpPacket`".
+  - `openspec validate call-quality-rtcp --strict` →
+    `Change 'call-quality-rtcp' is valid`.
+- Intervenciones: el usuario fijó las 10 correcciones y decidió dejar el 2.7
+  cruzando capabilities.
+- Commit / PR: pendiente.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -2325,7 +2818,7 @@
 | Issues totales (overall) | no registrado | 0 (`violations`) | | | | |
 | Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
 | Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | | | | |
-| Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas) | | | | |
+| Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | | | | |
 | Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | | | | |
 | Código nuevo: duplicación | no registrado | 0.0 % | | | | |
 | Código nuevo: líneas nuevas | no registrado | 550 | | | | |
@@ -2341,7 +2834,7 @@
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Modelo | Líneas +/- |
 |---|---|---|---|---|---|---|---|
-| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 1 h 50 min (23:25 a 01:15; informado por el usuario) | 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) | sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
+| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 1 h 50 min (23:25 a 01:15; informado por el usuario) | 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
 | Hito 2 (paso 7) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |

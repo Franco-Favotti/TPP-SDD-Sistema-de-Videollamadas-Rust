@@ -56,7 +56,7 @@ Al pulsar el indicador se despliega el detalle de ambos sentidos con pérdida en
 
 **Motor RTCP**
 - [ ] Agregar `expected_prior` y `received_prior` a `RemoteRtcpStats` y calcular `fraction_lost` por intervalo.
-- [ ] Separar de `rtcp_handler_thread` (`src/client/thread.rs`) una función pura que reciba un `RtcpPacket` y el `PeerState` y devuelva los eventos que corresponde emitir.
+- [ ] Separar de `rtcp_handler_thread` (`src/client/thread.rs`) una función pura sobre el mapa de `PeerInfo` que reciba un `RtcpPacket` y devuelva los eventos que corresponde emitir.
 - [ ] Sumar la variante `EngineEvent::CallQuality`, con sentido (`Envio` o `Recepcion`), pérdida en %, jitter en ms y RTT opcional en ms.
 
 **Interfaz (egui)**
