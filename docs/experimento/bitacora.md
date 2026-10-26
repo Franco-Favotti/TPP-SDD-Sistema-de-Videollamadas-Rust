@@ -1940,6 +1940,183 @@
   de cobertura y fijó el orden de los pasos que siguen.
 - Commit / PR: pendiente (va con el commit del archive).
 
+### 2026-10-26 · Paso 6 · Hito 1, cierre: archive y resumen del hito
+- Pedido: archivar `call-quality-model` sincronizando su spec y cerrar el
+  Hito 1 en la bitácora. Hay que completar lo que falta de cada etapa:
+  tiempos, `/opsx:update`, bloqueos del hook, issues de los `/opsx:verify`,
+  code review, cierre de la VM, cobertura, archive y reglas nuevas de
+  `CLAUDE.md`. También hay que ampliar la observación sobre
+  `test_credentials.csv`.
+- Prompt o spec: tres prompts, en orden. El primero se interrumpió y se volvió
+  a enviar igual.
+  ```
+  /opsx:archive call-quality-model
+  ```
+  ```
+  /opsx:archive call-quality-model
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para cerrar el Hito 1: completá lo que falte de
+  cada etapa (tiempos, /opsx:update usados y por qué, bloqueos del hook, issues de
+  los /opsx:verify, los 8 hallazgos del code review y su clasificación, el falso
+  positivo, el cierre inesperado de la VM, la cobertura de quality.rs antes y
+  después, el archive y su commit, reglas nuevas en CLAUDE.md si hubo). Sumá a la
+  observación de test_credentials.csv que los tests también lo modifican.
+  ```
+  Spec: `openspec/changes/archive/2026-10-26-call-quality-model/`, con 10
+  requisitos ADDED de `call-quality` y 14 escenarios. Ahora sincronizada en
+  `openspec/specs/call-quality/spec.md`.
+- Resultado:
+  - **Archive.**
+    - Primer `/opsx:archive` (01:41:01): se verificó que los 4 artefactos
+      estuvieran en `done`, las tareas en 20/20 y no hubiera
+      `operationGuidance`. El usuario eligió "Sincronizar ahora". La
+      corrida se interrumpió a las 01:42:14, después de leer las reglas de
+      specs y antes de escribir nada.
+    - Segundo `/opsx:archive` (01:42:58): la rama todavía no estaba en
+      `origin`, y Claude avisó que eso no seguía el orden pactado (push, PR,
+      SonarQube y costo antes del archive). El usuario eligió "Sincronizar y
+      archivar".
+    - La sync creó `openspec/specs/call-quality/spec.md` a partir del delta,
+      con el título `# call-quality Specification`. El `diff` con el delta
+      solo muestra el título y `## ADDED Requirements` → `## Requirements`;
+      quedaron 10 requisitos y 14 escenarios.
+      `openspec validate --specs --strict` → `Totals: 2 passed, 0 failed`
+      (`call-quality` y `rtcp-statistics`).
+    - El change se movió a `openspec/changes/archive/2026-10-26-call-quality-model/`,
+      con su `.openspec.yaml`. `openspec list --json` → `"changes": []`.
+    - Commit `673916a docs: archiva call-quality-model` (2026-10-26
+      01:49:58 -0300), del usuario. Tiene 7 archivos y 390 inserciones: la
+      bitácora (+225, entradas "verificar" y "aclaración"), el movimiento del
+      change al archivo y la spec principal nueva (+165).
+  - **Tiempos por etapa**, en hora local, sacados de los `.jsonl` de las
+    sesiones `949db29a` (23:25:08 a 01:06:45) y `8fe1408a` (01:09:07 a
+    01:50) y de los commits:
+
+    | Etapa | Desde | Hasta | Fin marcado por |
+    |---|---|---|---|
+    | Apertura del hito y registro del paso 5 | 23:25:08 | 23:29 | prompt de la hora de inicio |
+    | Explore | 23:31:55 | 23:40 | registro del explore |
+    | Proponer | 23:41:08 | 23:47 | primer prompt (cortado) hasta la revisión |
+    | Revisar y `/opsx:update` | 23:47:52 | 23:58:14 | commit 3fe926a |
+    | Tests en rojo | 00:18:35 | 00:44:26 | commit bc7b250 |
+    | Implementación | 00:49:55 | 00:57:52 | commit 1ef03c6 |
+    | Verify, casos límite y cobertura | 00:54:11 | 01:08:53 | commit f0ba3b4 |
+    | Code review | 01:09:13 | 01:12:03 | resultado (169 951 ms; 3 herramientas; 69 819 tokens del subagente) |
+    | Correcciones del code review | 01:14:51 | 01:25:45 | commit e95d5fd |
+    | Verificar | 01:25:59 | 01:40:00 | último hook Stop antes del archive |
+    | Archive | 01:41:01 | 01:49:58 | commit 673916a |
+
+    El hito duró de 23:25:08 a 01:49:58, es decir 2 h 24 min 50 s.
+    Entre 23:58 y 00:18 no hubo actividad en las sesiones. Las etapas
+    "Implementación" y "Verify" se superponen, porque el primer verify
+    (00:54) fue anterior al commit 1ef03c6.
+  - **`/opsx:update` usados** (3; ninguno cambió el alcance del change):
+
+    | Hora | Motivo | Cambios |
+    |---|---|---|
+    | 23:50:29 | Hallazgos de la revisión del change (entrada "Hito 1, revisar") | 6 cambios: pérdida por intervalo como cálculo disponible, nota del jitter de audio, duplicados y regla 2 en `design.md`, `todo!()` en la task 1.2, se borra la 2.7 y §4 de la spec de la feature |
+    | 00:58:40 | WARNING del primer `/opsx:verify`: límites de R5 sin escenario | Escenario 1.8: el RTT de 60 s y el jitter de 10 s se aceptan |
+    | 01:14:55 | Hallazgos 1, 2 y 3 del code review | Spec: tolerancia de 1 ms, negativo contra enorme y reloj rezagado. Design: D3, D6, D8 y riesgos. Tasks: sección 4. Proposal: una línea |
+
+    Además, en la fase roja se editaron las tasks 1.2 y 1.4 sin
+    `/opsx:update`, por pedido directo del usuario ("1a y 2a"; ver la entrada
+    "Hito 1, tests en rojo").
+  - **Bloqueos del hook Stop** (`check.sh`): 1 en todo el hito, de 30
+    ejecuciones registradas (1 en `085d42eb`, 21 en `949db29a` y 8 en
+    `8fe1408a`; `preventedContinuation` dio `false` en todas).
+    - El bloqueo fue a las 00:46:39, en la sesión `949db29a`, con
+      `Hay tests en rojo. Corregilos antes de terminar:`. Fallaban los
+      `calidad_1_*`, por ejemplo `calidad_1_13` (`left: 0`, `right: 25`) y
+      `calidad_1_14` (`left: 0`, `right: 255`).
+    - La causa: después del commit de los tests en rojo, `.claude/fase-roja`
+      ya no existía, así que el hook corrió los tests `calidad_`. El usuario
+      pidió volver a crearlo (00:49:00), y se borró al terminar la
+      implementación.
+  - **Issues de los `/opsx:verify`:**
+
+    | Hora | CRITICAL | WARNING | SUGGESTION |
+    |---|---|---|---|
+    | 00:54:11 | 4: tasks 3.1 a 3.4 sin tildar, aunque ya cumplidas | 1: límites de R5 (60 s, 10 s) sin test | 2: código público sin test (`Display`, getters, `reset`); tildes en los mensajes de `QualityError` |
+    | 01:06:05 | 0 | 0 | 1: tildes en los mensajes de `QualityError` (no se pidió cambiarlas) |
+    | 01:26:01 | 0 | 0 | 0 |
+
+  - **Code review** (`/code-review`, 01:09:13): 8 hallazgos. Están
+    clasificados en la entrada "Hito 1, correcciones del code review":
+    - Corregidos en e95d5fd: 1 (RTT apenas negativo), 2 (RTT enorme
+      informado como negativo), 3 (reloj rezagado) y 8 (comentario partido
+      por el `#[derive]`).
+    - Falso positivo: 7 (`.min(255)` "muerto"). Con 0 recibidos el cociente
+      da 256, y `calidad_1_14` depende de ese `min`. Claude lo detectó al
+      leer el código durante el `/opsx:update`; se dejó el `min` con un
+      comentario.
+    - Pendientes del Hito 2: 4 (`calc_fraction_lost` puede desbordar) y 5
+      (conversión de jitter duplicada en `thread.rs`).
+    - Pendiente del Hito 3: 6 (validar `QualityThresholds` al leerlo de
+      `config/client.config`).
+  - **Cobertura de `quality.rs`** (`cargo llvm-cov --lib --summary-only`):
+
+    | Medida | Antes (1ef03c6) | Después (f0ba3b4) |
+    |---|---|---|
+    | Líneas | 91,12 % | 99,64 % |
+    | Funciones | 85,71 % (35, 5 sin ejecutar) | 100 % (36, 0 sin ejecutar) |
+    | Regiones | 91,46 % | 98,43 % |
+
+    Las líneas de toda la lib pasaron de 36,77 % a 37,15 %, contra 34,99 %
+    en la línea base.
+  - **Cierre inesperado de la VM**, informado por el usuario:
+    - El `.jsonl` de `8fe1408a` registra `[Request interrupted by user]` a
+      las 01:42:14, durante el primer `/opsx:archive`. El siguiente mensaje
+      llegó a las 01:42:58. Al retomar, Claude Code avisó que había vuelto a
+      leer los archivos de instrucciones "when this session started", así
+      que la sesión se reinició y se retomó.
+    - No se perdió trabajo: el árbol de git no cambió (`git status` mostraba
+      solo `M docs/experimento/bitacora.md`) y el archive se rehízo desde el
+      principio.
+    - El momento exacto y la causa del cierre de la VM no están en los
+      registros: pendiente de confirmar por el usuario.
+  - **Reglas nuevas en `CLAUDE.md`**: ninguna. El último commit que lo
+    modificó es `b749eac` (2026-10-25 19:59:23), anterior al hito, y
+    `git diff --stat 3fe926a -- CLAUDE.md .claude/` sale vacío.
+  - **Totales del hito** (`git diff --shortstat 45cd850 673916a`): 23
+    archivos, 3492 inserciones y 2 borrados. En `src/` hay 3 archivos, 549
+    inserciones y 0 borrados.
+  - **Observación ampliada sobre `test_credentials.csv`** (preexistente,
+    fuera de alcance; complementa la de la entrada "Hito 1, verificar"):
+    - Los tests de `src/server/storage.rs` no solo pueden borrarlo, también
+      lo reescriben. `setup()` lo borra con `fs::remove_file` (línea 118) y
+      `save_credentials` lo vuelve a crear en modo `append`, con encabezado
+      y una línea por usuario.
+    - Con 12 corridas de `cargo test --lib server::storage`, cada una
+      seguida de `git status --short -- test_credentials.csv` y de una
+      restauración:
+      - 7 corridas sin cambios (el último test vuelve a escribir
+        `valid_user`, idéntico a lo versionado);
+      - 3 corridas con `D`;
+      - 2 corridas con `M`:
+        ```
+        -valid_user,5bd2e6e6283fda1a15d33befdd4584fa0e33923b07c2cebd8f9fcd62944872a7
+        +testuser,13d249f2cb4127b40cfa757866850278793f814ded3c587fe5889e889a7a9f6c
+        ```
+    - El resultado depende de qué test corre último. `TEST_MUTEX` evita que
+      se pisen, pero no fija el orden. El archivo se restauró con
+      `git checkout` y el árbol quedó limpio.
+  - **Costo del hito**: la fila "Hito 1" de "Costo por hito" sigue en
+    "pendiente", a la espera de los datos de `/usage` y de las líneas del PR,
+    como acordó el usuario. Por los registros: 2 sesiones (`949db29a` y
+    `8fe1408a`) y 2 h 24 min 50 s entre la apertura y el commit del
+    archive.
+- Intervenciones:
+  - El usuario interrumpió el primer `/opsx:archive`, coincidiendo con el
+    cierre de la VM que informó, y lo volvió a lanzar.
+  - Eligió archivar antes del push y del PR, contra el orden pactado. Claude
+    lo advirtió.
+  - Hizo el commit 673916a fuera de Claude.
+- Commit / PR: 673916a (archive y bitácora hasta la aclaración), sin
+  publicar: `git ls-remote --heads origin feat/calidad-h1-modelo` →
+  3fe926a. PR pendiente (`gh pr list --head feat/calidad-h1-modelo --state all`
+  sale vacío). Esta entrada queda sin commitear.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -1972,7 +2149,7 @@
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Modelo | Líneas +/- |
 |---|---|---|---|---|---|---|---|
-| Hito 1 (paso 6) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 1 (paso 6) | pendiente | 1 h 35 min (23:25 a 01:00, implementación; informado por el usuario) | pendiente (hasta el merge) | pendiente | pendiente | pendiente | pendiente |
 | Hito 2 (paso 7) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
