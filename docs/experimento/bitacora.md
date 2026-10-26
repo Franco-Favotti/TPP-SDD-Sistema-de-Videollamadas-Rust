@@ -1715,6 +1715,231 @@
   - La validación estricta obligó a acortar el requisito de RTT (ver Resultado).
 - Commit / PR: pendiente (sin commit).
 
+### 2026-10-26 · Paso 6 · Hito 1, verificar: implementación, /opsx:verify y roomrtc-verify
+- Pedido: dejar registrada la implementación del Hito 1 (commits 1ef03c6 y
+  f0ba3b4) y su verificación final con `/opsx:verify`, `/diff` y la skill
+  `roomrtc-verify`, después de las correcciones del code review (e95d5fd),
+  con la cobertura antes y después de `quality.rs`.
+- Prompt o spec:
+  - Prompts de la implementación (1ef03c6) y de los casos límite y la
+    cobertura (f0ba3b4): pendiente. Fueron de otra sesión y no están en esta
+    conversación.
+  - Prompts de esta sesión, en orden. `/diff` es un comando local de Claude
+    Code, sin texto propio.
+  ```
+     /opsx:verify call-quality-model
+  ```
+  ```
+  /diff
+  ```
+  ```
+     Verificá el hito 1 con la skill roomrtc-verify
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para registrar la etapa verificar del Hito 1:
+     el /opsx:verify final, el resultado de /diff y de roomrtc-verify, los commits
+     de implementación 1ef03c6 y f0ba3b4 y el de correcciones, las salidas
+     grupo3-* y llvm-cov-* (con la cobertura antes y después de quality.rs), y como
+     observación que los tests del servidor borran test_credentials.csv en cada
+     corrida (preexistente, fuera de alcance).
+  ```
+  Spec: `openspec/changes/call-quality-model/`. Son 10 requisitos ADDED de la
+  capability `call-quality`, con 14 escenarios (1.1 a 1.14), y 20 tasks en
+  4 grupos:
+  - fase roja (1.1 a 1.5);
+  - implementación (2.1 a 2.6);
+  - verificación (3.1 a 3.4);
+  - correcciones del code review (4.1 a 4.5).
+- Resultado:
+  - Implementación, `1ef03c6 feat: modelo de calidad de la llamada (hito 1)`
+    (2026-10-26 00:57:52 -0300). `git show --stat`: 9 archivos, 845
+    inserciones y 31 borrados.
+    - Código: `quality.rs` (+158/−) y `packet.rs` (+14/−).
+    - `tasks.md` y la bitácora.
+    - Las salidas `paso-6-hito1-verde-cargo-test-calidad.txt`,
+      `paso-6-hito1-verde-cargo-test.txt` y
+      `paso-6-hito1-verify-cargo-valgrind.txt`.
+  - Casos límite y cobertura, `f0ba3b4 test: casos límite de la validación y
+    cobertura del hito 1` (2026-10-26 01:08:53 -0300). `git show --stat`: 3
+    archivos, 45 inserciones y 25 borrados.
+    - `quality.rs`: tests nuevos.
+    - `spec.md`: se agregó al escenario 1.8 el caso "una muestra con RTT de
+      60 s y otra con jitter de 10 s, con el resto de las métricas válidas,
+      se aceptan".
+    - `tasks.md`: las tasks 3.1 a 3.4 pasaron a `[x]`.
+  - Salidas de la verificación del grupo 3:
+    - `docs/experimento/salidas/paso-6-hito1-grupo3-cargo-test.txt`
+      (2026-10-26 01:03:26):
+      `test result: ok. 121 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s`,
+      `# exit: 0`.
+    - `docs/experimento/salidas/paso-6-hito1-grupo3-cargo-valgrind.txt`
+      (01:03:37):
+      `test result: ok. 121 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.76s`,
+      `# exit: 0 · 13 s`.
+  - Cobertura con `cargo llvm-cov --lib --summary-only`. La corrida "antes"
+    es de 2026-10-26 00:59:49 (`# exit: 0 · 24 s`) y la "después" de 01:04:12
+    (`# exit: 0 · 36 s`). Por la hora, "antes" corresponde a 1ef03c6 y
+    "después" a los tests que entraron en f0ba3b4, aunque esta asociación es
+    una inferencia. Salidas:
+    `docs/experimento/salidas/paso-6-hito1-llvm-cov-antes.txt` y
+    `docs/experimento/salidas/paso-6-hito1-llvm-cov-despues.txt`.
+
+    | Archivo | Regiones (antes → después) | Funciones | Líneas |
+    |---|---|---|---|
+    | `client/call/quality.rs` | 91.46% (38 sin cubrir de 445) → 98.43% (8 de 510) | 85.71% (5 de 35) → 100.00% (0 de 36) | 91.12% (23 de 259) → 99.64% (1 de 278) |
+    | `client/rtcp/packet.rs` | 30.26% → 30.26% | 30.77% → 30.77% | 22.37% → 22.37% |
+    | TOTAL (lib) | 39.87% → 40.36% | 48.12% → 49.02% | 36.77% → 37.15% |
+
+    Contra la línea base (34.99 % de líneas, paso 2.7), la cobertura de
+    líneas de la lib sube a 37.15 %. La de `packet.rs` no cambia, porque el
+    archivo tiene mucho código previo sin tests.
+  - Correcciones del code review, `e95d5fd fix: hallazgos del code review del
+    hito 1` (2026-10-26 01:25:45 -0300): 15 archivos, 1196 inserciones y 17
+    borrados. Detalle en la entrada "Hito 1, correcciones del code review".
+  - `/opsx:verify call-quality-model`:
+    - `openspec instructions apply` → `state: all_done`, 20/20 tasks y 0
+      pendientes.
+    - Los 10 requisitos tienen implementación y los 14 escenarios tienen su
+      test con el nombre exacto.
+    - D1, D3, D6, D8 y D9 coinciden con el código. La condición de
+      `compact_rtt_ms` equivale a la de D3.
+    - Resultado: 0 CRITICAL, 0 WARNING, 0 SUGGESTION. "All checks passed.
+      Ready for archive."
+  - `/diff`: no mostró el diff. Salida: `Resize your terminal to at least 110
+    columns to show the diff panel`.
+  - `roomrtc-verify`, sobre e95d5fd con el árbol limpio y base `v0.1.0-baseline`:
+    veredicto **listo para cerrar**.
+    - `cargo test`: exit 0,
+      `test result: ok. 121 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s`.
+    - `cargo clippy --all-targets`: exit 0, con los 2 avisos de la línea base
+      (`video_jitter_buffer.rs:268:24` y `ice/agent.rs:103:9`).
+    - `cargo fmt --all -- --check`: exit 0.
+    - Tests existentes: base 107, actual 107, `comm -23` vacío.
+    - `#[ignore]`: ninguno en el diff de `src/`. Las 5 coincidencias del grep
+      son texto de skills y de la bitácora, y `--ignored` no lista nada.
+    - Tests debilitados: ninguno. `git diff v0.1.0-baseline -- src` tiene 549
+      inserciones y 0 borrados, en `call/mod.rs`, `call/quality.rs` y
+      `rtcp/packet.rs`.
+    - `calidad_1_`: `test result: ok. 14 passed; 0 failed`. Hay un test por
+      criterio de 1.1 a 1.14 y todos los nombres son válidos.
+  - Observación, preexistente y fuera de alcance: los tests de
+    `src/server/storage.rs` usan `test_credentials.csv`, que está versionado
+    (`CREDENTIALS_FILE`, línea 10), y su limpieza lo borra con
+    `fs::remove_file` (línea 118). Como los tests corren en paralelo, el
+    archivo puede quedar borrado al terminar `cargo test`:
+    - En esta sesión pasó una vez: `git status` mostró
+      `D test_credentials.csv` y Claude lo restauró con `git checkout`.
+    - En la corrida de `roomrtc-verify`, `git status` quedó limpio.
+
+    No se verificó que ocurra en cada corrida. Depende del orden de los
+    tests. No se toca porque `src/server/` está fuera de alcance (regla 3 de
+    `CLAUDE.md`).
+- Intervenciones: el usuario hizo los commits 1ef03c6, f0ba3b4 y e95d5fd
+  fuera de Claude y pidió `/diff`, que no se pudo mostrar por el ancho de la
+  terminal.
+- Commit / PR: 1ef03c6, f0ba3b4 y e95d5fd, sin publicar
+  (`git ls-remote --heads origin feat/calidad-h1-modelo` → 3fe926a). PR
+  pendiente. Esta entrada queda sin commitear.
+
+### 2026-10-26 · Paso 6 (aclaración) · Prompts de 1ef03c6 y f0ba3b4, y cobertura
+- Pedido: completar dos pendientes de la entrada "Hito 1, verificar". Uno son
+  los prompts de 1ef03c6 y f0ba3b4, a buscar en las sesiones anteriores. El
+  otro es la confirmación de qué código mide cada salida de llvm-cov.
+- Prompt o spec:
+  ```
+  1. Los prompts de 1ef03c6 y f0ba3b4 buscalos vos en las sesiones anteriores de
+     este proyecto (~/.claude/projects/, .jsonl) y agregalos en una aclaración.
+  2. 
+
+  Confirmo: "antes" (00:59) mide 1ef03c6 y "después" (01:04) mide el código que
+  quedó en f0ba3b4 (commiteado a las 01:08). Cobertura de quality.rs: líneas
+  91,12 % → 99,64 %, funciones 85,71 % → 100 % (35 → 36, 5 → 0 sin ejecutar).
+  Los archivos pesan igual por casualidad: el diff muestra la diferencia y el
+  resto es el orden de los tests. Registralo, y buscá los prompts de 1ef03c6 y
+  f0ba3b4 en las sesiones anteriores (~/.claude/projects/).
+
+  .
+  3. El push, el PR, SonarQube, el costo y el archive vienen ahora, en ese orden;
+     el commit de esta entrada va con el del archive.
+  ```
+- Resultado:
+  - Prompts encontrados en la sesión `949db29a-1756-499a-b238-fcfdf3a597fe`,
+    extraídos de su `.jsonl` con `jq`. Las horas están en hora local
+    (−0300); el `.jsonl` las guarda en UTC.
+  - **1ef03c6 (implementación, commit a las 00:57:52)**, tres prompts en orden:
+    - 00:49:00
+      ```
+      Sí, volvé a crear .claude/fase-roja. Queda hasta que pasen los 14 tests
+      calidad_1_ (fin de la implementación); ahí lo borro yo.
+      ```
+    - 00:49:55
+      ```
+      Seguí con los grupos de tareas de implementación de call-quality-model, de a
+      uno. Después de cada grupo corré cargo test calidad_1_ y cargo test, y tildá
+      las tareas hechas en tasks.md
+      ```
+    - 00:54:11, sin argumentos:
+      ```
+      /opsx:verify
+      ```
+      Ese verify dio:
+      - 4 CRITICAL: las tasks 3.1 a 3.4 sin tildar, aunque ya cumplían su
+        verificación.
+      - 1 WARNING: los límites de R5 (RTT de 60 s, jitter de 10 s) sin test.
+      - 2 SUGGESTION: código público sin test (`Display` de
+        `QualityError`, getters de `QualitySample` y `reset`), y las tildes
+        de los mensajes de `QualityError`.
+  - **f0ba3b4 (casos límite y cobertura, commit a las 01:08:53)**, tres
+    prompts en orden:
+    - 00:58:31
+      ```
+      1. WARNING: agregá al escenario de 1.8 (spec del change) y a su test
+         calidad_1_8 los dos valores límite como casos aceptados: RTT de 60 s y
+         jitter de 10 s. Usá /opsx:update para el escenario.
+      2. SUGGESTION 1: medí la cobertura de quality.rs con cargo llvm-cov --lib.
+         Cubrí lo que falte dentro de los tests existentes, sin crear tests nuevos:
+         Display de QualityError en el test de 1.8, y reset en el de 1.11 (que vuelva
+         a "Sin datos"). Mostrame la cobertura antes y después.
+      3. Ejecutá el grupo 3 de tasks (3.1 a 3.4) y tildalas.
+      Al final corré cargo test (tiene que dar 121 en verde) y
+      openspec validate call-quality-model --strict.
+      ```
+    - 01:01:49
+      ```
+      Sí, aplicá la revisión 1 en la spec. Después, como continuación del apply:
+      - En calidad_1_8: los dos casos límite aceptados, verificando con los getters
+        de QualitySample que la muestra guarda esos valores (así quedan cubiertos),
+        y el Display de QualityError en los casos rechazados.
+      - En calidad_1_11: que reset vuelva a "Sin datos".
+      - Ejecutá y tildá las tasks 3.1 a 3.4.
+      Al final: cargo test (121 en verde), cargo llvm-cov --lib (cobertura de
+      quality.rs después, comparada con el 91,12 % de antes) y
+      openspec validate call-quality-model --strict.
+      ```
+    - 01:06:05
+      ```
+      /opsx:verify call-quality-model
+      ```
+      Ese verify dio 0 CRITICAL, 0 WARNING y 1 SUGGESTION: las tildes de los
+      mensajes de `QualityError`, que no se pidieron.
+  - Cobertura, confirmada por el usuario:
+    - `paso-6-hito1-llvm-cov-antes.txt` (00:59:49) mide el código de 1ef03c6.
+      La corrida es del primer paso del prompt de las 00:58:31.
+    - `paso-6-hito1-llvm-cov-despues.txt` (01:04:12) mide el código que quedó
+      en f0ba3b4, commiteado a las 01:08:53.
+    - En `quality.rs`, las líneas pasan de 91,12 % a 99,64 % y las funciones
+      de 85,71 % a 100 %: de 35 funciones con 5 sin ejecutar a 36 con 0 sin
+      ejecutar.
+    - Las dos salidas tienen 182 líneas cada una por casualidad. La
+      diferencia está en el diff entre ellas, y el resto de las líneas cambia
+      solo por el orden de los tests.
+  - Plan que informó el usuario para los pasos siguientes, en orden: push, PR,
+    SonarQube Cloud, costo del Hito 1 y archive. Esta entrada y la anterior se
+    commitean junto con el archive.
+- Intervenciones: el usuario confirmó a qué código corresponde cada medición
+  de cobertura y fijó el orden de los pasos que siguen.
+- Commit / PR: pendiente (va con el commit del archive).
+
 ## Mediciones
 
 ### Línea base local (paso 2)

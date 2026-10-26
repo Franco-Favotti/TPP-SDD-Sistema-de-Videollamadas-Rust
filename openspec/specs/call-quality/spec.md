@@ -1,0 +1,165 @@
+# call-quality Specification
+
+## Purpose
+
+Define cómo el cliente mide, valida y clasifica la calidad de una videollamada a partir de los
+datos de RTCP (pérdida, jitter y RTT), y cómo evoluciona en el tiempo el nivel que muestra el
+indicador de calidad. Cada escenario corresponde a un test `calidad_<hito>_<n>_<descripcion>`.
+
+## Requirements
+
+### Requirement: Pérdida en porcentaje
+El cliente SHALL convertir el `fraction_lost` de un bloque de reporte (0 a 255) a porcentaje como
+`fraction_lost × 100 / 256`, sin redondear (R3).
+
+#### Scenario: calidad_1_1_convierte_fraction_lost_a_porcentaje
+- **GIVEN** valores de `fraction_lost` 0, 26 y 255
+- **WHEN** se convierten a porcentaje
+- **THEN** valen 0 %, 10,16 % y 99,61 % respectivamente (10,15625 y 99,609375 con tolerancia de 0,01)
+
+### Requirement: Jitter en milisegundos según el reloj del medio
+El cliente SHALL convertir el jitter, expresado en ticks del reloj RTP, a milisegundos como
+`ticks × 1000 / clock_rate`, usando el reloj del medio al que se refiere: 90 kHz para video y
+48 kHz para audio (R14). Un `clock_rate` de 0 SHALL rechazarse con un error identificable.
+
+#### Scenario: calidad_1_2_convierte_jitter_a_ms_segun_reloj
+- **GIVEN** un jitter de 4050 ticks con reloj de 90 kHz y otro de 2160 ticks con reloj de 48 kHz
+- **WHEN** se convierten a milisegundos
+- **THEN** ambos valen 45 ms
+
+### Requirement: RTT desde LSR y DLSR
+El cliente SHALL calcular el RTT como llegada − LSR − DLSR, los tres en NTP compacto (1/65536 s),
+y expresarlo en milisegundos (R4), tolerando la vuelta del contador de 32 bits. Un RTT negativo
+de menos de 1 ms SHALL tomarse como 0 ms (redondeo de DLSR); uno de 1 ms o más se rechaza al
+validar la muestra. Con LSR igual a 0 no hay dato de RTT, y su ausencia no SHALL empeorar el
+nivel.
+
+#### Scenario: calidad_1_4_calcula_rtt_desde_lsr_y_dlsr
+- **GIVEN** LSR `0x0001_0000` (1 s), DLSR `0x0000_8000` (0,5 s) y llegada `0x0001_C000` (1,75 s)
+- **WHEN** se calcula el RTT
+- **THEN** vale 250 ms
+- **AND** con llegada = LSR + DLSR − 32 unidades (≈ −0,49 ms), el RTT vale 0 ms
+- **AND** con llegada = LSR + DLSR − 66 unidades (≈ −1,01 ms), el RTT sigue siendo negativo
+
+#### Scenario: calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel
+- **GIVEN** LSR igual a 0
+- **WHEN** se calcula el RTT
+- **THEN** el resultado es "sin dato"
+- **AND** una muestra con pérdida 1 %, jitter 20 ms y RTT "sin dato" se clasifica "Buena"
+
+### Requirement: Validación de la muestra
+El cliente SHALL rechazar, con un error tipado que identifique la causa y sin entrar en pánico,
+toda muestra con RTT negativo o mayor a 60 s, jitter mayor a 10 s, o pérdida fuera de 0 a 100 %
+o no numérica (R5). Los valores en el límite (RTT de 60 s, jitter de 10 s) SHALL aceptarse. Un
+RTT calculado cuya diferencia supere 60 s, aunque leída con signo parezca negativa, SHALL
+rechazarse con el error de RTT fuera de rango, no con el de RTT negativo.
+
+#### Scenario: calidad_1_8_rechaza_muestras_invalidas
+- **GIVEN** una muestra con RTT negativo, otra con RTT de 61 s y otra con jitter de 11 s
+- **WHEN** se valida cada muestra
+- **THEN** cada una se rechaza con su error identificable (RTT negativo, RTT fuera de rango,
+  jitter fuera de rango) y sin panic
+- **AND** una muestra con pérdida de 101 % y otra con pérdida no numérica (NaN) se rechazan con
+  el error de pérdida fuera de rango
+- **AND** la conversión de jitter con `clock_rate` 0 se rechaza con el error de reloj inválido
+- **AND** una muestra con RTT de 60 s y otra con jitter de 10 s, con el resto de las métricas
+  válidas, se aceptan
+- **AND** un RTT calculado con diferencia `0x8000_0000` (≈ 32768 s) y otro con `0xFF00_0000`
+  (≈ −256 s leído con signo) se rechazan con el error de RTT fuera de rango, no con el de RTT
+  negativo
+
+### Requirement: Clasificación por la peor métrica
+El cliente SHALL clasificar una muestra válida como "Mala" si alguna métrica es mayor o igual a su
+umbral de "Mala", como "Buena" si todas las métricas presentes son estrictamente menores que su
+umbral de "Buena", y como "Regular" en otro caso (R1, R2). Los umbrales SHALL recibirse como
+parámetro.
+
+#### Scenario: calidad_1_3_clasifica_muestra_buena
+- **GIVEN** los umbrales de test (pérdida 2/10 %, jitter 30/100 ms, RTT 150/400 ms) y una muestra
+  con pérdida 1 %, jitter 20 ms y RTT 100 ms
+- **WHEN** se clasifica
+- **THEN** el nivel es "Buena"
+
+#### Scenario: calidad_1_6_limites_exactos_mala_y_regular
+- **GIVEN** los umbrales de test y tres muestras que superan un solo umbral cada una, con el resto
+  de las métricas en "Buena": pérdida 10 %; jitter 100 ms; RTT 400 ms
+- **WHEN** se clasifican
+- **THEN** las tres son "Mala"
+- **AND** con pérdida 9,9 %, jitter 99 ms y RTT 399 ms, en las mismas condiciones, las tres son
+  "Regular"
+
+### Requirement: Nivel de la llamada como el peor de los dos sentidos
+El nivel de la llamada SHALL ser el peor entre el nivel del sentido de envío y el del sentido de
+recepción (R1). Un sentido en "Sin datos" no SHALL empeorar el nivel del otro.
+
+#### Scenario: calidad_1_7_combina_sentidos_con_el_peor
+- **GIVEN** el sentido de envío en "Buena" y el de recepción en "Mala"
+- **WHEN** se combinan
+- **THEN** el nivel de la llamada es "Mala"
+- **AND** si un sentido está en "Sin datos" y el otro en "Regular", el nivel es "Regular"
+
+### Requirement: Cambio de nivel con histéresis
+El nivel de cada sentido SHALL bajar de inmediato ante una muestra peor (R6). Para subir SHALL
+hacer falta una cantidad de muestras seguidas del mismo nivel mejor igual a la histéresis (3 en
+producción): una muestra de otro nivel mejor arranca su propia racha, y una igual o peor al nivel
+actual la reinicia. Desde "Sin datos", la primera muestra SHALL fijar el nivel directamente.
+
+#### Scenario: calidad_1_9_baja_inmediata_y_primera_muestra
+- **GIVEN** un sentido en "Buena"
+- **WHEN** llega una muestra "Mala"
+- **THEN** el nivel pasa a "Mala" de inmediato
+- **AND** dado un sentido en "Sin datos", la primera muestra fija su nivel de inmediato, sea
+  "Buena", "Regular" o "Mala"
+- **AND** dado un sentido en "Mala" cuyo último reporte fue hace al menos el tiempo sin datos, una
+  muestra "Buena" fija "Buena" de inmediato, sin histéresis
+
+#### Scenario: calidad_1_10_sube_tras_tres_muestras_seguidas
+- **GIVEN** un sentido en "Mala" y una histéresis de 3 reportes
+- **WHEN** llegan 2 muestras "Buena"
+- **THEN** sigue en "Mala"
+- **AND** cuando llega la tercera "Buena" consecutiva, pasa a "Buena"
+- **AND** si la secuencia es "Buena", "Buena", "Regular", sigue en "Mala" y la racha de "Buena"
+  vuelve a empezar; con dos "Regular" más, pasa a "Regular"
+
+### Requirement: Sin datos por falta de reportes
+El nivel de un sentido SHALL ser "Sin datos" al iniciar la llamada, antes de cualquier muestra, y
+cuando pasó al menos el tiempo sin datos (5 s en producción) desde la última muestra (R7). El
+reloj SHALL recibirse como parámetro. Una muestra con un reloj anterior a la última registrada
+no SHALL acortar la ventana sin datos.
+
+#### Scenario: calidad_1_11_sin_datos_a_los_cinco_segundos
+- **GIVEN** un sentido sin muestras
+- **WHEN** se consulta el nivel
+- **THEN** es "Sin datos"
+- **AND** dado un último reporte en t = 0 s, en t = 4,9 s conserva su nivel y en t = 5 s es
+  "Sin datos"
+- **AND** dado un reporte en t = 10 s y luego otro con t = 3 s, en t = 14,9 s conserva su nivel y
+  en t = 15 s es "Sin datos"
+
+### Requirement: Umbrales de producción
+El cliente SHALL exponer como constantes públicas los valores de producción, y los umbrales por
+defecto SHALL ser esos valores: pérdida 2/10 %, jitter 30/100 ms, RTT 150/400 ms, histéresis de 3
+reportes y 5 s sin datos.
+
+#### Scenario: calidad_1_12_constantes_de_produccion
+- **GIVEN** los valores de producción
+- **WHEN** se leen las constantes y los umbrales por defecto
+- **THEN** valen 2/10 %, 30/100 ms, 150/400 ms, 3 reportes y 5 s
+
+### Requirement: Pérdida por intervalo
+Dados los paquetes esperados y recibidos en un intervalo, el cálculo de pérdida por intervalo
+SHALL devolver la fracción perdida según RFC 3550 A.3: `perdidos × 256 / esperados` acotado a 255,
+o 0 si no hubo pérdidas, si no se esperaban paquetes o si se recibieron más de los esperados
+(duplicados), sin overflow ni pánico (R8).
+
+#### Scenario: calidad_1_13_perdida_por_intervalo
+- **GIVEN** un intervalo con 100 paquetes esperados y 90 recibidos
+- **WHEN** se calcula la pérdida del intervalo
+- **THEN** `fraction_lost` vale 25
+- **AND** el intervalo siguiente, con 100 esperados y 100 recibidos, vale 0
+
+#### Scenario: calidad_1_14_duplicados_no_dan_overflow
+- **GIVEN** un intervalo con 100 paquetes esperados y 105 recibidos (duplicados)
+- **WHEN** se calcula la pérdida del intervalo
+- **THEN** vale 0, sin overflow ni panic
+- **AND** con 0 esperados vale 0, y con `u32::MAX` esperados y 0 recibidos vale 255
