@@ -24,6 +24,14 @@
 - [x] 3.3 Verificar el alcance: `git diff --stat v0.1.0-baseline -- src/server/` vacío; los archivos de `src/` modificados son solo `src/client/call/quality.rs`, `src/client/call/mod.rs` y `src/client/rtcp/packet.rs`; los tests existentes de `src/client/rtcp/` pasan sin editarse
 - [x] 3.4 Verificar que `cargo valgrind test --lib` termina sin errores ni fugas y que `openspec validate call-quality-model --strict` pasa
 
+## 4. Correcciones del code review
+
+- [x] 4.1 Crear `.claude/fase-roja`; agregar a `calidad_1_4`, `calidad_1_8` y `calidad_1_11` los casos nuevos de `specs/call-quality/spec.md`; verificar que `cargo test calidad_1_` muestra fallando 1.4, 1.8 y 1.11 y guardar la salida en `docs/experimento/salidas/`
+- [x] 4.2 Corregir `compact_rtt_ms` según D3 (tolerancia de 1 ms y criterio entre negativo y enorme); verificar que pasan `calidad_1_4` y `calidad_1_8`
+- [x] 4.3 Corregir `QualityTracker::on_sample` con `max(last_report, now)` según D6; verificar que pasa `calidad_1_11`
+- [x] 4.4 En `interval_fraction_lost`, mantener `min(255)` y comentar por qué (D8); mover el `#[derive]` de `QualityTracker` debajo de su comentario de documentación
+- [x] 4.5 Borrar `.claude/fase-roja`; verificar que `cargo test` da 121 pasan y 0 fallan, y repetir las verificaciones de 3.2 a 3.4
+
 ## Workflow follow-up
 
 - Correr la skill `roomrtc-verify` y `/opsx:verify` (sin CRITICAL) antes del PR.

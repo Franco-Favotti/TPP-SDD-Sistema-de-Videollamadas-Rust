@@ -42,6 +42,10 @@ impl std::error::Error for QualityError {}
 
 /// RTT máximo aceptado de una muestra, en ms (R5).
 const MAX_RTT_MS: f64 = 60_000.0;
+/// El mismo RTT máximo en NTP compacto (1/65536 s).
+const MAX_RTT_COMPACT: u32 = 60 * 65_536;
+/// Magnitud por debajo de la cual un RTT negativo es redondeo de DLSR y se toma como 0, en ms.
+const RTT_NEGATIVE_TOLERANCE_MS: f64 = 1.0;
 /// Jitter máximo aceptado de una muestra, en ms (R5).
 const MAX_JITTER_MS: f64 = 10_000.0;
 
@@ -146,14 +150,26 @@ pub fn jitter_ms(ticks: u32, clock_rate: u32) -> Result<f64, QualityError> {
 
 /// RTT en ms desde llegada, LSR y DLSR en NTP compacto; `None` si LSR es 0 (R4).
 ///
-/// La resta tolera la vuelta del contador de 32 bits y puede dar un valor negativo, que se
-/// rechaza al construir la `QualitySample`.
+/// La resta tolera la vuelta del contador de 32 bits. Con 32 bits no se distingue un negativo
+/// de un enorme: la diferencia es negativa solo si su magnitud no supera 60 s; si no, se toma
+/// como positiva y la `QualitySample` la rechaza como fuera de rango. Un negativo de menos de
+/// 1 ms es redondeo de DLSR y vale 0; uno mayor se rechaza al construir la `QualitySample`.
 pub fn compact_rtt_ms(arrival: u32, lsr: u32, dlsr: u32) -> Option<f64> {
     if lsr == 0 {
         return None;
     }
-    let rtt = arrival.wrapping_sub(lsr).wrapping_sub(dlsr) as i32;
-    Some(f64::from(rtt) * 1000.0 / 65_536.0)
+    let diferencia = arrival.wrapping_sub(lsr).wrapping_sub(dlsr);
+    let atras = diferencia.wrapping_neg();
+    let compacto = if diferencia > MAX_RTT_COMPACT && atras <= MAX_RTT_COMPACT {
+        -f64::from(atras)
+    } else {
+        f64::from(diferencia)
+    };
+    let rtt = compacto * 1000.0 / 65_536.0;
+    if rtt < 0.0 && rtt > -RTT_NEGATIVE_TOLERANCE_MS {
+        return Some(0.0);
+    }
+    Some(rtt)
 }
 
 /// Nivel de una muestra según la peor métrica (R1, R2).
@@ -181,9 +197,9 @@ fn classify_metric(value: f64, [buena, mala]: [f64; 2]) -> QualityLevel {
 }
 
 /// Nivel de un sentido en el tiempo, con histéresis y "Sin datos" (R6, R7).
-#[derive(Debug, Clone)]
 ///
 /// El reloj es un `Duration` desde un origen arbitrario (por ejemplo, el inicio de la llamada).
+#[derive(Debug, Clone)]
 pub struct QualityTracker {
     thresholds: QualityThresholds,
     level: QualityLevel,
@@ -225,7 +241,8 @@ impl QualityTracker {
                 self.racha = Some((nuevo, seguidas));
             }
         }
-        self.last_report = Some(now);
+        // Un evento rezagado (reloj anterior al último reporte) no achica la ventana sin datos.
+        self.last_report = Some(self.last_report.map_or(now, |last| last.max(now)));
         self.level
     }
 
@@ -311,6 +328,14 @@ mod tests {
     fn calidad_1_4_calcula_rtt_desde_lsr_y_dlsr() {
         let rtt = compact_rtt_ms(0x0001_C000, 0x0001_0000, 0x0000_8000);
         assert!(matches!(rtt, Some(ms) if aprox(ms, 250.0, 1e-6)), "{rtt:?}");
+
+        // Un negativo de menos de 1 ms es redondeo de DLSR y se toma como 0.
+        let (lsr, dlsr) = (0x0001_0000, 0x0000_8000);
+        let rtt = compact_rtt_ms(lsr + dlsr - 32, lsr, dlsr);
+        assert_eq!(rtt, Some(0.0));
+        // Desde 1 ms, sigue siendo negativo.
+        let rtt = compact_rtt_ms(lsr + dlsr - 66, lsr, dlsr);
+        assert!(matches!(rtt, Some(ms) if ms < -1.0), "{rtt:?}");
     }
 
     #[test]
@@ -370,6 +395,14 @@ mod tests {
         let err = rechazo(1.0, 20.0, Some(61_000.0));
         assert!(matches!(err, QualityError::RttFueraDeRango(_)));
         assert_eq!(err.to_string(), "RTT fuera de rango: 61000 ms");
+
+        // Una diferencia de más de 60 s es un RTT enorme, aunque leída con signo sea negativa.
+        let lsr: u32 = 0x0001_0000;
+        for diferencia in [0x8000_0000_u32, 0xFF00_0000] {
+            let rtt = compact_rtt_ms(lsr.wrapping_add(diferencia), lsr, 0);
+            let err = rechazo(1.0, 20.0, rtt);
+            assert!(matches!(err, QualityError::RttFueraDeRango(_)), "{err:?}");
+        }
 
         let err = rechazo(1.0, 11_000.0, Some(100.0));
         assert!(matches!(err, QualityError::JitterFueraDeRango(_)));
@@ -451,6 +484,16 @@ mod tests {
             QualityLevel::Buena
         );
         assert_eq!(tracker.level(secs(5)), QualityLevel::SinDatos);
+
+        // Una muestra con un reloj anterior al último reporte no achica la ventana.
+        let mut rezagado = QualityTracker::new(umbrales_test());
+        rezagado.on_sample(&buena(), secs(10));
+        rezagado.on_sample(&buena(), secs(3));
+        assert_eq!(
+            rezagado.level(Duration::from_millis(14_900)),
+            QualityLevel::Buena
+        );
+        assert_eq!(rezagado.level(secs(15)), QualityLevel::SinDatos);
 
         // `reset` descarta el estado: vuelve a "Sin datos" aunque haya un reporte reciente.
         tracker.on_sample(&buena(), secs(6));

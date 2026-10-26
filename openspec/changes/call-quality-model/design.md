@@ -73,8 +73,16 @@ mezcla el reloj del par con el local); un trait `Clock` (más código para el mi
 
 ### D3. La validación vive en `QualitySample::new`
 
-`compact_rtt_ms` devuelve el RTT con signo (resta `wrapping_sub` reinterpretada como `i32`, que
-alcanza ±9 h) y solo `None` cuando LSR es 0. `QualitySample::new` aplica los rangos de R5:
+`compact_rtt_ms` devuelve el RTT con signo y solo `None` cuando LSR es 0. Con
+`d = arrival − lsr − dlsr` (`wrapping_sub`), si `d != 0` y `d.wrapping_neg()` no supera 60 s en
+unidades compactas (3 932 160), el RTT es negativo y vale `−d.wrapping_neg()`; si no, es positivo
+y vale `d` (hasta ~18 h, que cae en `RttFueraDeRango`). Con 32 bits no hay forma de distinguir un
+negativo de un enorme; se usa el mismo límite de 60 s de R5, así todo lo que supera 60 s en módulo
+es "fuera de rango" y `RttNegativo` queda para diferencias chicas (desfase de relojes). Después,
+si `−1 ms < rtt < 0` se toma como 0: es el error de redondeo de `compute_dlsr` (trunca) y del
+muestreo de los relojes en enlaces cortos (loopback, LAN). La tolerancia vive en `compact_rtt_ms`
+y no en `QualitySample::new` porque es un efecto del cálculo; `QualitySample::new` sigue
+rechazando todo `rtt < 0`. `QualitySample::new` aplica los rangos de R5:
 RTT `< 0` → `RttNegativo`, `> 60_000` → `RttFueraDeRango`; jitter `> 10_000` →
 `JitterFueraDeRango`; pérdida no finita o fuera de `0..=100` → `PerdidaFueraDeRango`. Un jitter
 negativo o no finito no puede salir de `jitter_ms`, pero también se rechaza con
@@ -110,7 +118,7 @@ on_sample(s, now):
   si no:                                               # nuevo es mejor
       racha = (nuevo, n + 1) si racha es del mismo nivel, si no (nuevo, 1)
       si n + 1 >= hysteresis_reports: level = nuevo; racha = None
-  last_report = now
+  last_report = max(last_report, now)                  # un evento rezagado no achica la ventana
   devuelve level
 
 level(now): SinDatos si last_report es None o now - last_report >= stale_after; si no, level
@@ -130,7 +138,8 @@ El Hito 3 tendrá un tracker de envío y uno de recepción, y mostrará
 Es lógica del protocolo (alimenta el RR que viaja por el cable), así que va junto a
 `calc_fraction_lost`, que no cambia. Cálculo en `u64`: `lost = expected - received` solo si
 `expected > received`; si `expected == 0` o no hay pérdida, 0; si no,
-`min((lost << 8) / expected, 255)`. Sus tests `calidad_1_13` y `calidad_1_14` van en el módulo de
+`min((lost << 8) / expected, 255)`. El `min` hace falta: con 0 recibidos, `lost == expected` y
+el cociente da 256, que como `u8` sería 0. Sus tests `calidad_1_13` y `calidad_1_14` van en el módulo de
 tests de `packet.rs`. Hoy ese archivo solo tiene tests comentados, así que se agrega un
 `#[cfg(test)] mod` nuevo, sin tocar los comentados.
 
@@ -154,3 +163,9 @@ Usan umbrales explícitos (los del Background) salvo `calidad_1_12`, que verific
 - [`f64` para porcentajes y ms] → Necesario para 9,9 % y 10,16 %; los tests usan tolerancia.
 - [La API puede necesitar algo más en los Hitos 2 y 3] → Se agrega en esos changes; este hito
   evita fijar detalles de eventos o UI.
+- [`calc_fraction_lost`, todavía en uso, puede desbordar si `highest_seq < base_seq`] → Pendiente
+  del Hito 2, que lo reemplaza por `interval_fraction_lost` (code review, hallazgo 4).
+- [La conversión de jitter a ms está duplicada en `thread.rs`, sin guarda de `clock_rate` 0] →
+  Pendiente del Hito 2: usar `quality::jitter_ms` (code review, hallazgo 5).
+- [`QualityThresholds` no valida que buena ≤ mala ni rechaza NaN] → Pendiente del Hito 3: validar
+  los umbrales al leerlos de `config/client.config` (code review, hallazgo 6).

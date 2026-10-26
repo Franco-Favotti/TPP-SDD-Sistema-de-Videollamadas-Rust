@@ -1583,6 +1583,138 @@
   - El campo "Commit / PR" de las entradas "Hito 1, proponer" y "Hito 1,
     revisar" debe leerse como 3fe926a. Esas entradas no se modificaron.
 
+### 2026-10-26 · Paso 6 · Hito 1, correcciones del code review
+- Pedido: correr `/code-review` sobre la rama del Hito 1, clasificar los 8
+  hallazgos y corregir en este change los que corresponden (1, 2, 3, 7 y 8),
+  pasando primero por OpenSpec y por una fase roja. Los demás quedan como
+  pendientes del Hito 2 (4 y 5) y del Hito 3 (6).
+- Prompt o spec: tres prompts, en orden. El primero fue el comando, sin
+  argumentos (corrió en segundo plano):
+  ```
+  /code-review
+  ```
+  ```
+  Clasificación del code review:
+  - Arreglar ahora: 1, 2, 3, 7 y 8.
+  - Dejar para el Hito 2: 4 y 5 (anotalos en la bitácora como pendientes del Hito 2).
+  - Dejar para el Hito 3: 6 (validar los umbrales al leerlos de config/client.config).
+
+  Para el 1 elegí la tolerancia: los RTT negativos de menos de 1 ms se toman como 0;
+  los negativos reales siguen rechazándose con RttNegativo (el 1.8 no cambia).
+  1. /opsx:update call-quality-model: agregá esto al requisito de RTT con un caso
+     en el escenario de 1.4 (RTT de -0,5 ms → 0 ms), y al de validación que un RTT
+     muy grande da RttFueraDeRango y no RttNegativo (caso extra en 1.8). Anotá en
+     design.md la tolerancia y el criterio para distinguir negativo de enorme.
+  2. En los tests calidad_1_4, calidad_1_8 y calidad_1_11 agregá primero los casos
+     que reproducen 1, 2 y 3 (para el 3: un now anterior al último reporte no
+     achica la ventana de 5 s). Corré cargo test calidad_1_ y mostrame que fallan.
+  3. Después corregí 1, 2, 3, 7 y 8, y mostrame cargo test (121 en verde).
+  4. En docs/feature/spec_indicador_calidad.md, R5: aclará la tolerancia de
+     menos de 1 ms.
+  ```
+  ```
+  Sí, aplicá las revisiones. Acepto el 7 como comentario: el min(255) se queda,
+  explicando que con 0 recibidos el resultado da 256. Después seguí con el resto:
+  tasks 4.1 a 4.5 (tests en rojo, correcciones, verificaciones), la aclaración de
+  R5 en docs/feature/spec_indicador_calidad.md y los pendientes del Hito 2 y del
+  Hito 3 en la bitácora. En la bitácora anotá también que el hallazgo 7 del code
+  review fue un falso positivo y cómo se detectó.
+  ```
+  Spec: `openspec/changes/call-quality-model/`, revisado con `/opsx:update`:
+  - `specs/call-quality/spec.md`:
+    - RTT desde LSR y DLSR: un negativo de menos de 1 ms vale 0 ms.
+    - Validación de la muestra: una diferencia de más de 60 s da
+      `RttFueraDeRango`, aunque leída con signo parezca negativa.
+    - Sin datos: un reloj anterior no achica la ventana.
+    - Casos nuevos en los escenarios 1.4, 1.8 y 1.11.
+  - `design.md`:
+    - D3: criterio para distinguir negativo de enorme y tolerancia de 1 ms.
+    - D6: `last_report = max(last_report, now)`.
+    - D8: por qué hace falta el `min(255)`.
+    - Riesgos: los pendientes de los hallazgos 4, 5 y 6.
+  - `tasks.md`: sección nueva "4. Correcciones del code review" (4.1 a 4.5).
+  - `proposal.md`: tolerancia de 1 ms en la línea del RTT.
+- Resultado:
+  - `/code-review` informó 8 hallazgos sobre `quality.rs` y `packet.rs`:
+
+    | # | Hallazgo | Decisión |
+    |---|---|---|
+    | 1 | Un RTT apenas negativo (redondeo de DLSR en loopback o LAN) hace rechazar la muestra entera | Corregido: tolerancia de 1 ms |
+    | 2 | Con el paso a `i32`, una diferencia de 0x8000_0000 o más da `RttNegativo` en vez de `RttFueraDeRango` | Corregido: criterio de 60 s en módulo |
+    | 3 | `on_sample` guarda `last_report = now` aunque `now` sea anterior al último | Corregido: `max(last_report, now)` |
+    | 4 | `calc_fraction_lost`, todavía en uso, puede desbordar si `highest_seq < base_seq` | Pendiente del Hito 2 |
+    | 5 | Conversión de jitter a ms duplicada en `thread.rs` (líneas 514, 519 y 571), sin guarda de `clock_rate` 0 | Pendiente del Hito 2 |
+    | 6 | `QualityThresholds` no valida buena ≤ mala ni rechaza NaN | Pendiente del Hito 3 |
+    | 7 | El `.min(255)` de `interval_fraction_lost` sería código muerto | Falso positivo: se deja y se comenta |
+    | 8 | El comentario de documentación de `QualityTracker` queda partido por el `#[derive]` | Corregido |
+
+  - `/opsx:update`: Claude mostró las revisiones y escribió recién con la
+    confirmación del usuario. La primera corrida de
+    `openspec validate call-quality-model --strict` dio exit 1 con
+    `[WARNING] ... "RTT desde LSR y DLSR": Requirement text is very long (>500 characters)`.
+    Claude acortó el requisito, llevando el detalle del criterio a D3, y la
+    segunda corrida dio `Change 'call-quality-model' is valid`.
+  - Task 4.1, fase roja (con `.claude/fase-roja`): `cargo test calidad_1_` →
+    `test result: FAILED. 11 passed; 3 failed`. Salida completa:
+    `docs/experimento/salidas/paso-6-hito1-review-fase-roja.txt`.
+    - `calidad_1_4`: `left: Some(-0.48828125)` / `right: Some(0.0)` (hallazgo 1).
+    - `calidad_1_8`: `RttNegativo(-32768000.0)` donde se esperaba `RttFueraDeRango` (hallazgo 2).
+    - `calidad_1_11`: `left: SinDatos` / `right: Buena` (hallazgo 3).
+  - Tasks 4.2 a 4.4, en `src/client/call/quality.rs` y `src/client/rtcp/packet.rs`:
+    - `compact_rtt_ms`: con las constantes `MAX_RTT_COMPACT` y
+      `RTT_NEGATIVE_TOLERANCE_MS`, aplica el criterio de D3 y la tolerancia.
+    - `on_sample`: guarda el máximo entre el último reporte y `now`.
+    - `#[derive]` movido debajo del comentario de `QualityTracker`.
+    - Comentario del `min(255)`.
+  - Task 4.5 (sin `.claude/fase-roja`):
+    - `cargo test`: `test result: ok. 121 passed; 0 failed`. Salida:
+      `docs/experimento/salidas/paso-6-hito1-review-cargo-test.txt`.
+    - `cargo fmt --all -- --check`: exit 0.
+    - `cargo clippy --all-targets`: los 2 avisos de la línea base
+      (`sort_by_key` y "iterate on a map's values").
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`:
+      exit 0.
+    - `cargo test calidad_ -- --list`: 14 nombres válidos.
+    - Sin palabras prohibidas en `quality.rs`.
+    - `git diff --stat v0.1.0-baseline -- src/server/`: vacío.
+    - Archivos de `src/` modificados desde la línea base: `call/mod.rs`,
+      `call/quality.rs` y `rtcp/packet.rs`.
+    - `cargo valgrind test --lib`: `121 passed; 0 failed`, sin errores ni
+      fugas informados. Salida:
+      `docs/experimento/salidas/paso-6-hito1-review-cargo-valgrind.txt`.
+    - `openspec validate call-quality-model --strict`: válido.
+  - `docs/feature/spec_indicador_calidad.md`, R5: se agrega que un RTT negativo
+    de menos de 1 ms se toma como 0 ms y que uno de 1 ms o más se descarta.
+  - Efecto lateral: después de `cargo test`, `git status` mostraba
+    `D test_credentials.csv`. El archivo lo usan los tests de
+    `src/server/storage.rs` (`CREDENTIALS_FILE`), y Claude lo restauró con
+    `git checkout -- test_credentials.csv`. Que esos tests lo borren al
+    terminar es una inferencia que no se verificó en el código.
+  - Pendientes para el Hito 2:
+    - Hallazgo 4: `calc_fraction_lost` (`src/client/rtcp/packet.rs`) calcula
+      `highest_seq - base_seq + 1` y `lost * 256` en `u32` sin protección. Puede
+      entrar en panic en debug si `highest_seq < base_seq`. Hay que
+      reemplazarlo por `interval_fraction_lost` con `expected_prior` y
+      `received_prior`.
+    - Hallazgo 5: `thread.rs` convierte el jitter a ms por su cuenta (líneas
+      514, 519 y 571, según el code review), sin guarda de `clock_rate` 0 y
+      con 90 kHz fijo como respaldo. Hay que usar `quality::jitter_ms`.
+  - Pendiente para el Hito 3: hallazgo 6. Validar `QualityThresholds` al leerlo
+    de `config/client.config`: buena ≤ mala y sin NaN.
+- Intervenciones:
+  - El usuario clasificó los 8 hallazgos y eligió la tolerancia de 1 ms.
+  - **El hallazgo 7 del code review fue un falso positivo.** El reviewer
+    sostuvo que la salida temprana garantizaba `lost < expected`, así que
+    `(lost << 8) / expected` nunca pasaría de 255. Claude lo detectó al leer
+    `interval_fraction_lost` durante `/opsx:update`, antes de proponer las
+    revisiones. La salida temprana es `received >= expected`, así que con 0
+    recibidos queda `lost == expected` y el cociente da 256, que como `u8`
+    sería 0. Además, el escenario 1.14 (`u32::MAX` esperados y 0 recibidos →
+    255) depende de ese `min`, así que quitarlo habría roto `calidad_1_14`.
+    El usuario aceptó dejar el `min(255)` con un comentario.
+  - La validación estricta obligó a acortar el requisito de RTT (ver Resultado).
+- Commit / PR: pendiente (sin commit).
+
 ## Mediciones
 
 ### Línea base local (paso 2)

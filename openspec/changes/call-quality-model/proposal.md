@@ -13,7 +13,8 @@ lógica como código puro y testeable, sin red, hilos ni UI, para que los Hitos 
 - Nuevo módulo `src/client/call/quality.rs` con:
   - conversión de `fraction_lost` a porcentaje (R3) y de jitter en ticks RTP a ms según el reloj
     del medio (R14: 90 kHz video, 48 kHz audio);
-  - cálculo de RTT desde LSR, DLSR y la llegada en NTP compacto, sin dato cuando LSR es 0 (R4);
+  - cálculo de RTT desde LSR, DLSR y la llegada en NTP compacto, sin dato cuando LSR es 0 (R4),
+    con tolerancia de 1 ms para negativos por redondeo;
   - validación de la muestra con un error tipado `QualityError` (R5);
   - clasificación en Buena / Regular / Mala por la peor métrica, con límites exactos (R1, R2);
   - combinación de los dos sentidos tomando el peor (R1);

@@ -29,14 +29,17 @@ El cliente SHALL convertir el jitter, expresado en ticks del reloj RTP, a milise
 
 ### Requirement: RTT desde LSR y DLSR
 El cliente SHALL calcular el RTT como llegada − LSR − DLSR, los tres en NTP compacto (1/65536 s),
-y expresarlo en milisegundos (R4). La resta SHALL tolerar la vuelta del contador de 32 bits y
-puede dar un valor negativo, que se rechaza al validar la muestra. Con LSR igual a 0 no hay dato
-de RTT, y su ausencia no SHALL empeorar el nivel.
+y expresarlo en milisegundos (R4), tolerando la vuelta del contador de 32 bits. Un RTT negativo
+de menos de 1 ms SHALL tomarse como 0 ms (redondeo de DLSR); uno de 1 ms o más se rechaza al
+validar la muestra. Con LSR igual a 0 no hay dato de RTT, y su ausencia no SHALL empeorar el
+nivel.
 
 #### Scenario: calidad_1_4_calcula_rtt_desde_lsr_y_dlsr
 - **GIVEN** LSR `0x0001_0000` (1 s), DLSR `0x0000_8000` (0,5 s) y llegada `0x0001_C000` (1,75 s)
 - **WHEN** se calcula el RTT
 - **THEN** vale 250 ms
+- **AND** con llegada = LSR + DLSR − 32 unidades (≈ −0,49 ms), el RTT vale 0 ms
+- **AND** con llegada = LSR + DLSR − 66 unidades (≈ −1,01 ms), el RTT sigue siendo negativo
 
 #### Scenario: calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel
 - **GIVEN** LSR igual a 0
@@ -47,7 +50,9 @@ de RTT, y su ausencia no SHALL empeorar el nivel.
 ### Requirement: Validación de la muestra
 El cliente SHALL rechazar, con un error tipado que identifique la causa y sin entrar en pánico,
 toda muestra con RTT negativo o mayor a 60 s, jitter mayor a 10 s, o pérdida fuera de 0 a 100 %
-o no numérica (R5). Los valores en el límite (RTT de 60 s, jitter de 10 s) SHALL aceptarse.
+o no numérica (R5). Los valores en el límite (RTT de 60 s, jitter de 10 s) SHALL aceptarse. Un
+RTT calculado cuya diferencia supere 60 s, aunque leída con signo parezca negativa, SHALL
+rechazarse con el error de RTT fuera de rango, no con el de RTT negativo.
 
 #### Scenario: calidad_1_8_rechaza_muestras_invalidas
 - **GIVEN** una muestra con RTT negativo, otra con RTT de 61 s y otra con jitter de 11 s
@@ -59,6 +64,9 @@ o no numérica (R5). Los valores en el límite (RTT de 60 s, jitter de 10 s) SHA
 - **AND** la conversión de jitter con `clock_rate` 0 se rechaza con el error de reloj inválido
 - **AND** una muestra con RTT de 60 s y otra con jitter de 10 s, con el resto de las métricas
   válidas, se aceptan
+- **AND** un RTT calculado con diferencia `0x8000_0000` (≈ 32768 s) y otro con `0xFF00_0000`
+  (≈ −256 s leído con signo) se rechazan con el error de RTT fuera de rango, no con el de RTT
+  negativo
 
 ### Requirement: Clasificación por la peor métrica
 El cliente SHALL clasificar una muestra válida como "Mala" si alguna métrica es mayor o igual a su
@@ -116,7 +124,8 @@ actual la reinicia. Desde "Sin datos", la primera muestra SHALL fijar el nivel d
 ### Requirement: Sin datos por falta de reportes
 El nivel de un sentido SHALL ser "Sin datos" al iniciar la llamada, antes de cualquier muestra, y
 cuando pasó al menos el tiempo sin datos (5 s en producción) desde la última muestra (R7). El
-reloj SHALL recibirse como parámetro.
+reloj SHALL recibirse como parámetro. Una muestra con un reloj anterior a la última registrada
+no SHALL acortar la ventana sin datos.
 
 #### Scenario: calidad_1_11_sin_datos_a_los_cinco_segundos
 - **GIVEN** un sentido sin muestras
@@ -124,6 +133,8 @@ reloj SHALL recibirse como parámetro.
 - **THEN** es "Sin datos"
 - **AND** dado un último reporte en t = 0 s, en t = 4,9 s conserva su nivel y en t = 5 s es
   "Sin datos"
+- **AND** dado un reporte en t = 10 s y luego otro con t = 3 s, en t = 14,9 s conserva su nivel y
+  en t = 15 s es "Sin datos"
 
 ### Requirement: Umbrales de producción
 El cliente SHALL exponer como constantes públicas los valores de producción, y los umbrales por

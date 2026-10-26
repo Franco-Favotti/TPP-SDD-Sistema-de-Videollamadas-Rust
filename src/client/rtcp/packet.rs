@@ -239,6 +239,7 @@ pub fn interval_fraction_lost(expected_interval: u32, received_interval: u32) ->
         return 0;
     }
     let lost = expected - received;
+    // Con 0 recibidos, `lost == expected` y el cociente da 256, que como `u8` sería 0.
     ((lost << 8) / expected).min(255) as u8
 }
 

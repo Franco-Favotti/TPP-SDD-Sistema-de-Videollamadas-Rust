@@ -35,7 +35,7 @@ Al pulsar el indicador se despliega el detalle de ambos sentidos con pérdida en
 | R2  | Los límites son exactos: menor estricto para "Buena" y mayor o igual para "Mala". |
 | R3  | La pérdida en porcentaje se obtiene como `fraction_lost × 100 / 256`. |
 | R4  | El RTT se calcula como llegada − LSR − DLSR, todo en NTP compacto (1/65536 s). Con LSR igual a 0 todavía no hay dato de RTT, y su ausencia no baja el nivel. |
-| R5  | Los datos del par no se dan por buenos: un RTT negativo o mayor a 60 s, un jitter mayor a 10 s o un reporte truncado se descartan, sin que la aplicación falle. |
+| R5  | Los datos del par no se dan por buenos: un RTT negativo o mayor a 60 s, un jitter mayor a 10 s o un reporte truncado se descartan, sin que la aplicación falle. Un RTT negativo de menos de 1 ms se toma como 0 ms, porque sale del redondeo de DLSR en enlaces cortos (loopback, LAN); uno de 1 ms o más se descarta. |
 | R6  | Bajar de nivel es inmediato. Subir exige 3 reportes seguidos en el nivel mejor, para que el indicador no parpadee. Desde "Sin datos", la primera muestra fija el nivel directamente. |
 | R7  | Si pasan 5 s sin reportes, el estado pasa a "Sin datos". |
 | R8  | La pérdida se mide por intervalo (RFC 3550, apéndice A.3): un intervalo sin pérdidas reporta 0, aunque antes haya habido un corte. |

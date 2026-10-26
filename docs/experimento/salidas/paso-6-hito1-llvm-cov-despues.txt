@@ -1,0 +1,182 @@
+# 2026-10-26 01:04:12 -0300 · cargo 1.97.0 (c980f4866 2026-06-30) · cargo llvm-cov --lib --summary-only
+info: cargo-llvm-cov currently setting cfg(coverage); you can opt-out it by passing --no-cfg-coverage
+   Compiling room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 34.06s
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 121 tests
+test client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas ... ok
+test client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos ... ok
+test client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje ... ok
+test client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj ... ok
+test client::call::quality::tests::calidad_1_3_clasifica_muestra_buena ... ok
+test client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel ... ok
+test client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr ... ok
+test client::call::quality::tests::calidad_1_12_constantes_de_produccion ... ok
+test client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor ... ok
+test client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra ... ok
+test client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_seq_helpers ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_flush_reset ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_insert_and_get ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_is_valid_vp8_start ... ok
+test client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas ... ok
+test client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlled ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_generate_candidate_pairs ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_initial_state ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_invalid_header ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_no_local_candidate ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_truncated ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_too_short ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_valid ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel_too_large ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel ... ok
+test client::packets::network::network_tests::test_is_data_channel ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_default_values ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_minimum_size ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_invalid_version ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_marker_bit ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_sequence_number ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_roundtrip ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_ssrc ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_timestamp ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_create_packet ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_generate_ssrc_uniqueness ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_sequence_increment ... ok
+test client::crypto::dtls::dtls_tests::test_dtls_certificate_generate ... ok
+test client::peer::peer_tests::test_disconnect_all ... ok
+test client::peer::peer_tests::test_peer_retrieval ... ok
+test client::peer::peer_tests::test_peer_ssrc_and_stats ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::peer::peer_tests::test_peer_state_creation ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_component_id ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_format ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_ip ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_port ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_priority ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_options ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_pwd ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_ufrag ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_no_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_connection ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_media ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_origin ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_session_name ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_timing ... ok
+test client::peer::peer_tests::test_mark_active_and_seen ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_version ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_clone ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_empty_lines ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_default ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_creation ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_format ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_candidate_addr_none ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_rtp_candidate_addr_some ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate_candidate ... ok
+test client::peer::peer_tests::test_cleanup_inactive_and_remove ... ok
+test client::stun::stun_tests::test_create_binding_request ... ok
+test client::stun::stun_tests::test_is_valid_binding_response ... ok
+test client::stun::stun_tests::test_parse_xor_mapped_address ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_decoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread ... ok
+test client::server_client::server_client_tests::test_server_client_connect_and_login ... ok
+test client::server_client::server_client_tests::test_server_client_disconnect ... ok
+test server::protocol::tests::test_accept_call_serialization ... ok
+test server::protocol::tests::test_error_message_serialization ... ok
+test server::protocol::tests::test_get_user_list_serialization ... ok
+test server::protocol::tests::test_invalid_message_type ... ok
+test server::protocol::tests::test_login_message_serialization ... ok
+test client::threads::video_threads::video_threads_tests::test_rtp_packetizer_thread ... ok
+test server::protocol::tests::test_truncated_message ... ok
+test server::protocol::tests::test_register_message_serialization ... ok
+test server::protocol::tests::test_user_status_conversion ... ok
+test server::protocol::tests::test_user_list_response_serialization ... ok
+test client::threads::audio_threads::audio_threads_tests::test_rtp_audio_packetizer ... ok
+test server::servidor::tests::test_process_message_update_status_not_logged_in ... ok
+test server::servidor::tests::test_process_message_update_status_logged_in ... ok
+test server::storage::tests::test_check_credentials_exist ... ok
+test server::storage::tests::test_get_all_usernames ... ok
+test server::servidor::tests::test_process_message_get_user_list ... ok
+test server::storage::tests::test_hash_password ... ok
+test server::storage::tests::test_save_invalid_credentials ... ok
+test server::storage::tests::test_save_valid_credentials ... ok
+test server::storage::tests::test_validate_credentials ... ok
+test server::tls_config::tests::test_create_tls_acceptor_missing_files ... ok
+test client::server_listener::server_listener_tests::test_server_listener ... ok
+
+test result: ok. 121 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+Filename                               Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+client/call/audio_jitter_buffer.rs          69                69     0.00%           5                 5     0.00%          61                61     0.00%           0                 0         -
+client/call/call_session.rs                115               115     0.00%           2                 2     0.00%          72                72     0.00%           0                 0         -
+client/call/quality.rs                     510                 8    98.43%          36                 0   100.00%         278                 1    99.64%           0                 0         -
+client/call/rtc_engine.rs                  621               621     0.00%          27                27     0.00%         318               318     0.00%           0                 0         -
+client/call/video_jitter_buffer.rs         441                77    82.54%          24                 4    83.33%         250                42    83.20%           0                 0         -
+client/camera.rs                           388               385     0.77%          16                15     6.25%         269               266     1.12%           0                 0         -
+client/connection.rs                       296               296     0.00%           9                 9     0.00%         188               188     0.00%           0                 0         -
+client/crypto/dtls.rs                       39                 2    94.87%           4                 1    75.00%          23                 1    95.65%           0                 0         -
+client/crypto/srtp.rs                      392               170    56.63%          20                13    35.00%         260               107    58.85%           0                 0         -
+client/dcep.rs                             103               103     0.00%           2                 2     0.00%          53                53     0.00%           0                 0         -
+client/ice/agent.rs                        429               171    60.14%          22                10    54.55%         249               121    51.41%           0                 0         -
+client/ice/stun.rs                          26                26     0.00%           2                 2     0.00%          15                15     0.00%           0                 0         -
+client/ice/utils.rs                         32                32     0.00%           1                 1     0.00%          16                16     0.00%           0                 0         -
+client/interfaz.rs                         292               292     0.00%           6                 6     0.00%         206               206     0.00%           0                 0         -
+client/packets/network.rs                  134                 6    95.52%          10                 0   100.00%          78                 2    97.44%           0                 0         -
+client/packets/rtp.rs                      476                31    93.49%          35                 2    94.29%         285                19    93.33%           0                 0         -
+client/peer.rs                            1040               702    32.50%          36                 8    77.78%         638               448    29.78%           0                 0         -
+client/rand.rs                              32                 1    96.88%           1                 0   100.00%          16                 1    93.75%           0                 0         -
+client/rtcp/bye.rs                         136                11    91.91%           5                 0   100.00%         103                15    85.44%           0                 0         -
+client/rtcp/packet.rs                      228               159    30.26%          13                 9    30.77%         152               118    22.37%           0                 0         -
+client/rtcp/pli.rs                          80                 2    97.50%           5                 0   100.00%          61                 1    98.36%           0                 0         -
+client/rtcp/rr.rs                          162                 2    98.77%           3                 0   100.00%         125                12    90.40%           0                 0         -
+client/rtcp/sr.rs                          219                66    69.86%           3                 0   100.00%         162                55    66.05%           0                 0         -
+client/sctp_channel.rs                     814               814     0.00%          27                27     0.00%         573               573     0.00%           0                 0         -
+client/sctp_transport.rs                   273               273     0.00%          13                13     0.00%         183               183     0.00%           0                 0         -
+client/sdp/sdp_parser.rs                   590               101    82.88%          37                 8    78.38%         369                67    81.84%           0                 0         -
+client/sdp/sdp_struct.rs                   473                82    82.66%          26                 6    76.92%         314                48    84.71%           0                 0         -
+client/server_client.rs                    378               135    64.29%          20                 8    60.00%         217                85    60.83%           0                 0         -
+client/server_listener.rs                  200                35    82.50%           5                 0   100.00%         104                19    81.73%           0                 0         -
+client/stun.rs                             220                30    86.36%           6                 0   100.00%         115                17    85.22%           0                 0         -
+client/thread.rs                           640               640     0.00%          13                13     0.00%         502               502     0.00%           0                 0         -
+client/threads/audio_threads.rs            635               416    34.49%          24                15    37.50%         372               273    26.61%           0                 0         -
+client/threads/video_threads.rs            541               442    18.30%          14                11    21.43%         368               318    13.59%           0                 0         -
+client/ui/login_screen.rs                   99                99     0.00%           6                 6     0.00%          63                63     0.00%           0                 0         -
+client/ui/register_screen.rs                69                69     0.00%           4                 4     0.00%          46                46     0.00%           0                 0         -
+client/ui/start_screen.rs                   39                39     0.00%           4                 4     0.00%          28                28     0.00%           0                 0         -
+client/ui/user_list_screen.rs              552               552     0.00%          32                32     0.00%         396               396     0.00%           0                 0         -
+client/ui/video_screen.rs                  543               543     0.00%          30                30     0.00%         386               386     0.00%           0                 0         -
+config_loader.rs                            72                72     0.00%           4                 4     0.00%          43                43     0.00%           0                 0         -
+errors.rs                                   25                25     0.00%           1                 1     0.00%          11                11     0.00%           0                 0         -
+logger.rs                                   97                11    88.66%           6                 0   100.00%          64                 8    87.50%           0                 0         -
+server/protocol.rs                         628               194    69.11%          23                 5    78.26%         334                96    71.26%           0                 0         -
+server/servidor.rs                         681               491    27.90%          14                 7    50.00%         467               336    28.05%           0                 0         -
+server/storage.rs                          242                12    95.04%          15                 3    80.00%         121                 8    93.39%           0                 0         -
+server/tls_config.rs                        56                 5    91.07%           2                 0   100.00%          23                 0   100.00%           0                 0         -
+sync_utils.rs                                8                 3    62.50%           1                 0   100.00%           5                 1    80.00%           0                 0         -
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL                                    14135              8430    40.36%         614               313    49.02%        8982              5645    37.15%           0                 0         -
+# exit: 0 · 36 s
