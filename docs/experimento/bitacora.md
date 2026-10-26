@@ -2787,6 +2787,154 @@
   cruzando capabilities.
 - Commit / PR: pendiente.
 
+### 2026-10-26 · Paso 7 · Hito 2, tests en rojo (tasks 1.1 a 1.5)
+- Pedido: escribir un test por criterio, del 2.1 al 2.9, con el estado de test
+  sin sockets del design y las firmas nuevas sin lógica, y registrar qué falla
+  y por qué. Los criterios de regresión (2.6 y 2.8) pueden pasar desde el
+  inicio.
+- Prompt o spec: tres prompts, en orden.
+  ```
+  /opsx:apply call-quality-rtcp
+  Hacé solo el grupo de tareas de tests: un test por criterio 2.1 a 2.9, con el
+  nombre calidad_2_M_<descripcion>, usando el estado de test sin sockets que
+  define el design.md. Para que compile, agregá solo las firmas nuevas (la
+  función pura, EngineEvent::CallQuality) con cuerpos mínimos, sin lógica.
+  Corré cargo test calidad_2_ y mostrame cuáles fallan y por qué. Los criterios
+  de regresión (2.6 y 2.8) pueden pasar desde el inicio: indicalo. Después pará.
+  ```
+  ```
+  Mi prompt anterior se contradecía; vale el change. Hacé la task 1.2 tal como
+  está escrita: mové la lógica actual de rtcp_handler_thread a process_rtcp sin
+  cambiar comportamiento (con el RR que todavía inserta en remote_stats y la
+  pérdida acumulada), los constructores PeerInfo::new y RemoteRtcpStats::new en
+  lugar de los literales, y los campos expected_prior, received_prior y last_sr_at
+  sin usar todavía. Lo nuevo (CallQuality, reception_report) sigue sin lógica.
+  Después corregí con /opsx:update solo la cuenta de la task 1.5: "--skip calidad_"
+  da 107 y los calidad_1_ 14 (121 en total sin los calidad_2_).
+  Corré cargo test calidad_2_ y mostrame el resultado: 2.6 y 2.8 tienen que
+  pasar; el resto fallar, con 2.3 y 2.4 fallando por el comportamiento viejo.
+  ```
+  ```
+  Usá la skill roomrtc-bitacora para registrar la etapa tests en rojo del Hito 2:
+  el primer intento con stubs vacíos (2.6 fallando porque mi prompt se
+  contradecía; sus salidas se reemplazaron), la corrección haciendo la task 1.2
+  como estaba escrita, el resultado final de cargo test calidad_2_ (2.6 y 2.8
+  pasan; 2.3, 2.4 y 2.7 fallan por el comportamiento viejo; el resto por falta de
+  eventos), el /opsx:update de la task 1.5 y el hash del commit de los tests en
+  rojo (<hash>).
+  ```
+  Spec: `openspec/changes/call-quality-rtcp/`, tasks 1.1 a 1.5 (grupo "Tests
+  de aceptación del Hito 2 (fase roja)").
+- Resultado:
+  - **Conflicto detectado al empezar.** La task 1.2 pedía mover la lógica
+    actual a `process_rtcp`. El primer prompt pedía firmas "sin lógica".
+    Claude siguió el prompt y avisó que, con stubs vacíos, el 2.6 no podía
+    pasar.
+  - **Primer intento, con stubs vacíos:**
+    - 1.1: `.claude/fase-roja` creado.
+      `git check-ignore -v .claude/fase-roja` →
+      `.gitignore:27:.claude/fase-roja`.
+    - Bytes de referencia del 2.8: se sacaron de un `git worktree` temporal
+      sobre `v0.1.0-baseline` (`847ceab`), con un test temporal que
+      serializa el RR de `rr_tests` y el SR de `sr_tests`.
+      - Salida en
+        `docs/experimento/salidas/paso-7-hito2-bytes-linea-base.txt`.
+      - RR:
+        `[129, 201, 0, 7, 0, 0, 4, 210, 0, 0, 38, 148, 1, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0, 6]`.
+      - SR:
+        `[128, 200, 0, 6, 0, 0, 39, 15, 0, 0, 0, 0, 0, 1, 182, 105, 0, 6, 204, 126, 0, 0, 0, 100, 0, 0, 0, 200]`.
+      - Después se borró el worktree; `git worktree list` muestra solo el
+        principal.
+    - Firmas agregadas:
+      - `QualityDirection`, `CallQualityEvent` y `EngineEvent::CallQuality`
+        en `rtc_engine.rs`;
+      - la rama vacía en `video_screen.rs`;
+      - `LocalSsrcs`, `RtcpContext`, `RtcpOutcome` y `process_rtcp` y
+        `reception_report` vacíos en `thread.rs`;
+      - `PeerInfo::new` y `RemoteRtcpStats::new`;
+      - `build_reception_reports(&mut PeerInfo, now)`.
+    - Tests: 7 en un módulo de tests nuevo de `thread.rs` y 2 (2.4 y 2.8)
+      en `packet_tests` de `packet.rs`.
+      - El fixture arma bob con `PeerInfo::new`, sin `PeerState` ni
+        sockets.
+      - El 2.7 parsea con `RrPacket::from_bytes`.
+    - Resultado: `cargo test calidad_2_` →
+      `FAILED. 1 passed; 8 failed`. Solo pasaba el 2.8. **El 2.6 fallaba**:
+      el stub no emitía `Bye(2222)` (`left: 0`, `right: 1`).
+    - Un comentario del fixture contenía el texto `Instant::now`, que hacía
+      saltar el grep de la regla 4. Se reescribió.
+    - Las salidas de este intento se reemplazaron después por las de la
+      corrección; no quedan en el repo.
+    - Al cerrar el intento, quedaron sin marcar la 1.2 (solo firmas) y la
+      1.5 (su cuenta esperaba 121 con `--skip calidad_`, pero ese filtro
+      excluye también los 14 del Hito 1).
+  - **Corrección: task 1.2 tal como estaba escrita.**
+    - `process_rtcp` recibió la lógica de BYE, SR, RR y PLI tal cual. El RR
+      sigue insertando en `remote_stats` y la pérdida sigue acumulada.
+    - El hilo quedó como envoltorio:
+      - hace el lock y llama a `process_rtcp`;
+      - actualiza `last_seen` del `bye_peer`;
+      - envía los eventos fuera del lock;
+      - hace el `store` del PLI;
+      - mantiene los logs de BYE, PLI y SR.
+    - Reloj y SSRC locales del handler: provisoriamente en `Duration::ZERO`
+      y 0 hasta la task 2.5.
+    - `RemoteRtcpStats::new` reemplazó 4 literales (`thread.rs`,
+      `video_threads.rs`, `audio_threads.rs` y `set_peer_ssrc`).
+      `PeerInfo::new` reemplazó 2 (`add_peer` e `insert_dummy_peer`, con
+      `..PeerInfo::new(..)`).
+    - Campos nuevos sin usar: `expected_prior`, `received_prior` y
+      `last_sr_at` (el SR ya guarda `last_sr_at = ctx.now`).
+      `compute_dlsr(stats, now)` sigue midiendo con el `Instant` viejo.
+    - Se quitaron 3 imports que quedaron sin uso en los tests de `peer.rs`.
+    - `reception_report` devuelve los bloques y ningún evento.
+    - `cargo test -- --skip calidad_2_` → `121 passed; 0 failed` (la
+      verificación de la 1.2).
+  - **`/opsx:update` de la task 1.5**: solo cambió la cuenta. Ahora dice que
+    `cargo test -- --skip calidad_` da 107 pasan y `cargo test calidad_1_`
+    da 14 (121 en total sin los `calidad_2_`).
+    `openspec validate call-quality-rtcp --strict` →
+    `Change 'call-quality-rtcp' is valid`.
+  - **Resultado final de la fase roja**:
+    - Salidas en `docs/experimento/salidas/`:
+      `paso-7-hito2-fase-roja-cargo-test-calidad.txt`,
+      `paso-7-hito2-fase-roja-cargo-test-skip-calidad.txt` y
+      `paso-7-hito2-fase-roja-cargo-test-calidad-1.txt`.
+    - `cargo test calidad_2_` → `FAILED. 2 passed; 7 failed`.
+
+      | Test | Resultado | Motivo |
+      |---|---|---|
+      | 2.6 BYE y PLI | pasa | regresión: la lógica movida emite `Bye` y pide el keyframe |
+      | 2.8 bytes de la línea base | pasa | regresión: bytes idénticos a `v0.1.0-baseline` |
+      | 2.3 | falla | comportamiento viejo: `remote_stats.is_empty()` falla, porque el RR crea la entrada 1111 |
+      | 2.4 | falla | comportamiento viejo: el segundo intervalo da 12, no 0 (pérdida acumulada) |
+      | 2.7 | falla | comportamiento viejo: el RR con `report_count` 2 y un bloque emite 1 `RtcpStats`, no 0 |
+      | 2.1, 2.2, 2.9 | fallan | falta de eventos: 0 `CallQuality`, se esperaba 1 |
+      | 2.5 | falla | falta de eventos: `reception_report` devuelve 0 eventos |
+
+    - `cargo test -- --skip calidad_` → `107 passed; 0 failed`.
+    - `cargo test calidad_1_` → `14 passed; 0 failed`.
+    - `cargo test calidad_ -- --list` → 23 tests.
+    - `cargo fmt --all -- --check` → exit 0.
+    - `cargo clippy --all-targets` → los 2 avisos de la línea base
+      (`sort_by_key` e iterar sobre los valores del mapa).
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+  - Tasks: 1.1 a 1.5 marcadas. `openspec instructions apply` →
+    `{'total': 15, 'complete': 5, 'remaining': 10}`.
+    `.claude/fase-roja` sigue creado para el grupo 2.
+- Intervenciones:
+  - El usuario reconoció que su primer prompt contradecía el change y pidió
+    hacer la task 1.2 tal como estaba escrita.
+  - Pidió el `/opsx:update` de la cuenta de la 1.5.
+  - Hizo el commit `7051543` fuera de Claude.
+- Commit / PR: `7051543 test: tests de aceptación del hito 2 (en rojo)`
+  (2026-10-26 10:30:15 -0300, del usuario): 13 archivos, 941 inserciones y
+  240 borrados. Incluye las 4 salidas, `tasks.md` y los 8 archivos de
+  `src/`. La rama `feat/calidad-h2-rtcp` no está publicada:
+  `git ls-remote --heads origin feat/calidad-h2-rtcp` sale vacío. PR
+  pendiente. Esta entrada queda sin commitear.
+
 ## Mediciones
 
 ### Línea base local (paso 2)

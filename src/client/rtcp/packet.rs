@@ -206,8 +206,9 @@ pub fn now_ntp() -> u64 {
     (seconds << 32) | fraction
 }
 
-pub fn compute_dlsr(stats: &RemoteRtcpStats, _now: Duration) -> u32 {
-    let delay = Instant::now().saturating_duration_since(stats.last_sr_arrival);
+/// Tiempo desde la llegada del último SR hasta `now` (los dos desde el inicio de la llamada).
+pub fn compute_dlsr(stats: &RemoteRtcpStats, now: Duration) -> u32 {
+    let delay = now.saturating_sub(stats.last_sr_at);
     let secs = delay.as_secs();
     let subsec = delay.subsec_nanos() as u64;
 
@@ -215,16 +216,6 @@ pub fn compute_dlsr(stats: &RemoteRtcpStats, _now: Duration) -> u32 {
     let dlsr = (secs * 65_536) + ((subsec * 65_536) / 1_000_000_000);
 
     dlsr.min(u32::MAX as u64) as u32
-}
-
-pub fn calc_fraction_lost(stats: &RemoteRtcpStats) -> u8 {
-    let expected = stats.highest_seq - stats.base_seq + 1;
-    if expected == 0 {
-        return 0;
-    }
-
-    let lost = expected.saturating_sub(stats.packets_received);
-    ((lost * 256) / expected).min(255) as u8
 }
 
 /// Fracción perdida (0..255) de un intervalo según RFC 3550 A.3, a partir de los paquetes
@@ -243,13 +234,26 @@ pub fn interval_fraction_lost(expected_interval: u32, received_interval: u32) ->
     ((lost << 8) / expected).min(255) as u8
 }
 
+/// Un bloque de reporte por SSRC remoto, con la pérdida del intervalo desde el reporte anterior
+/// (R8). Guarda los esperados y recibidos acumulados como base del intervalo siguiente.
 pub fn build_reception_reports(peer: &mut PeerInfo, now: Duration) -> Vec<ReceptionReportBlock> {
     let mut blocks = Vec::new();
 
-    for (ssrc, stats) in &peer.remote_stats {
+    for (ssrc, stats) in peer.remote_stats.iter_mut() {
+        let expected = stats
+            .highest_seq
+            .wrapping_sub(stats.base_seq)
+            .wrapping_add(1);
+        let fraction_lost = interval_fraction_lost(
+            expected.wrapping_sub(stats.expected_prior),
+            stats.packets_received.wrapping_sub(stats.received_prior),
+        );
+        stats.expected_prior = expected;
+        stats.received_prior = stats.packets_received;
+
         blocks.push(ReceptionReportBlock {
             ssrc: *ssrc,
-            fraction_lost: calc_fraction_lost(stats),
+            fraction_lost,
             cumulative_lost: stats.cumulative_lost,
             highest_seq: stats.highest_seq,
             jitter: stats.jitter,

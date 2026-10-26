@@ -12,7 +12,6 @@ pub struct RemoteRtcpStats {
     pub transit: i64,
 
     pub last_sr_ntp: u32,
-    pub last_sr_arrival: Instant,
 
     pub clock_rate: u32,
     pub first_arrival: Instant,
@@ -28,7 +27,7 @@ pub struct RemoteRtcpStats {
 impl RemoteRtcpStats {
     /// Estadísticas de un SSRC remoto a partir de su primer paquete RTP.
     ///
-    /// Los `Instant` toman el instante actual; ningún cálculo de calidad compara contra ellos.
+    /// `first_arrival` toma el instante actual; ningún cálculo de calidad compara contra ellos.
     pub fn new(base_seq: u32, first_rtp_timestamp: u32, clock_rate: u32) -> Self {
         RemoteRtcpStats {
             base_seq,
@@ -38,7 +37,6 @@ impl RemoteRtcpStats {
             jitter: 0,
             transit: 0,
             last_sr_ntp: 0,
-            last_sr_arrival: Instant::now(),
             clock_rate,
             first_arrival: Instant::now(),
             first_rtp_timestamp,

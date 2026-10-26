@@ -14,7 +14,7 @@ use crate::{
         sdp::Sdp,
         thread::{
             packet_router_thread, rtcp_handler_thread, rtcp_sender_thread, rtp_sender_thread,
-            socket_reader_thread, stun_handler_thread,
+            socket_reader_thread, stun_handler_thread, LocalSsrcs,
         },
         threads::{
             audio_threads::{audio_jitter_buffer_thread, rtp_handler_audio_thread},
@@ -39,6 +39,7 @@ use std::{
         mpsc::{self, Receiver, Sender, SyncSender},
         Arc, Mutex,
     },
+    time::Instant,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -319,6 +320,8 @@ impl RtcEngine {
         let ui_tx_remote = self.ui_tx_remote.clone();
         let event_tx = self.event_tx.clone();
         let logger = self.logger.clone();
+        // Origen del reloj de los dos hilos RTCP: el DLSR resta tiempos de uno y otro.
+        let call_start = Instant::now();
 
         // Extraemos configuración para los closures
         let video_config = self.video_config;
@@ -414,10 +417,18 @@ impl RtcEngine {
             let local_stats = self.local_stats.clone();
             let sender_tx = self.sender_tx.clone();
             let rtp_session = self.connection.rtp_session_video.clone();
-            let l = logger.clone();
+            let event_tx = event_tx.clone();
 
             std::thread::spawn(move || {
-                rtcp_sender_thread(running, peer_state, local_stats, sender_tx, rtp_session, l);
+                rtcp_sender_thread(
+                    running,
+                    peer_state,
+                    local_stats,
+                    sender_tx,
+                    rtp_session,
+                    event_tx,
+                    call_start,
+                );
             });
         }
 
@@ -540,7 +551,13 @@ impl RtcEngine {
             let event_tx = event_tx.clone();
             let l = logger.clone();
             let fk = force_keyframe.clone();
-            std::thread::spawn(move || rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk));
+            let local = LocalSsrcs {
+                video: self.connection.rtp_session_video.ssrc(),
+                audio: self.connection.rtp_session_audio.ssrc(),
+            };
+            std::thread::spawn(move || {
+                rtcp_handler_thread(rtcp_rx, peer_state, event_tx, l, fk, local, call_start)
+            });
         }
 
         // Video jitter buffer
