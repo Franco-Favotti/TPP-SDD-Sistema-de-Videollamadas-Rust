@@ -3805,6 +3805,77 @@
 - Commit / PR: `docs: costo y mediciones del hito 2` (este commit, en
   `feat/calidad-h2-rtcp`; sin push ni PR todavía).
 
+### 2026-10-28 · Paso 6 (aclaración) · Hito 1, recálculo de tiempo y costo con el criterio explore → PR
+- Pedido: recalcular el tiempo y el costo del Hito 1 con el criterio que se
+  fijó al cerrar el Hito 2, para que los dos hitos se midan igual. Se
+  corrige su fila en "Costo por hito" con la notación "antes …".
+- Prompt o spec: dos prompts, en orden. El primero pide la revisión (último
+  párrafo) y el segundo, la corrección.
+  ```
+  Después, con el mismo criterio, revisá el Hito 1: identificá sus sesiones en ccusage (949db29a y la anterior), su tramo inicio → PR #3 y sus tokens, y decime si los USD 13 / 1 h 50 min cambian.
+  ```
+  ```
+  Antes de commitear:
+
+  1. Tokens: en la fila de cada hito en "Costo por hito" quiero las columnas input, output, cache write, cache read y total, además de tiempo y costo. Si la tabla no tiene esas columnas, agregalas. Valores:
+     - Hito 2: 442 / 270.761 / 627.323 / 48.304.479 / total 49.203.005.
+     - Hito 1: 338 / 175.084 / 435.525 / 28.697.226 / total 29.308.173.
+  2. Issues: dejá los dos valores en la fila del Hito 2: total 0 / 0 / 4 y código nuevo 0 / 0 / 0. No son lo mismo, no reemplaces uno por el otro.
+  3. Hito 1: corregí su fila con el mismo criterio (23:31:55 → 01:58:26, 2 h 27 min, ≈ USD 12,61, sesiones 949db29a y 8fe1408a), con la misma notación "antes ...". Agregá una entrada que explique el cambio de criterio: tiempo y costo = del /opsx:explore a la creación del PR, costo de ccusage prorrateado por tokens.
+  4. Mostrame el diff completo de la bitácora.
+
+  Después hacé dos commits separados:
+  - "docs: costo y mediciones del hito 2"
+  - "docs: recalculo del hito 1 con criterio explore → PR"
+  ```
+- Resultado:
+  - **Criterio** (vale para todos los hitos desde ahora):
+    - **Tiempo**: del `/opsx:explore` del hito a la creación de su PR
+      (`gh pr view <n> --json createdAt`).
+    - **Costo**: el de ccusage para ese tramo. ccusage solo informa el costo
+      por sesión, así que el de una sesión que excede el tramo se prorratea
+      por tokens: se suma el `usage` de los mensajes del tramo en los
+      `.jsonl`, incluidos los subagentes y sin repetir `message.id` +
+      `requestId`, y se valúa con precios por token ajustados a los totales
+      de ccusage (residuo de hasta USD 0,12). Es una estimación.
+    - **Tokens**: los del mismo tramo, en las columnas Input, Output, Cache
+      write, Cache read y Total tokens de "Costo por hito".
+    - Antes, el Hito 1 mezclaba fuentes (`/usage` para la sesión 2 y
+      ccusage para la sesión 1) y cortaba en las 01:15, una hora informada
+      a mano.
+  - **Tramo del Hito 1**:
+    - Inicio: 23:31:55, con el `/opsx:explore` en `949db29a`. De 23:25:08 a
+      23:31:55, esa sesión registró el commit y el PR del paso 5 y la hora
+      de inicio (≈ 0,58 USD, fuera del hito).
+    - Fin: 01:58:26, la creación del PR #3 (`createdAt`
+      2026-10-26T04:58:26Z).
+    - La sesión anterior a `949db29a`, `085d42eb` (23:11:09 a 23:14:48,
+      0,77 USD), registró el paso 5. No es del Hito 1.
+  - **Sesiones y costo.** Salidas completas en
+    `docs/experimento/salidas/paso-6-hito1-recalculo-ccusage.txt`.
+
+    | Sesión | Tramo del hito | Duración del tramo | Modelo | Input | Output | Cache write | Cache read | Costo (USD) |
+    |---|---|---|---|---:|---:|---:|---:|---:|
+    | `949db29a` | 23:31:59 a 01:06:43 (primer y último mensaje del tramo) | 1 h 34 min 48 s, desde 23:31:55 | claude-opus-5-5 | 186 | 99 237 | 163 611 | 17 296 595 | ≈ 6,88 |
+    | `8fe1408a` | 01:09:07 a 01:57:11 | 48 min 4 s | claude-opus-5-5 | 152 | 75 847 | 271 914 | 11 400 631 | ≈ 5,73 |
+    | **Total** | | | | **338** | **175 084** | **435 525** | **28 697 226** | **≈ 12,61** |
+
+    Total de tokens: 29 308 173.
+  - **Qué cambia en la fila "Hito 1 (paso 6)"** (los valores anteriores
+    quedan en cada celda como "antes …"):
+    - Tiempo total: de 1 h 50 min (23:25 a 01:15) a **2 h 27 min**
+      (23:31:55 a 01:58:26; exactamente 2 h 26 min 31 s). Con el corte en
+      las 01:15 quedaban afuera el code review, el verify y el archive.
+    - Costo: de 13,91 a **≈ 12,61 USD**. Referencia: las dos sesiones
+      completas suman 15,08 según ccusage (7,46 + 7,62). `8fe1408a` sigue
+      después del PR (02:07:31 a 02:28:41, costo y SonarQube, ≈ 1,89). Los
+      6,45 de `/usage` y los 6,09 de ccusage para esa sesión se tomaron
+      con la sesión en curso.
+- Intervenciones: el usuario fijó el criterio (explore → PR, costo de
+  ccusage prorrateado por tokens) y pidió las columnas de tokens.
+- Commit / PR: `docs: recalculo del hito 1 con criterio explore → PR` (este
+  commit, en `feat/calidad-h2-rtcp`; sin push ni PR todavía).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -3852,7 +3923,7 @@
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Input | Output | Cache write | Cache read | Total tokens | Modelo | Líneas +/- |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 1 h 50 min (23:25 a 01:15; informado por el usuario) | 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | pendiente | pendiente | pendiente | pendiente | pendiente | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
+| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | tramo del hito en `949db29a`: 1 h 34 min 48 s (23:31:55 a 01:06:43) · en `8fe1408a`: 48 min 4 s (01:09:07 a 01:57:11) (paso 6, aclaración del 2026-10-28) · antes: sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 2 h 27 min (23:31:55 a 01:58:26, de `/opsx:explore` a la creación del PR #3) (paso 6, aclaración del 2026-10-28) · antes: 1 h 50 min (23:25 a 01:15; informado por el usuario) | ≈ 12,61 (ccusage, tramo 23:31:55 a 01:58:26: 6,88 + 5,73, estimación prorrateada por tokens con error de hasta 0,12) · referencia: sesiones completas 15,08 según ccusage (7,46 + 7,62) (paso 6, aclaración del 2026-10-28) · antes: 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | tramo 23:31:55 a 01:58:26, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 6, aclaración del 2026-10-28) · antes: sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | 338 | 175 084 | 435 525 | 28 697 226 | 29 308 173 | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
 | Hito 2 (paso 7) | 2: `0c101b00` y `7edc576d` | tramo del hito en `0c101b00`: 2 h 19 min 49 s (08:37:19 a 10:57:08; la sesión va de 08:26:30 a 10:57:14) · en `7edc576d`: 56 min 16 s (10:58:32 a 11:54:48; la sesión sigue hasta las 13:26:23) | 3 h 19 min (08:37:19 a 11:56:09, de `/opsx:explore` a la creación del PR #5; antes 2 h 40 min, de 08:20 a 11:00) (paso 7, aclaración del 2026-10-28) | ≈ 19,86 (ccusage, tramo 08:37:19 a 11:56:09: 12,42 + 7,44, estimación prorrateada por tokens con error de hasta 0,12; antes 16) · referencia: sesiones completas 21,94 según ccusage y ≈ 24 según `/usage` (paso 7, aclaración del 2026-10-28) | tramo 08:37:19 a 11:56:09, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 7, aclaración del 2026-10-28) | 442 | 270 761 | 627 323 | 48 304 479 | 49 203 005 | claude-opus-5-5 | +3828 / −357 (PR #5, `gh pr view 5`) |
 | Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 | Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
