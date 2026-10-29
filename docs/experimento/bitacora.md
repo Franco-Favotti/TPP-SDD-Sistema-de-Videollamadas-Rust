@@ -4871,6 +4871,59 @@
 - Commit / PR: `docs: verify y valgrind final del hito 3`. El push lo hace
   el usuario. El PR sigue pendiente (paso 8.10).
 
+### 2026-10-29 · Paso 8 (aclaración) · Merge del PR #7 y costo del Hito 3
+- Pedido: registrar el merge del PR #7 (Hito 3) y su costo con el criterio
+  explore → PR, medido con ccusage.
+- Prompt o spec:
+  ```
+  Registrá en la bitácora el merge y el costo del Hito 3 (tramo explore → PR, con ccusage) y abrí el Hito 4
+  ```
+- Resultado:
+  - **PR #7**: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/7,
+    de `feat/calidad-h3-ui` a `feat/indicador_calidad`, `state` MERGED
+    (`gh pr view 7`).
+    - Creado: `createdAt` 2026-10-29T04:02:46Z (01:02:46 hora local). Es
+      el fin del hito con el criterio explore → PR.
+    - Mergeado por `Franco-Favotti`: `mergedAt` 2026-10-29T04:22:52Z
+      (01:22:52 hora local), merge `05315df`
+      (`Merge pull request #7 from Franco-Favotti/feat/calidad-h3-ui`).
+    - 13 commits, de `bbe0bae docs: apertura del hito 3` a
+      `d09401c docs: mediciones del hito 3`. +4215 / −172 líneas.
+  - Esto completa el "Commit / PR" pendiente de las entradas del Hito 3
+    ("Hito 3, cierre del hito" y "Hito 3, verify (después del archive)"),
+    que no se editan.
+  - **Costo del Hito 3.** La fila "Hito 3 (paso 8)" de "Costo por hito" y
+    la columna "Hito 3" de "SonarQube Cloud" se cargaron en el commit
+    `d09401c docs: mediciones del hito 3` (01:18:15), sin una entrada que
+    lo explicara. Esta entrada la suple y no cambia la fila:
+    - Tramo: 2026-10-28 21:25:29 (`/opsx:explore`, sesión `a4e9fd82`) a
+      2026-10-29 01:02:46 (creación del PR #7): **3 h 37 min**.
+    - Sesiones: `a4e9fd82` (tramo 21:25:29 a 23:22:19) y `b2473da9`
+      (23:24:17 a 01:02:43).
+    - Costo: **≈ 18,37 USD** (12,12 + 6,25), prorrateado por tokens sobre
+      el costo de ccusage de cada sesión (12,94 y 6,42). Quedan afuera
+      ≈ 0,82 de `a4e9fd82` antes del explore y ≈ 0,17 de `b2473da9`
+      después del PR. Salida de la medición:
+      `docs/experimento/salidas/paso-8-hito3-ccusage-session.txt`.
+    - Tokens del tramo: 416 / 234 441 / 722 244 / 40 163 665, total
+      41 120 766.
+    - **Recontrol en esta sesión**: `npx ccusage@latest session --since 20261028`
+      da los mismos valores para las dos sesiones del hito
+      (`a4e9fd8…` 306 / 182,550 / 351,490 / 32,404,263, $12.94;
+      `b2473da…` 168 / 63,916 / 428,860 / 9,828,251, $6.42). Salida:
+      `docs/experimento/salidas/paso-8-hito3-ccusage-recheck.txt`.
+  - **Diferencia en "Líneas +/−"**: la fila dice +4026 / −160, y hoy
+    `gh pr view 7` da +4215 / −172. La diferencia son los 189 / 12 de
+    `d09401c` (`git show --stat`: 189 insertions, 12 deletions), que se
+    pusheó al PR después de medir. La fila no se cambia; el valor del PR
+    completo es el de esta entrada.
+  - Comparado con los hitos anteriores (fila de cada uno en "Costo por
+    hito"): Hito 1 2 h 27 min y ≈ 12,61 USD; Hito 2 3 h 19 min y ≈ 19,86
+    USD; Hito 3 3 h 37 min y ≈ 18,37 USD.
+- Intervenciones: ninguna.
+- Commit / PR: `docs: merge y costo del hito 3` (este commit, en
+  `feat/calidad-h4-integracion`; sin push).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
