@@ -55,6 +55,27 @@ struct FileTransferProgress {
     total_bytes: u64,
 }
 
+/// Estado que necesita la fila de controles para dibujarse.
+pub struct ControlsState {
+    pub is_muted: bool,
+    pub sctp_ready: bool,
+}
+
+/// Botón de la fila de controles pulsado en este frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlAction {
+    CameraOn,
+    CameraOff,
+    ToggleMute,
+    SendFile,
+    EndCall,
+}
+
+/// Dibuja la fila de controles y devuelve el botón pulsado, sin ejecutar sus efectos.
+pub fn draw_controls(_ui: &mut egui::Ui, _state: &ControlsState) -> Option<ControlAction> {
+    None
+}
+
 impl VideoScreen {
     pub fn new(
         peer_state: SharedPeerState,

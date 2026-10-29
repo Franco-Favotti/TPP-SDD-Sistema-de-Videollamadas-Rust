@@ -19,41 +19,55 @@ pub struct Config {
 impl Config {
     /// Carga el archivo y devuelve una instancia de Config
     pub fn load(file_path: &str) -> Self {
-        let mut config_map = HashMap::new();
         let path = Path::new(file_path);
 
         if let Ok(file) = File::open(path) {
             let reader = io::BufReader::new(file);
-
-            for line in reader.lines().map_while(Result::ok) {
-                if line.trim().is_empty() || line.trim().starts_with('#') {
-                    continue;
-                }
-
-                if let Some((key, value)) = line.split_once(':') {
-                    let clean_key = key.trim().to_string();
-                    let clean_value = value.trim();
-
-                    let parsed_value = if let Ok(int_val) = clean_value.parse::<i32>() {
-                        ConfigValue::Number(int_val)
-                    } else if let Ok(bool_val) = clean_value.parse::<bool>() {
-                        ConfigValue::Flag(bool_val)
-                    } else {
-                        ConfigValue::Text(clean_value.to_string())
-                    };
-
-                    config_map.insert(clean_key, parsed_value);
-                }
-            }
+            let contents: Vec<String> = reader.lines().map_while(Result::ok).collect();
+            Self::parse(&contents.join("\n"))
         } else {
             // Si falla, retornamos un mapa vacío, los defaults se aplicarán en los getters
             eprintln!(
                 "Warning: No se encontró el archivo {}, se usarán valores por defecto.",
                 file_path
             );
+            Config {
+                map: HashMap::new(),
+            }
+        }
+    }
+
+    /// Parsea el contenido de un archivo de configuración (`clave: valor` por línea)
+    pub fn parse(contents: &str) -> Self {
+        let mut config_map = HashMap::new();
+
+        for line in contents.lines() {
+            if line.trim().is_empty() || line.trim().starts_with('#') {
+                continue;
+            }
+
+            if let Some((key, value)) = line.split_once(':') {
+                let clean_key = key.trim().to_string();
+                let clean_value = value.trim();
+
+                let parsed_value = if let Ok(int_val) = clean_value.parse::<i32>() {
+                    ConfigValue::Number(int_val)
+                } else if let Ok(bool_val) = clean_value.parse::<bool>() {
+                    ConfigValue::Flag(bool_val)
+                } else {
+                    ConfigValue::Text(clean_value.to_string())
+                };
+
+                config_map.insert(clean_key, parsed_value);
+            }
         }
 
         Config { map: config_map }
+    }
+
+    /// Obtiene el valor crudo de una clave, para distinguir una clave ausente de una de otro tipo
+    pub fn get_value(&self, key: &str) -> Option<&ConfigValue> {
+        self.map.get(key)
     }
 
     /// Obtiene un entero, o devuelve el default si no existe o es otro tipo
@@ -78,5 +92,31 @@ impl Config {
             Some(ConfigValue::Text(s)) => s.clone(),
             _ => default.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_parse_lee_enteros_booleanos_y_texto() {
+        let config = Config::parse(
+            "# comentario\n\nvideo_fps: 30\nlog_enabled: true\nserver_address: 10.0.0.1:8080\n",
+        );
+
+        assert_eq!(config.get_int("video_fps", 0), 30);
+        assert!(config.get_bool("log_enabled", false));
+        assert_eq!(config.get_string("server_address", ""), "10.0.0.1:8080");
+        assert!(matches!(
+            config.get_value("video_fps"),
+            Some(ConfigValue::Number(30))
+        ));
+        assert!(matches!(
+            config.get_value("server_address"),
+            Some(ConfigValue::Text(_))
+        ));
+        assert!(config.get_value("falta").is_none());
+        assert_eq!(config.get_int("falta", 7), 7);
     }
 }

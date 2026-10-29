@@ -1,3 +1,4 @@
+use crate::config_loader::Config;
 use std::fmt::Display;
 use std::time::Duration;
 
@@ -20,6 +21,8 @@ pub enum QualityError {
     JitterFueraDeRango(f64),
     PerdidaFueraDeRango(f64),
     ClockRateInvalido,
+    /// Umbral de configuración inválido; lleva la clave de `client.config`.
+    UmbralInvalido(&'static str),
 }
 
 impl Display for QualityError {
@@ -34,6 +37,7 @@ impl Display for QualityError {
                 write!(f, "Perdida fuera de rango: {} %", pct)
             }
             QualityError::ClockRateInvalido => write!(f, "Clock rate invalido: 0"),
+            QualityError::UmbralInvalido(clave) => write!(f, "Umbral invalido: {}", clave),
         }
     }
 }
@@ -86,6 +90,23 @@ impl Default for QualityThresholds {
             hysteresis_reports: QUALITY_HYSTERESIS_REPORTS,
             stale_after: Duration::from_secs(QUALITY_STALE_SECS),
         }
+    }
+}
+
+impl QualityThresholds {
+    /// Rechaza umbrales no finitos o negativos, buena > mala, histéresis 0 y tiempo sin datos 0.
+    pub fn validate(&self) -> Result<(), QualityError> {
+        Ok(())
+    }
+
+    /// Lee los umbrales de las claves `quality_*`; una clave ausente toma el valor de producción.
+    pub fn from_config(_config: &Config) -> Result<Self, QualityError> {
+        Ok(Self::default())
+    }
+
+    /// Como `from_config`, pero ante un error devuelve los valores de producción y el error.
+    pub fn from_config_or_default(_config: &Config) -> (Self, Option<QualityError>) {
+        (Self::default(), None)
     }
 }
 
@@ -510,5 +531,73 @@ mod tests {
         assert_eq!(QUALITY_HYSTERESIS_REPORTS, 3);
         assert_eq!(QUALITY_STALE_SECS, 5);
         assert_eq!(QualityThresholds::default(), umbrales_test());
+    }
+
+    #[test]
+    fn calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto() {
+        let config = Config::parse("video_fps: 30\nquality_loss_good_pct: 3\n");
+        let esperado = QualityThresholds {
+            loss_pct: [3.0, 10.0],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            QualityThresholds::from_config(&config),
+            Ok(esperado.clone())
+        );
+        assert_eq!(
+            QualityThresholds::from_config_or_default(&config),
+            (esperado, None)
+        );
+
+        let vacia = Config::parse("video_fps: 30\n");
+        assert_eq!(
+            QualityThresholds::from_config(&vacia),
+            Ok(QualityThresholds::default())
+        );
+    }
+
+    #[test]
+    fn calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion() {
+        let casos = [
+            ("quality_jitter_good_ms: -5\n", "quality_jitter_good_ms"),
+            ("quality_rtt_bad_ms: abc\n", "quality_rtt_bad_ms"),
+            (
+                "quality_loss_good_pct: 20\nquality_loss_bad_pct: 10\n",
+                "quality_loss_good_pct",
+            ),
+            (
+                "quality_hysteresis_reports: 0\n",
+                "quality_hysteresis_reports",
+            ),
+            ("quality_stale_secs: 0\n", "quality_stale_secs"),
+        ];
+        for (texto, clave) in casos {
+            let config = Config::parse(texto);
+            let err = QualityError::UmbralInvalido(clave);
+            assert_eq!(
+                QualityThresholds::from_config(&config),
+                Err(err.clone()),
+                "{texto:?}"
+            );
+            assert_eq!(
+                QualityThresholds::from_config_or_default(&config),
+                (QualityThresholds::default(), Some(err)),
+                "{texto:?}"
+            );
+        }
+        assert_eq!(
+            QualityError::UmbralInvalido("quality_rtt_bad_ms").to_string(),
+            "Umbral invalido: quality_rtt_bad_ms"
+        );
+
+        // Hallazgo 6: unos umbrales armados con NaN también se rechazan.
+        let con_nan = QualityThresholds {
+            loss_pct: [f64::NAN, 10.0],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            con_nan.validate(),
+            Err(QualityError::UmbralInvalido("quality_loss_good_pct"))
+        );
     }
 }

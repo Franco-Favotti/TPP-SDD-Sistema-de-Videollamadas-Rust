@@ -1,4 +1,5 @@
 pub mod login_screen;
+pub mod quality_panel;
 pub mod register_screen;
 pub mod start_screen;
 pub mod user_list_screen;

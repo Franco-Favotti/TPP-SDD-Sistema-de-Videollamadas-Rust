@@ -2,20 +2,20 @@
 
 ## 1. Tests de aceptación del Hito 3 (fase roja)
 
-- [ ] 1.1 Crear `.claude/fase-roja` para que el hook `Stop` saltee los tests `calidad_` mientras fallan, y verificar con `git check-ignore -v .claude/fase-roja` que está ignorado.
-- [ ] 1.2 Andamiaje sin cambio de comportamiento, para que los tests compilen:
+- [x] 1.1 Crear `.claude/fase-roja` para que el hook `Stop` saltee los tests `calidad_` mientras fallan, y verificar con `git check-ignore -v .claude/fase-roja` que está ignorado.
+- [x] 1.2 Andamiaje sin cambio de comportamiento, para que los tests compilen:
   - Módulo `src/client/ui/quality_panel.rs`, registrado en `src/client/ui/mod.rs`, con los tipos y firmas de design.md D1 a D4: `QualityPanel` con `Default`, `QualityView`, `DetailRow`, `show_header`, `show_detail` y `drain_engine_events` con `on_bye`. Los cuerpos son mínimos: `level` y `view` devuelven "Sin datos", `on_event` no hace nada, las funciones de dibujo no dibujan nada y `drain_engine_events` no vacía el canal.
   - En `video_screen.rs`, `ControlsState`, `ControlAction` y un `draw_controls` (D8) que todavía no dibuja nada.
   - En `quality.rs`, `QualityError::UmbralInvalido` con su `Display`, y `validate`, `from_config` y `from_config_or_default` (D6), que devuelven `Ok`, `Ok(Default)` y `(Default, None)` sin leer ni validar.
   - `Config::parse` (D6), con el cuerpo de `load` movido tal cual y `load` delegando en él, y `Config::get_value`.
   - `VideoScreen` no cambia todavía. Nada de `unwrap` ni `expect`.
   - Verificar que `cargo test` da 138 pasan y 0 fallan.
-- [ ] 1.3 Agregar en el módulo de tests de `quality_panel.rs`:
+- [x] 1.3 Agregar en el módulo de tests de `quality_panel.rs`:
   - Los helpers de D7: `render` headless con dos pasadas (`show_header`, `draw_controls` y `show_detail`) y `textos`. También fábricas de `CallQualityEvent` con `QualitySample::new`, sin `Instant::now`, sockets, cámara, `Config::load` ni `config/client.config`.
   - Los tests `calidad_3_1` a `calidad_3_9`, con los nombres exactos de los escenarios de `specs/call-quality/spec.md`.
   - El test de soporte `drain_aplica_cada_bye_en_orden` (D4).
-- [ ] 1.4 Agregar `calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto` y `calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion` en el módulo de tests de `quality.rs`, armados con `Config::parse` sobre texto. Agregar el test de soporte `config_parse_lee_enteros_booleanos_y_texto` en `config_loader.rs` (D6).
-- [ ] 1.5 Registrar la fase roja:
+- [x] 1.4 Agregar `calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto` y `calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion` en el módulo de tests de `quality.rs`, armados con `Config::parse` sobre texto. Agregar el test de soporte `config_parse_lee_enteros_booleanos_y_texto` en `config_loader.rs` (D6).
+- [x] 1.5 Registrar la fase roja:
   - `cargo test calidad_3_` lista 11 tests. Anotar cuáles fallan y explicar por qué pasa cada uno de los que pasan (por ejemplo, regresiones o "Sin datos" por defecto).
   - `config_parse_*` pasa, porque `parse` ya es el código de `load`. `drain_aplica_cada_bye_en_orden` falla.
   - `cargo test -- --skip calidad_3_ --skip config_parse_ --skip drain_aplica_` da 138 pasan.
