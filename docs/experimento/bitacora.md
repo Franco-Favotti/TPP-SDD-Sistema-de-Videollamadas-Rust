@@ -4215,6 +4215,280 @@
   `feat/calidad-h3-ui`). Sin push ni PR. Estas dos entradas de la bitácora
   todavía no están commiteadas.
 
+### 2026-10-28 · Paso 8 · Hito 3, tests en rojo (tasks 1.1 a 1.5)
+- Pedido: escribir un test por criterio, del 3.1 al 3.11, más los 2 tests de
+  soporte, con un `egui::Context` sin ventana y el reloj inyectado. Agregar
+  solo el andamiaje con cuerpos mínimos, mantener en verde los 138 tests
+  existentes y registrar qué falla y por qué.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando
+  `/opsx:apply` con este argumento:
+  ```
+  call-quality-ui
+  Hacé solo el grupo de tareas de tests y su andamiaje: un test por criterio
+  3.1 a 3.11 con el nombre calidad_3_M_<descripcion>, más los 2 de soporte,
+  dibujando en un egui::Context sin ventana y con el reloj inyectado. Para que
+  compile, agregá solo QualityPanel, draw_controls, get_value,
+  from_config_or_default y el callback on_bye con cuerpos mínimos, sin lógica.
+  Los 138 tests actuales tienen que seguir en verde. Corré cargo test
+  calidad_3_ y mostrame cuáles fallan y por qué. Si alguno pasa desde el
+  inicio, indicá cuál y por qué. Después pará.
+  ```
+  ```
+  Opción 3: no toques el hook. Antes de implementar, commiteá en este orden (restaurá test_credentials.csv si aparece modificado):
+
+  1. Si la propuesta no está commiteada: git add openspec docs/feature && git commit -m "docs: propuesta call-quality-ui"
+  2. Las dos entradas pendientes de la bitácora (proponer y revisar): git add docs/experimento && git commit -m "docs: bitácora propuesta y revisión del hito 3"
+  3. La fase roja: git add src openspec docs/experimento && git commit -m "test: tests de aceptación del hito 3 (en rojo)"
+
+  Mostrame git log --oneline -5. Registrá en la bitácora la etapa tests en rojo, incluyendo que el hook bloqueó por el test de soporte sin prefijo y que se decidió no modificarlo.
+
+  Después seguí con /opsx:apply call-quality-ui empezando por la task 2.6 (drain_engine_events con on_bye), así el test de soporte pasa a verde y el hook deja de bloquear. Seguí con el resto de los grupos de a uno; después de cada grupo corré cargo test calidad_3_ y cargo test, y tildá las tasks. No borres .claude/fase-roja hasta que pasen los 11 calidad_3_ y los 151 tests.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`, tasks 1.1 a 1.5 (grupo "Tests
+  de aceptación del Hito 3 (fase roja)").
+- Resultado:
+  - **1.1**: `.claude/fase-roja` ya existía (creado a las 22:15, sin que
+    Claude lo creara). `git check-ignore -v .claude/fase-roja` →
+    `.gitignore:27:.claude/fase-roja`.
+  - **1.2, andamiaje** (cuerpos mínimos, sin lógica):
+    - `src/client/ui/quality_panel.rs` (nuevo), registrado en `ui/mod.rs`:
+      - `QualityPanel` con `Default`.
+      - `level` y `view` devuelven "Sin datos" en gris; `on_event` y
+        `toggle_detail` no hacen nada; `detail_open` da `false`.
+      - `QualityView` y `DetailRow`.
+      - `show_header` y `show_detail` no dibujan.
+      - `drain_engine_events(rx, panel, now, on_bye)` no vacía el canal.
+    - `video_screen.rs`: `ControlsState`, `ControlAction` y un
+      `draw_controls` que devuelve `None` sin dibujar.
+    - `quality.rs`:
+      - La variante `QualityError::UmbralInvalido(&'static str)`, con
+        `Display` "Umbral invalido: <clave>".
+      - `validate` da `Ok(())`, `from_config` da `Ok(Default)` y
+        `from_config_or_default` da `(Default, None)`.
+    - `config_loader.rs`:
+      - `Config::parse` es el bucle de `load` movido tal cual.
+      - `load` sigue leyendo línea por línea con
+        `lines().map_while(Result::ok)` y delega en `parse`. Así, ante
+        UTF-8 inválido se comporta igual que antes. Un primer borrador usaba
+        `read_to_string` y Claude lo corrigió por esa diferencia.
+      - `get_value` es `self.map.get(key)`.
+  - **1.3 y 1.4, tests**:
+    - En `quality_panel.rs`, `calidad_3_1` a `calidad_3_9` y
+      `drain_aplica_cada_bye_en_orden`. El helper `render` dibuja
+      `show_header`, `draw_controls` y `show_detail` en dos frames sobre un
+      `egui::Context::default()`, con `screen_rect` de 1024×768, y junta el
+      texto y el rectángulo de cada `Shape::Text`.
+    - En `quality.rs`, `calidad_3_10` y `calidad_3_11`, sobre
+      `Config::parse`.
+    - En `config_loader.rs`, `config_parse_lee_enteros_booleanos_y_texto`.
+    - El grep de la regla 4 sobre los tests nuevos no encuentra nada
+      (`UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`,
+      `thread::sleep`, `Instant::now`, `SystemTime::now`, `Config::load`,
+      `client.config`).
+  - **1.5, fase roja.** Salida completa en
+    `docs/experimento/salidas/paso-8-hito3-fase-roja.txt`.
+    - `cargo test calidad_3_` → `FAILED. 1 passed; 10 failed`.
+
+      | Test | Resultado | Motivo |
+      |---|---|---|
+      | 3.8 eventos rezagados | pasa | regresión: el canal propio de cada llamada y el "Sin datos" por defecto ya lo cumplen |
+      | 3.1 | falla | `show_header` no dibuja: "indicador no dibujado" |
+      | 3.2 | falla | `level` da `SinDatos`, se esperaba `Buena` |
+      | 3.3 | falla | `toggle_detail` no abre el detalle (`panel.detail_open()` da `false`) |
+      | 3.4 | falla | falta "RTT —" en el render |
+      | 3.5 | falla | a los 4,9 s la vista dice "Sin datos", no "Buena" |
+      | 3.6 | falla | el canal no se vacía: `SinDatos` en vez de `Mala` |
+      | 3.7 | falla | el panel de la llamada anterior no registra datos: `SinDatos` en vez de `Buena` |
+      | 3.9 | falla | `draw_controls` no dibuja: falta el botón "Camara ON" |
+      | 3.10 | falla | `from_config` ignora `quality_loss_good_pct: 3` (`[2.0, 10.0]` en vez de `[3.0, 10.0]`) |
+      | 3.11 | falla | `from_config` da `Ok` con `quality_jitter_good_ms: -5` en vez de `Err(UmbralInvalido("quality_jitter_good_ms"))` |
+
+    - Tests de soporte:
+      - `config_parse_lee_enteros_booleanos_y_texto` → pasa, porque `parse`
+        ya es el código de `load` (lo preveía la task 1.5).
+      - `drain_aplica_cada_bye_en_orden` → falla: `on_bye` recibe `[]`, no
+        `[1, 2]`.
+    - `cargo test -- --skip calidad_3_ --skip config_parse_ --skip drain_aplica_`
+      → `138 passed; 0 failed; ... 13 filtered out`.
+    - `cargo test calidad_ -- --list` → 34 tests.
+    - `cargo fmt --all -- --check` → exit 0.
+    - `cargo clippy --all-targets` → los 2 avisos de la línea base
+      (`sort_by_key` e iterar sobre los valores del mapa).
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+  - **El hook `Stop` bloqueó el final del turno.** `.claude/hooks/check.sh`
+    corre `cargo test --quiet -- --skip calidad_` mientras existe
+    `.claude/fase-roja`. El test de soporte `drain_aplica_cada_bye_en_orden`
+    no tiene el prefijo `calidad_`, así que el hook lo corrió y falló:
+    `116 passed; 1 failed; ... 34 filtered out`. Claude propuso tres
+    opciones: implementar la task 2.6, ampliar el `--skip` del hook o
+    dejarlo así hasta el apply siguiente. El usuario eligió la tercera:
+    **no se modificó el hook**, y la task 2.6 va primera en la
+    implementación para que el test pase a verde.
+  - `test_credentials.csv` cambió con `cargo test` (y con el hook) y se
+    restauró con `git checkout -- test_credentials.csv` antes de cada
+    commit.
+  - Tasks: 1.1 a 1.5 marcadas. `openspec instructions apply` →
+    `{'total': 18, 'complete': 5, 'remaining': 13}`.
+- Intervenciones:
+  - El usuario decidió no modificar el hook ante el bloqueo por el test de
+    soporte sin prefijo, y adelantar la task 2.6.
+  - Pidió los tres commits en orden. El paso 1, el commit de la propuesta,
+    no hizo falta porque ya estaba en `af2b6a9`. En el paso 2, Claude
+    agregó solo `docs/experimento/bitacora.md` en lugar de
+    `docs/experimento`, para que la salida de la fase roja entrara en el
+    commit de los tests.
+- Commit / PR:
+  - `b8ff113 docs: bitácora propuesta y revisión del hito 3`: las entradas
+    de proponer y revisar.
+  - `eda8f6d test: tests de aceptación del hito 3 (en rojo)`: 7 archivos,
+    698 inserciones y 27 borrados. Incluye la salida, `tasks.md` y los 5
+    archivos de `src/`.
+  - Sin push ni PR. Esta entrada queda sin commitear.
+
+### 2026-10-28 · Paso 8 · Hito 3, implementar (tasks 2.1 a 3.4)
+- Pedido: implementar el change empezando por la task 2.6, para que el test
+  de soporte que bloqueaba el hook pase a verde. Después, el resto de los
+  grupos de a uno, corriendo `cargo test calidad_3_` y `cargo test` después
+  de cada grupo, tildando las tasks y sin borrar `.claude/fase-roja` hasta
+  que pasaran los 11 `calidad_3_` y los 151 tests.
+- Prompt o spec: el pedido de implementar está en el segundo prompt de la
+  entrada anterior (desde "Después seguí con /opsx:apply call-quality-ui").
+  Este registro lo pidió este prompt:
+  ```
+  Restaurá test_credentials.csv si aparece modificado y commiteá en dos partes:
+  1. git add src config openspec && git commit -m "feat: indicador de calidad en la pantalla de video (hito 3)"
+  2. git add docs/experimento && git commit -m "docs: bitácora fase roja e implementación del hito 3"
+  Antes, registrá en la bitácora la etapa implementar con lo que me contaste: 2.6 primero por el hook, el diff idéntico de draw_controls, el salto de línea de client.config y la verificación del grupo 3. Mostrame git log --oneline -6.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`, tasks 2.1 a 2.9 y 3.1 a 3.4.
+- Resultado:
+  - **Orden**: 2.6, 2.3, 2.4, 2.5, 2.1, 2.2, 2.7, 2.8, 2.9 y después el
+    grupo 3.
+    - **2.6 primero, por el hook.** El hook `Stop` bloqueaba porque
+      `drain_aplica_cada_bye_en_orden` no tiene el prefijo `calidad_`.
+      `drain_engine_events` pasó a vaciar el canal y a tratar cada evento
+      en el momento: `Bye` llama a `on_bye(ssrc)`, `CallQuality` va al
+      panel y `RtcpStats` se descarta.
+    - Con solo la 2.6, el test seguía fallando (`left: SinDatos`,
+      `right: Buena`). Los BYE ya llegaban como `[1, 2]`, pero el test
+      también comprueba que el panel registre el `CallQuality`, que es la
+      task 2.3. Por eso la 2.3 se hizo a continuación. Con ella pasaron
+      `drain_aplica_cada_bye_en_orden`, `calidad_3_6`, `calidad_3_7` y
+      `calidad_3_8`.
+    - La 2.3 se cerró con la 2.4: `calidad_3_2` y `calidad_3_5` también
+      comprueban la etiqueta de la vista. La 2.5 se marcó después de la
+      2.7, porque `calidad_3_9` necesita `draw_controls`. La 2.9 se hizo
+      junto con la 2.8, porque `VideoScreen::new` pasó a recibir los
+      umbrales y sin ella no compilaba.
+  - **Implementación**:
+    - `quality_panel.rs`:
+      - 4 slots en el orden Envío video, Envío audio, Recepción video y
+        Recepción audio (`slot_index` con `match`, sin cambiar los derives
+        de `RtcpMediaKind`), combinados con `peor()`.
+      - `view` arma las filas. Una fila en "Sin datos" tiene
+        `values: None`.
+      - `format_loss` da "Pérdida 10,2 %", `format_jitter` da
+        "Jitter 45 ms" y `format_rtt` da "RTT 250 ms" o "RTT —".
+      - `show_header` dibuja el título y, a la derecha, el botón
+        "● <nivel>" con su color, que al pulsarse llama a
+        `toggle_detail`.
+      - `show_detail` dibuja la `Window` "Calidad de la llamada", anclada
+        en `LEFT_BOTTOM [10, -10]`, sin redimensionar ni colapsar y con
+        `max_height(DETAIL_MAX_HEIGHT)` = 160.
+    - `quality.rs`:
+      - `validate` revisa cada par y nombra la clave de `client.config`
+        del valor rechazado.
+      - `from_config` lee con `read_number` sobre `get_value`: una clave
+        ausente toma el valor por defecto, un `Number` pasa por
+        `f64::from`, `u32::try_from` o `u64::try_from`, y cualquier otro
+        tipo da `UmbralInvalido(clave)`.
+      - `from_config_or_default` devuelve los umbrales de producción y el
+        error cuando la lectura falla.
+    - **`draw_controls`, con un diff idéntico.** El dibujo pasó a la
+      función pura y `show_controls` quedó como un `match` sobre
+      `ControlAction` con los mismos efectos de antes. En
+      `git diff v0.1.0-baseline -- src/client/ui/video_screen.rs`, cada
+      literal de los botones ("Camara ON", "Camara OFF", "Finalizar
+      llamada", "📎 Enviar archivo", "⏳ Esperando conexión..."), el
+      tooltip, `rfd::FileDialog`, `.set_title("Seleccionar archivo")`,
+      `send_file` y "Seleccionando archivo..." aparece una vez quitado y
+      una vez agregado, idéntico. El único cambio es
+      `if self.is_muted { "Unmute" } else { "Mute" }`, que pasó a
+      `state.is_muted` con el mismo valor. Los mensajes de estado de la
+      cámara y del mute, `start_camera`, `stop_camera` y `set_audio_mute`
+      no figuran en el diff porque sus líneas no cambiaron.
+    - `video_screen.rs`:
+      - Campos `quality` y `call_start`. `now = call_start.elapsed()` se
+        calcula una vez por frame.
+      - `process_engine_events` llama a `drain_engine_events` con un
+        `on_bye` que tiene el log, el estado, `close_requested`,
+        `stop_camera` y `request_repaint`. El log y el estado del BYE
+        tienen el mismo texto que en la línea base; solo cambió la
+        indentación.
+      - Se borraron `sr_stats`, `rr_stats` y `show_stats`. `grep` de
+        `fraction_lost`, `highest_seq` y "Estadísticas de Red" en el
+        archivo: vacío.
+    - `interfaz.rs`: `GuiApp::new` llama a `from_config_or_default` y, si
+      hay error, loguea con `logger.error`. `transition_to_video` le pasa
+      los umbrales a `VideoScreen::new`.
+    - **`config/client.config`**: se agregaron un comentario y las 8
+      claves `quality_*` con los valores de producción.
+      `git diff --stat` muestra `11 +-`, con un borrado, porque el archivo
+      original no terminaba con salto de línea y `jitter_buffer_ms: 500`
+      cuenta como quitada y agregada. Los valores no cambiaron.
+  - **Al terminar el grupo 2**:
+    - `cargo build` termina sin avisos.
+    - `cargo test calidad_3_` → `11 passed; 0 failed`.
+    - `cargo test` → `151 passed; 0 failed`.
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+  - **Verificación del grupo 3.** Salidas completas en
+    `docs/experimento/salidas/paso-8-hito3-verificacion.txt` y
+    `docs/experimento/salidas/paso-8-hito3-valgrind.txt`.
+    - 3.1: con los 11 y los 151 en verde, se borró `.claude/fase-roja`.
+      Después, `cargo test` → `151 passed; 0 failed` (exit 0).
+    - 3.2:
+      - `cargo fmt --all -- --check` → exit 0.
+      - `cargo clippy --all-targets` → solo los 2 avisos de la línea base
+        (`sort_by_key` e iterar sobre los valores del mapa), cada uno en
+        `lib` y en `lib test`, como en la línea base.
+      - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+        → exit 0.
+      - En `git diff v0.1.0-baseline -- src` no hay `-> Result<_, String>`
+        ni `Box<dyn Error>` nuevos.
+      - `cargo test calidad_ -- --list` → 34 nombres, los 34 con el patrón
+        `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`.
+      - El grep de la regla 4 sobre los tests nuevos no encuentra nada.
+    - 3.3:
+      - `git diff --stat v0.1.0-baseline -- src/server/` sale vacío.
+      - `git diff --stat 62a4f95 -- src config` muestra solo los
+        archivos de "Impact": `quality.rs`, `interfaz.rs`, `ui/mod.rs`,
+        `quality_panel.rs`, `video_screen.rs`, `config_loader.rs` y
+        `config/client.config`, con 892 inserciones y 119 borrados.
+      - `src/client/rtcp/` y `src/client/thread.rs` no tienen cambios.
+      - `calidad_1_12` no aparece en el diff de `quality.rs`.
+    - 3.4: `cargo valgrind test --lib` → `151 passed; 0 failed` en
+      26,66 s, exit 0 y sin reportes de errores ni fugas.
+      `openspec validate call-quality-ui --strict` →
+      `Change 'call-quality-ui' is valid`.
+  - Tasks: `openspec instructions apply` → `all_done`,
+    `{'total': 18, 'complete': 18, 'remaining': 0}`.
+  - `test_credentials.csv` cambió con cada corrida de `cargo test` y se
+    restauró cada vez con `git checkout -- test_credentials.csv`.
+  - Pendientes del hito:
+    - la skill `roomrtc-verify` y `/opsx:verify`;
+    - la prueba manual de la ubicación del detalle (Hito 4);
+    - `/opsx:archive call-quality-ui`;
+    - el push y el PR (paso 8.10).
+- Intervenciones: el usuario fijó el orden (la 2.6 primero), la condición
+  para borrar `.claude/fase-roja` y los dos commits.
+- Commit / PR: `feat: indicador de calidad en la pantalla de video (hito 3)`
+  (código, `config/` y `tasks.md`) y
+  `docs: bitácora fase roja e implementación del hito 3` (esta entrada, la
+  de la fase roja y las dos salidas nuevas). Los hashes se ven en
+  `git log`. Sin push ni PR.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
