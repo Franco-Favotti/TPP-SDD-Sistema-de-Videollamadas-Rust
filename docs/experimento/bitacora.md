@@ -4581,6 +4581,157 @@
 - Commit / PR: `bb67244` `fix: hallazgos del code review (hito 3)`. Esta
   entrada y las dos salidas quedan sin commitear. Sin push ni PR.
 
+### 2026-10-28 · Paso 8 · Hito 3, cierre del hito
+- Pedido: medir la cobertura de las líneas nuevas y cerrar la task 4.1,
+  archivar `call-quality-ui`, validar las specs principales y cerrar el
+  Hito 3 en la bitácora con todas sus etapas.
+- Prompt o spec:
+  ```
+  1. Corré cargo llvm-cov sobre los archivos tocados en el hito (quality_panel.rs, quality.rs, config_loader.rs, video_screen.rs, interfaz.rs) y decime la cobertura de líneas de cada uno y de las líneas nuevas. Si las líneas nuevas superan el 80 %, tildá la 4.1. Si no, decime qué líneas quedan sin cubrir antes de agregar tests. Guardá la salida en docs/experimento/salidas/paso-8-hito3-llvm-cov.txt.
+  2. Restaurá test_credentials.csv y commiteá: git add docs/experimento openspec && git commit -m "docs: bitácora code review y cobertura del hito 3"
+  3. Seguí con /opsx:archive call-quality-ui. Después corré openspec validate --specs --strict y openspec list. Si algún requisito pasa de 500 caracteres, acortalo sin cambiar las reglas y avisame. Commit: "docs: archiva call-quality-ui".
+  4. Usá la skill roomrtc-bitacora para cerrar el Hito 3 (todas las etapas) y commiteá "docs: bitácora del hito 3". Mostrame git log --oneline -8 y git status.
+  ```
+  Spec: `openspec/changes/archive/2026-10-28-call-quality-ui/` (archivada,
+  con las 27 tasks tildadas), sincronizada en
+  `openspec/specs/call-quality/spec.md` y
+  `openspec/specs/rtcp-statistics/spec.md`.
+- Resultado:
+  - **Cobertura (task 4.1).** `cargo llvm-cov --lib --lcov` sobre `HEAD`
+    `bb67244` → `test result: ok. 160 passed; 0 failed`. Salida:
+    `docs/experimento/salidas/paso-8-hito3-llvm-cov.txt`.
+    - Cobertura de líneas por archivo (`cargo llvm-cov report --summary-only`):
+
+      | Archivo | Líneas | Sin cubrir | Cobertura |
+      |---|---|---|---|
+      | `client/ui/quality_panel.rs` | 537 | 7 | 98.70 % |
+      | `client/call/quality.rs` | 450 | 1 | 99.78 % |
+      | `config_loader.rs` | 73 | 3 | 95.89 % |
+      | `client/ui/video_screen.rs` | 377 | 345 | 8.49 % |
+      | `client/interfaz.rs` | 217 | 217 | 0.00 % |
+      | TOTAL de la lib | 10150 | 5427 | 46.53 % |
+
+    - Líneas nuevas: las agregadas en `git diff -U0 62a4f95 HEAD`, cruzadas
+      con las líneas `DA:` del lcov (un script en el scratchpad de la
+      sesión). Las no ejecutables no cuentan:
+
+      | Archivo | Ejecutables nuevas | Cubiertas | Cobertura |
+      |---|---|---|---|
+      | `quality_panel.rs` | 519 | 518 | 99.81 % |
+      | `quality.rs` | 144 | 144 | 100.00 % |
+      | `config_loader.rs` | 51 | 50 | 98.04 % |
+      | `video_screen.rs` | 76 | 30 | 39.47 % |
+      | `interfaz.rs` | 14 | 0 | 0.00 % |
+      | **Total** | **804** | **742** | **92.29 %** |
+
+    - Supera el 80 %, así que se tildó la 4.1. Lo que queda sin cubrir son
+      los envoltorios de `VideoScreen` y `GuiApp`, que la 4.1 ya excluía
+      porque no se pueden construir en un test, y dos líneas sueltas:
+      - `quality_panel.rs:75`, el brazo de `slot_index` de recepción de
+        audio. Quedó sin cubrir con la task 5.2, que sacó el evento de
+        recepción de audio de `panel_combina_los_cuatro_slots_y_ubica_cada_fila`.
+      - `config_loader.rs:62`, una llave de cierre de `Config::parse`.
+    - `test_credentials.csv` no cambió con esta corrida.
+    - Commit: `46970d8 docs: bitácora code review y cobertura del hito 3`.
+      Incluye la entrada del code review, las salidas del code review y de
+      cobertura, y la 4.1 tildada. La entrada del code review decía que
+      "la 4.1 sigue sin tildar" y que la entrada quedaba sin commitear:
+      las dos cosas quedan resueltas con este commit.
+  - **Archive (`/opsx:archive call-quality-ui`).**
+    - `openspec status` → 4 artefactos `done`. `openspec list --json` →
+      `completedTasks: 27`, `totalTasks: 27`.
+    - Sincronización de las specs, hecha por Claude con un script que copia
+      los bloques del delta sin transcribirlos:
+      - `call-quality`: se agregaron los 6 requisitos ADDED (de 14 a 20),
+        con 11 escenarios `calidad_3_`.
+      - `rtcp-statistics`: MODIFIED "Entrega de eventos a la pantalla de
+        video" reemplazado, y REMOVED "Ventana de estadísticas de red"
+        quitado. El script dejó pegado el requisito siguiente y Claude
+        agregó la línea en blanco que faltaba.
+      - No quedó ningún encabezado de delta en las specs principales.
+    - No se preguntó si sincronizar: el follow-up de `tasks.md` ya decía
+      que el archive saca "Ventana de estadísticas de red" de
+      `openspec/specs/rtcp-statistics/spec.md`.
+    - El change se movió a
+      `openspec/changes/archive/2026-10-28-call-quality-ui/`.
+    - `openspec validate --specs --strict` → `✓ spec/call-quality`,
+      `✓ spec/rtcp-statistics`, `Totals: 2 passed, 0 failed (2 items)`,
+      exit 0. `openspec list` → `No active changes found.`
+    - Largo de los requisitos (texto antes del primer escenario): ninguno
+      pasa de 500 caracteres. Los más largos son "Procesamiento de SR
+      entrantes" con 496, "Procesamiento de BYE" con 495 y "Procesamiento
+      de RR entrantes" con 492, todos de `rtcp-statistics` y anteriores a
+      este hito. No se acortó nada.
+    - Commit: `d4863f2 docs: archiva call-quality-ui`.
+  - **Etapas del hito y sus commits.** El commit de cada entrada sale de
+    `git show <hash> -- docs/experimento/bitacora.md`. Las entradas
+    originales no se modifican.
+
+    | Etapa (entrada) | Commit del trabajo | Commit de la entrada |
+    |---|---|---|
+    | Apertura del Hito 3 | — (sin código) | `bbe0bae` (21:22:33) |
+    | Explore | — | **no hay entrada** (ver Pendientes) |
+    | Proponer | `af2b6a9` (22:12:40) | `b8ff113` (22:24:33) |
+    | Revisar y `/opsx:update` | `af2b6a9` (el change ya entró revisado) | `b8ff113` |
+    | Tests en rojo (1.1 a 1.5) | `eda8f6d` (22:24:34) | `1316255` (23:07:51) |
+    | Implementar (2.1 a 3.4) | `12c9a95` (23:07:51) | `1316255` |
+    | Cobertura (4.1), hecha antes del code review | tests en `bb67244` (23:36:03), sin commitear hasta ese momento; task tildada en `46970d8` (23:42:14) | esta entrada |
+    | Correcciones del code review (grupo 5) | `bb67244` (23:36:03) | `46970d8` |
+    | Archive | `d4863f2` (23:44:20) | esta entrada |
+    | Cierre del hito | — | `docs: bitácora del hito 3` (este commit) |
+
+  - **Tests de regresión que pasaron desde el inicio** (entrada "tests en
+    rojo"):
+    - `calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva`: pasó en
+      la fase roja, porque el canal propio de cada llamada y el "Sin datos"
+      por defecto ya lo cumplían.
+    - `config_parse_lee_enteros_booleanos_y_texto`: pasó desde el andamiaje,
+      porque `parse` es el cuerpo de `load` movido tal cual.
+    - Los 138 tests previos al hito (107 de la línea base, 14 `calidad_1_`,
+      9 `calidad_2_` y 8 de soporte) pasaron en cada etapa: 138 en la fase
+      roja (`--skip`), después 151, 159 y 160.
+  - **Estado final del hito**:
+    - Tests: 160 pasan, 0 fallan (lib): 138 + 11 `calidad_3_` + 2 de
+      soporte de la fase roja + 8 de la 4.1 + 1 de la 5.3.
+    - `cargo test calidad_ -- --list` → 34 nombres (14 + 9 + 11), todos
+      con el patrón.
+    - Clippy: los 2 avisos de la línea base. `cargo fmt`: exit 0.
+    - `src/server/`, `src/client/rtcp/` y `src/client/thread.rs`: sin
+      cambios.
+    - Cobertura de las líneas nuevas: 92.29 %.
+    - `cargo valgrind test --lib`: la última corrida es la de la task 3.4,
+      con 151 tests. No se volvió a correr después de la 4.1 ni del code
+      review.
+    - Specs: `openspec validate --specs --strict` → 2 passed. Change
+      archivado y sin changes activos.
+    - Inicio del hito: pendiente (hora del `/opsx:explore`). Último commit
+      de trabajo: `d4863f2`, a las 23:44:20.
+  - **Pasan al Hito 4** (prueba manual):
+    - Vuelta a la lista de usuarios al terminar la llamada por "Finalizar
+      llamada" o por BYE.
+    - El detalle no llega a la fila de controles, ni siquiera al achicar la
+      ventana del cliente.
+    - Los controles funcionan como antes.
+  - **Mejora fuera de alcance**: sacar `EngineEvent::RtcpStats` del canal,
+    en un change que modifique el escenario 2.7 (design.md D4 archivado).
+- Intervenciones: el usuario fijó el umbral de cobertura para tildar la
+  4.1, el criterio de los 500 caracteres y los tres commits. No hubo
+  correcciones.
+- Commit / PR: `46970d8` (code review y cobertura), `d4863f2` (archive) y
+  `docs: bitácora del hito 3` (esta entrada). La rama `feat/calidad-h3-ui`
+  no está publicada (`git ls-remote --heads origin feat/calidad-h3-ui` sale
+  vacío), así que el push y el PR hacia `feat/indicador_calidad` (paso
+  8.10) siguen pendientes.
+- Pendientes del hito:
+  - Entrada del `/opsx:explore` del Hito 3 y su hora, que es el inicio del
+    hito con el criterio explore → PR. No está en esta sesión y no se
+    reconstruye.
+  - `/opsx:verify`: el follow-up del change lo pedía antes del PR y no se
+    corrió.
+  - `cargo valgrind test --lib` con los 160 tests.
+  - Push, PR, SonarQube Cloud del PR y la fila "Hito 3" de "Costo por
+    hito" (sesiones, tiempo, costo, tokens y líneas +/−, que salen del PR).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
