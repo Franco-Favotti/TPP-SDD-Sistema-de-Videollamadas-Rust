@@ -4489,6 +4489,98 @@
   de la fase roja y las dos salidas nuevas). Los hashes se ven en
   `git log`. Sin push ni PR.
 
+### 2026-10-28 · Paso 8 · Hito 3, correcciones del code review
+- Pedido: explicar por qué `cargo test --lib` daba 159 tests y no 151, y
+  aplicar los hallazgos del `/code-review` del Hito 3 como tasks de un grupo
+  5 de `tasks.md`, de a uno. El hallazgo 6 se documenta sin cambio de
+  código. Al final: `roomrtc-verify`, restaurar `test_credentials.csv`,
+  commit y esta entrada.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando, sin
+  argumentos (corrió en segundo plano):
+  ```
+  /code-review
+  ```
+  ```
+  Antes de tocar nada: ¿por qué cargo test --lib da 159 tests si esperábamos 151 (138 + 11 + 2)? Listame cuáles son los 8 de más y de qué task salen.
+
+  Después, agregá en tasks.md un grupo 5 "Hallazgos del code review" con una task por cada uno de estos y aplicalos de a uno:
+  - 5.1 (hallazgo 1): agrupá los parámetros de VideoScreen::new en un struct para que clippy vuelva a la línea base de 2 avisos. Sin #[allow].
+  - 5.2 (hallazgo 2): corregí panel_combina_los_cuatro_slots_y_ubica_cada_fila para que deje vacío el slot de recepción de audio, como dice la task 4.1, y verifique que ese slot no cuenta para el nivel combinado y no muestra valores.
+  - 5.3 (hallazgo 3): separá from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos en dos tests, uno para negativos y otro para el valor no numérico.
+  - 5.4 (hallazgo 4): show_header usa panel.level(now) en vez de armar la vista completa.
+  - 5.5 (hallazgo 5): el helper frame de los tests dibuja en el mismo orden que VideoScreen::update. Si eso rompe el test del clic, avisame antes de cambiar el test.
+  - 5.6 (hallazgo 7): helper controles(muted, sctp) en los tests.
+  El hallazgo 6 no cambia código: anotá en design.md por qué RtcpStats sigue en el canal (lo exige la 2.7) y que es candidato a sacar más adelante.
+
+  Al terminar, verificá con la skill roomrtc-verify (clippy tiene que dar exactamente los 2 avisos de la línea base), restaurá test_credentials.csv y commiteá "fix: hallazgos del code review (hito 3)". Registrá en la bitácora la etapa code review con los 7 hallazgos y qué se hizo con cada uno.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`:
+  - `tasks.md`: grupo nuevo "5. Hallazgos del code review" (5.1 a 5.8).
+    La 5.7 es el hallazgo 6 y la 5.8 es la verificación.
+  - `design.md`:
+    - D4 suma por qué `RtcpStats` sigue en el canal.
+    - D10 nueva, "Ajustes del code review": el struct `CallChannels` y el
+      orden de dibujo del helper `frame`.
+- Resultado:
+  - **Los 8 tests de más.** Salen todos de la task 4.1 ("Cobertura del
+    código nuevo"), que estaba hecha pero sin commitear ni tildar. La task
+    misma esperaba 159 (151 + 8). Comprobado con
+    `git diff -U0 -- src/ | grep -E '^\+\s*fn '`:
+    - `quality_panel.rs`: `panel_combina_los_cuatro_slots_y_ubica_cada_fila`,
+      `drain_descarta_rtcp_stats`, `draw_controls_con_sctp_listo_y_muteado`,
+      `draw_controls_devuelve_el_boton_pulsado` y
+      `clic_en_el_indicador_abre_y_cierra_el_detalle`.
+    - `quality.rs`: `validate_rechaza_umbral_mala_no_finito` y
+      `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos`.
+    - `config_loader.rs`: `config_load_lee_el_archivo_y_tolera_que_falte`.
+  - **Los 7 hallazgos.** El reviewer corrió `cargo test --lib` (159 pasan),
+    `cargo fmt --check` y clippy sobre el trabajo sin commitear:
+
+    | # | Hallazgo | Qué se hizo |
+    |---|---|---|
+    | 1 | Con `thresholds`, `VideoScreen::new` tiene 8 parámetros y `clippy::too_many_arguments` suma un tercer aviso a la línea base (`video_screen.rs:127`) | Task 5.1: struct `CallChannels { ui, events, sctp_events }` en `video_screen.rs`, con los tres receptores que `CallSession::new` crea para cada llamada. `VideoScreen::new` queda con 6 parámetros, y los umbrales siguen siendo uno propio, como dice "Impact" de `proposal.md`. Sin `#[allow]`. `interfaz.rs` arma el struct. Clippy vuelve a dar los 2 avisos de la línea base |
+    | 2 | La task 4.1 dice que el test deja vacío el slot de recepción de audio, pero el test cargaba los 4 slots | Task 5.2: el test ya no manda evento de recepción de audio, y esa fila se espera en "Sin datos", gris y con `values: None`. Como `peor()` es `max` y "Sin datos" es el nivel más bajo, el assert del nivel combinado ("Mala") no distingue si el slot vacío cuenta o no. Por eso Claude sumó un segundo panel: tres slots "Buena" y recepción de audio vacía dan "Buena", no "Sin datos" |
+    | 3 | `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos` también prueba `quality_rtt_good_ms: true`, que no es negativo | Task 5.3: el caso del booleano pasó a `from_config_rechaza_umbral_no_numerico`, y el original quedó solo con los negativos |
+    | 4 | `show_header` arma la vista completa (4 filas y 12 `String`) solo para la etiqueta y el color | Task 5.4: usa `panel.level(now)` con `level_label` y `level_color` |
+    | 5 | El helper `frame` dibuja la cabecera antes que `show_detail`, al revés que `VideoScreen::update` | Task 5.5: `frame` llama primero a `show_detail` y después al `CentralPanel`. El test del clic siguió pasando, así que no hubo que consultar ni cambiarlo |
+    | 6 | `drain_engine_events` descarta `RtcpStats`, que el motor sigue mandando cada segundo | Task 5.7, sin cambio de código: en design.md D4 se anotó que el escenario 2.7 exige que el motor lo emita y que quitarlo tocaría `thread.rs`. Queda como candidato a sacar en un change que modifique ese escenario |
+    | 7 | `ControlsState` se arma a mano en al menos 4 tests | Task 5.6: helper `controles(is_muted, sctp_ready)`. `grep "ControlsState {"` en `quality_panel.rs` da solo el helper |
+
+  - **Verificación (`roomrtc-verify`, task 5.8).** Hito 3, con base `HEAD`
+    `1316255` y los cambios sin commitear (task 4.1 y grupo 5):
+    - `cargo test` → exit 0,
+      `test result: ok. 160 passed; 0 failed; 0 ignored` (159 + el test
+      separado en la 5.3). Salida:
+      `docs/experimento/salidas/paso-8-hito3-review-cargo-test.txt`.
+    - `cargo clippy --all-targets` → exit 0, solo los 2 avisos de la línea
+      base, en `src/client/call/video_jitter_buffer.rs:268:24` y
+      `src/client/ice/agent.rs:103:9`, duplicados en `lib test`. Salida:
+      `docs/experimento/salidas/paso-8-hito3-review-cargo-clippy.txt`.
+    - `cargo fmt --all -- --check` → exit 0, sin diferencias.
+    - Ninguno de los 107 tests de la línea base falta (`comm` vacío). No hay
+      `#[ignore]` nuevos, `--ignored` no lista nada y en el diff no se
+      quitó ninguna línea con `assert`, `#[test]` ni `should_panic`.
+    - `cargo test calidad_3_` → `11 passed; 0 failed`. `cargo test calidad_ -- --list`
+      → 34 nombres, todos con el patrón.
+    - `openspec validate call-quality-ui --strict` →
+      `Change 'call-quality-ui' is valid`.
+  - `test_credentials.csv` quedó modificado por los tests y se restauró con
+    `git restore test_credentials.csv`.
+  - El commit incluye también la task 4.1, que estaba sin commitear. La 4.1
+    sigue sin tildar: falta comprobar que la cobertura de las líneas nuevas
+    supera el 80 % con `cargo llvm-cov`.
+- Intervenciones:
+  - El usuario pidió explicar los 159 tests antes de tocar nada, definió
+    cada task del grupo 5 y la condición de consultar si la 5.5 rompía el
+    test del clic (no lo rompió).
+  - Por su cuenta, Claude:
+    - agrupó los canales y no los umbrales en la 5.1;
+    - sumó el segundo panel de la 5.2;
+    - agregó las tasks 5.7 (hallazgo 6) y 5.8 (verificación);
+    - agregó la D10 de design.md.
+- Commit / PR: `bb67244` `fix: hallazgos del code review (hito 3)`. Esta
+  entrada y las dos salidas quedan sin commitear. Sin push ni PR.
+
 ## Mediciones
 
 ### Línea base local (paso 2)

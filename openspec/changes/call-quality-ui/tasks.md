@@ -65,7 +65,7 @@
 
 ## 4. Cobertura del código nuevo (warning 1 del `/opsx:verify`)
 
-- [ ] 4.1 Agregar tests de soporte, sin el prefijo `calidad_`, para las líneas nuevas que se pueden testear.
+- [x] 4.1 Agregar tests de soporte, sin el prefijo `calidad_`, para las líneas nuevas que se pueden testear.
   - En `quality_panel.rs`:
     - `panel_combina_los_cuatro_slots_y_ubica_cada_fila`: un evento en cada slot (salvo recepción de audio), con niveles "Buena", "Regular" y "Mala". Verifica el nivel combinado y el título, nivel, color y valores de cada fila (R1, D6).
     - `drain_descarta_rtcp_stats`.
