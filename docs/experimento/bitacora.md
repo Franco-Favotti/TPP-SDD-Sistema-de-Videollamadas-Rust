@@ -3944,6 +3944,277 @@
 - Commit / PR: `docs: apertura del hito 3` (este commit, en
   `feat/calidad-h3-ui`; sin push hasta el paso 8.10).
 
+### 2026-10-28 · Paso 8 · Hito 3, proponer: change call-quality-ui
+- Pedido: crear con `/opsx:propose` el change `call-quality-ui` con las
+  decisiones del explore, con los criterios 3.1 a 3.9 como scenarios.
+- Prompt o spec: el comando `/opsx:propose` con este argumento:
+  ```
+  call-quality-ui
+  QualityPanel con Default, actualizado desde process_engine_events con
+  EngineEvent::CallQuality y el reloj inyectado; indicador con texto y color
+  (Buena, Regular, Mala, Sin datos); detalle con pérdida en %, jitter en ms y
+  RTT en ms ("RTT —" si no hay dato), para ambos sentidos; se quita la ventana
+  de estadísticas crudas; umbrales leídos de config/client.config
+  (quality_loss_good_pct, etc.) con los de producción por defecto. Los
+  controles existentes no cambian. Scenarios: criterios 3.1 a 3.9.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`. Así quedó la versión del
+  propose, antes de la revisión:
+  - `call-quality`:
+    - 5 requisitos ADDED: indicador de calidad en la pantalla de video (3.1,
+      3.2 y 3.6), detalle en unidades legibles (3.3 y 3.4), sin datos por
+      falta de eventos (3.5), indicador propio de cada llamada (3.7 y 3.8) y
+      controles sin cambios (3.9).
+    - 1 MODIFIED: "Umbrales de producción", con la lectura de config y el
+      rechazo de umbrales inválidos como cláusulas AND de `calidad_1_12`.
+  - `rtcp-statistics`:
+    - MODIFIED "Entrega de eventos a la pantalla de video": `CallQuality`
+      actualiza el indicador y `RtcpStats` se descarta.
+    - REMOVED "Ventana de estadísticas de red".
+- Resultado:
+  - Decisiones del explore que tomó el change, todas confirmadas por el
+    usuario:
+    - El indicador va en la fila del título y el detalle abajo a la
+      izquierda.
+    - El detalle tiene 4 filas, una por sentido y medio (D6 del Hito 2).
+    - La config se lee como enteros, con `Config::parse` para testear sin
+      archivos.
+    - Los tests extra van sin el prefijo `calidad_`.
+  - `openspec new change call-quality-ui` creó el change. Se escribieron
+    `proposal.md`, los dos deltas de `specs/`, `design.md` (D1 a D7, riesgos
+    y migración) y `tasks.md` (17 tareas en 3 grupos).
+  - `openspec validate call-quality-ui --strict` →
+    `Change 'call-quality-ui' is valid`. `openspec status` → 4/4
+    artefactos.
+  - Pregunta durante el propose:
+    - El conflicto: `openspec/config.yaml` exige que cada scenario sea un
+      test `calidad_`, pero el explore había dejado los tests de los
+      umbrales sin el prefijo.
+    - Claude preguntó cómo cubrirlo y el usuario eligió "MODIFIED de
+      'Umbrales de producción'". En la revisión se reemplazó por un
+      requisito ADDED (ver la entrada siguiente).
+  - Cuentas esperadas en esta versión: 152 tests (138 + 9 + 5) y 32
+    nombres `calidad_`.
+  - No se escribió código: solo `openspec/changes/call-quality-ui/`.
+- Intervenciones: el usuario eligió cómo cubrir los umbrales en la spec, con
+  el MODIFIED de "Umbrales de producción", que la revisión cambió después.
+- Commit / PR: `af2b6a9` (`docs: propuesta call-quality-ui`, en
+  `feat/calidad-h3-ui`, junto con la revisión). Sin push ni PR.
+
+### 2026-10-28 · Paso 8 · Hito 3, revisar: revisión del change y /opsx:update
+- Pedido: revisar `call-quality-ui` contra `CLAUDE.md`, `docs/feature/` y las
+  specs actuales, listar los hallazgos sin corregirlos, corregirlos con
+  `/opsx:update` y commitear la propuesta.
+- Prompt o spec: cuatro prompts, en orden. El primero pide la revisión:
+  ```
+  Revisá el change call-quality-ui contra CLAUDE.md, docs/feature/ y las specs
+  actuales. Listá sin corregir:
+  1. Criterios 3.1 a 3.9 de test_aceptacion_calidad.md que no tengan scenario.
+  2. Scenarios que necesiten ventana, cámara o tiempo real.
+  3. Contradicciones con call-quality y rtcp-statistics.
+  4. Tareas que cambien los controles existentes (cámara, mute, archivo,
+     finalizar llamada) o el manejo de BYE y PLI.
+  5. El requisito de umbrales: ¿cambia el significado o el código del test
+     calidad_1_12 del Hito 1? Debe seguir pasando sin modificarse; lo nuevo va
+     en los 5 tests sin prefijo.
+  6. Que los textos exactos de 3.3 ("Pérdida 10,2 %", "Jitter 45 ms",
+     "RTT 250 ms") y de 3.4 ("RTT —") estén en los scenarios.
+  7. Que ningún test de calidad_3_ lea config/client.config (los tests pasan
+     los umbrales).
+  8. Que la ventana de detalle no tape los controles.
+  ```
+  El segundo fue el comando `/opsx:update` con este argumento, que llegó
+  cortado en el punto 4:
+  ```
+  call-quality-ui
+  Aplicá estas correcciones de la revisión:
+
+  1. Umbrales: acortá el requisito MODIFIED "Umbrales de producción" a menos de
+     500 caracteres sin cambiar las reglas. No modifiques el scenario
+     calidad_1_12: sacale las dos cláusulas AND nuevas. Creá un requisito nuevo
+     "Umbrales desde configuración" con dos scenarios:
+     - calidad_3_10: los umbrales se leen de client.config y, si falta una
+       clave, se usa el valor de producción.
+     - calidad_3_11: los umbrales no numéricos o negativos se rechazan y se usan
+       los de producción.
+     Renombrá los tests umbrales_desde_config_* y umbrales_validate_* para que
+     correspondan a esos dos scenarios (un test por scenario).
+     config_parse_lee_enteros_booleanos_y_texto queda como test de soporte, sin
+     scenario.
+     Agregá 3.10 y 3.11 a docs/feature/test_aceptacion_calidad.md, con una nota
+     de que salieron de la revisión del change.
+  2. 3.7: el scenario debe decir lo que el test prueba: al empezar una llamada
+     nueva el panel arranca vacío ("Sin datos") y un evento de la llamada
+     anterior no se muestra. "Vuelve a la lista de usuarios" pasa a la prueba
+     manual del Hito 4.
+  3. 3.9: el test debe verificar, en el render sin ventana, que siguen
+     dibujados los botones de cámara, mute, archivo y finalizar llamada, además
+     de la posición del indicador. Sacá la referencia a los tests de
+     user_list_screen, que están comentados y no corren.
+  4. BYE: drain_engine_events tiene que mantener el comportamiento actual (un
+     log por cada BYE y los efectos
+  ```
+  El tercero completa el punto 4 y responde las preguntas de Claude:
+  ```
+  Respuestas:
+
+  (a) Punto 4 completo: drain_engine_events tiene que mantener el comportamiento
+  actual del BYE: un log por cada BYE y sus efectos (estado, close_requested,
+  stop_camera, etc.) aplicados en orden, cuando se procesa cada evento. Aceptado
+  el callback on_bye: impl FnMut(u32), con un test de soporte que verifique que
+  dos BYE producen dos llamadas en orden.
+  Después venían tres puntos más:
+   5. Detalle: anclá la ventana abajo a la izquierda, sin redimensionar y con
+      altura máxima, para que no llegue a la fila de controles. Anotalo en
+      design.md y como chequeo de la prueba manual del Hito 4.
+   6. En design.md anotá que los requisitos de histéresis y "Sin datos" dicen
+      "de cada sentido" y que la implementación usa un tracker por sentido y por
+      medio (D6), sin cambio de comportamiento. No los modifiques.
+   7. Corregí el Background del Hito 3 para que diga drain_engine_events (D4).
+
+  (b) Sacá el MODIFIED "Umbrales de producción": sin cláusulas nuevas no aporta
+  nada, y así calidad_1_12 queda intacto. Lo nuevo va solo en el ADDED.
+  (c) Sí, agregá Config::get_value y from_config_or_default, como propusiste.
+  (d) Sí, cambiá la fila 3.7 en docs/feature/test_aceptacion_calidad.md y pasá
+  "vuelve a la lista de usuarios" a la lista de la prueba manual del Hito 4.
+
+  Punto 3 (draw_controls): aceptado. Condición: los textos de los botones y lo
+  que hace cada uno quedan idénticos; solo cambia dónde se dibujan.
+
+  Aplicá todo, corré openspec validate call-quality-ui --strict, confirmá que
+  cada requisito del delta queda por debajo de 500 caracteres y decime la
+  cuenta final de tests.
+  ```
+  El cuarto pide el commit y este registro:
+  ```
+  Dejá la fila 3.9 como la reescribiste. Commiteá: git add openspec docs && git commit -m "docs: propuesta call-quality-ui". Restaurá test_credentials.csv antes si aparece modificado. Después usá la skill roomrtc-bitacora para registrar las etapas proponer y revisar, con las decisiones de la revisión (umbrales en ADDED con 3.10 y 3.11 sin tocar calidad_1_12, 3.7 y 3.9 ajustados a lo que prueban, callback on_bye, draw_controls, detalle anclado, D9).
+  ```
+  Spec: `openspec/changes/call-quality-ui/`.
+- Resultado:
+  - **Hallazgos de la revisión**, sin corregir en ese momento:
+    1. Criterios sin scenario: ninguno, los 9 tenían el suyo. Dos
+       cubrían menos que el criterio:
+       - 3.7 no decía "la app vuelve a la lista de usuarios".
+       - 3.9 no verificaba que los controles siguieran funcionando, y
+         citaba los tests de `user_list_screen`, que están comentados
+         (`/* … */` desde `user_list_screen.rs:513`) y no corren.
+    2. Ventana, cámara o tiempo real: ningún test los usa, pero en la spec
+       3.7 (el flujo de `GuiApp`) y 3.9 (controles que funcionan) prometían
+       más de lo que su test prueba.
+    3. Contradicciones:
+       - La descripción del MODIFIED "Umbrales de producción" tenía 584
+         caracteres. `validate --strict` sobre el change pasaba, pero
+         después del archive `openspec validate --specs --strict` iba a
+         fallar.
+       - Los requisitos de histéresis y "Sin datos" dicen "de cada sentido",
+         y la implementación usa un tracker por sentido y por medio.
+       - El Background del Hito 3 decía `process_engine_events`, pero los
+         tests usan `drain_engine_events`.
+       - `rtcp-statistics`: ninguna, fuera de los dos requisitos que toca
+         el delta.
+    4. Controles, BYE y PLI: ninguna task tocaba los botones ni PLI. La
+       2.7 cambiaba el camino del BYE: devolvía solo el SSRC del último BYE
+       (un log en vez de uno por BYE) y aplicaba los efectos después del
+       bucle.
+    5. `calidad_1_12`: su código no cambiaba y seguía pasando. Pero su
+       scenario sumaba dos cláusulas AND que solo verificaban tests sin
+       prefijo, en contra de la regla de `config.yaml`.
+       `config_parse_lee_enteros_booleanos_y_texto` no cubría ninguna
+       cláusula. El requisito decía "negativos" y el scenario no.
+    6. Textos exactos de 3.3 y 3.4: están, con los mismos caracteres que
+       en `test_aceptacion_calidad.md` (incluida la raya "—").
+    7. Ningún test `calidad_3_` lee `config/client.config`.
+    8. Ventana de detalle: con el tamaño por defecto no debería tapar los
+       controles, pero nada lo garantizaba. Era una `egui::Window` flotante
+       que, con la ventana del cliente chica, podía subir hasta los
+       controles, y `calidad_3_9` no la verificaba.
+  - **Decisiones de la revisión** (las 7 correcciones y las respuestas (a)
+    a (d) del usuario; los detalles técnicos los propuso Claude y el
+    usuario los aceptó):
+    - **Umbrales en un requisito ADDED.** Se sacó el MODIFIED "Umbrales de
+      producción", así que `calidad_1_12` y su requisito quedan intactos.
+      El ADDED nuevo, "Umbrales desde configuración", tiene dos scenarios:
+      - `calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto`.
+      - `calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion`,
+        que también cubre el NaN del hallazgo 6.
+      Los 4 tests `umbrales_*` se reemplazaron por esos dos.
+      `config_parse_lee_enteros_booleanos_y_texto` queda como test de
+      soporte. Se suman `Config::get_value`, para rechazar `abc` o `2.5` en
+      lugar de usar el default sin avisar, y
+      `QualityThresholds::from_config_or_default`, para testear "se usan los
+      de producción" sin `GuiApp`.
+    - **3.7 ajustado a lo que prueba:** el panel nuevo arranca en "Sin
+      datos" y un evento del canal de la llamada anterior no se muestra.
+      "Vuelve a la lista de usuarios" pasó a la prueba manual del Hito 4.
+    - **3.9 ajustado a lo que prueba:** en el render sin ventana se buscan
+      "Camara ON", "Camara OFF", "Mute", "⏳ Esperando conexión..." y
+      "Finalizar llamada", y que el indicador esté en la fila del título y
+      no en la de controles. Sin la referencia a `user_list_screen`.
+    - **BYE con callback:**
+      `drain_engine_events(rx, panel, now, on_bye: impl FnMut(u32))` llama
+      a `on_bye` en el momento en que procesa cada BYE. Se mantienen un log
+      por BYE y los efectos en orden. El test de soporte es
+      `drain_aplica_cada_bye_en_orden`.
+    - **`draw_controls` (D8):** el dibujo de los controles sale de
+      `VideoScreen::show_controls` a una función pura que devuelve una
+      `ControlAction`. La condición del usuario: los textos y lo que hace
+      cada botón quedan idénticos; solo cambia dónde se dibujan. La task
+      2.7 lo controla con `git diff`.
+    - **Detalle anclado (D3):** `Window` anclada en `LEFT_BOTTOM [10, -10]`,
+      sin redimensionar ni colapsar y con `max_height(DETAIL_MAX_HEIGHT)`.
+      Se comprueba en la prueba manual del Hito 4.
+    - **D9:** los requisitos de histéresis y "Sin datos" dicen "de cada
+      sentido" y la implementación usa un tracker por sentido y por medio,
+      sin cambio de comportamiento. No se modifican.
+    - El Background del Hito 3 dice `drain_engine_events` (D4).
+  - **Archivos revisados**:
+    - Los 4 artefactos del change.
+    - El MODIFIED "Entrega de eventos a la pantalla de video" de
+      `rtcp-statistics` dice que cada `Bye` se aplica al procesarse.
+    - `docs/feature/test_aceptacion_calidad.md`: Background del Hito 3,
+      filas 3.7 y 3.9, filas nuevas 3.10 y 3.11 con la nota de la
+      revisión, y dos ítems nuevos en la prueba manual del Hito 4. La fila
+      3.9 la reescribió Claude sin que se lo pidieran para ese archivo, y
+      el usuario la aceptó.
+  - **Largo de los requisitos.** El MODIFIED "Entrega de eventos" llegó a
+    626 caracteres con el agregado del BYE. Para comparar, Claude midió el
+    requisito original de la spec principal: `openspec` le contaba 484 y
+    Claude 485, así que las dos cuentas miden lo mismo. Se acortó sin
+    cambiar las reglas: la línea "Implementación" quedó sin las rutas.
+    Medido con `openspec show call-quality-ui --type change --json`:
+
+    | Spec | Operación | Requisito | Caracteres |
+    |---|---|---|---:|
+    | call-quality | ADDED | Indicador de calidad en la pantalla de video | 444 |
+    | call-quality | ADDED | Detalle de calidad en unidades legibles | 448 |
+    | call-quality | ADDED | Indicador sin datos por falta de eventos | 263 |
+    | call-quality | ADDED | Indicador propio de cada llamada | 199 |
+    | call-quality | ADDED | Controles de la pantalla de video sin cambios | 250 |
+    | call-quality | ADDED | Umbrales desde configuración | 416 |
+    | rtcp-statistics | MODIFIED | Entrega de eventos a la pantalla de video | 451 |
+
+  - `openspec validate call-quality-ui --strict` →
+    `Change 'call-quality-ui' is valid`.
+  - Cuentas esperadas, sin correr todavía:
+    - `cargo test`: 151 (138 + 11 `calidad_3_` + 2 de soporte).
+    - `cargo test calidad_ -- --list`: 34 nombres (14 + 9 + 11).
+  - Commit: antes de `git add`, `git status -s` mostró
+    ` M test_credentials.csv`, que se restauró con
+    `git checkout -- test_credentials.csv`. El commit tiene 7 archivos,
+    con 630 inserciones y 3 borrados.
+- Intervenciones:
+  - El usuario fijó las 8 preguntas de la revisión y las 7 correcciones.
+    Su prompt del `/opsx:update` llegó cortado en el punto 4: Claude no
+    escribió nada hasta que el usuario lo completó y sumó los puntos 5 a 7.
+  - Eligió sacar el MODIFIED de "Umbrales de producción", aceptó
+    `get_value`, `from_config_or_default`, `on_bye` y `draw_controls` (con
+    la condición de los textos idénticos), y pidió cambiar la fila 3.7 de
+    `docs/feature/`.
+  - Aceptó la fila 3.9 tal como la reescribió Claude.
+- Commit / PR: `af2b6a9` (`docs: propuesta call-quality-ui`, en
+  `feat/calidad-h3-ui`). Sin push ni PR. Estas dos entradas de la bitácora
+  todavía no están commiteadas.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
