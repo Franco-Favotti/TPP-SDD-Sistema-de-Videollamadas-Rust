@@ -1,4 +1,4 @@
-use crate::config_loader::Config;
+use crate::config_loader::{Config, ConfigValue};
 use std::fmt::Display;
 use std::time::Duration;
 
@@ -93,20 +93,92 @@ impl Default for QualityThresholds {
     }
 }
 
+/// Claves de `client.config` de cada par [buena, mala].
+const LOSS_KEYS: [&str; 2] = ["quality_loss_good_pct", "quality_loss_bad_pct"];
+const JITTER_KEYS: [&str; 2] = ["quality_jitter_good_ms", "quality_jitter_bad_ms"];
+const RTT_KEYS: [&str; 2] = ["quality_rtt_good_ms", "quality_rtt_bad_ms"];
+const HYSTERESIS_KEY: &str = "quality_hysteresis_reports";
+const STALE_KEY: &str = "quality_stale_secs";
+
 impl QualityThresholds {
     /// Rechaza umbrales no finitos o negativos, buena > mala, histéresis 0 y tiempo sin datos 0.
+    /// El error nombra la clave de `client.config` del valor rechazado.
     pub fn validate(&self) -> Result<(), QualityError> {
+        for ([buena, mala], [clave_buena, clave_mala]) in [
+            (self.loss_pct, LOSS_KEYS),
+            (self.jitter_ms, JITTER_KEYS),
+            (self.rtt_ms, RTT_KEYS),
+        ] {
+            if !(buena.is_finite() && buena >= 0.0) {
+                return Err(QualityError::UmbralInvalido(clave_buena));
+            }
+            if !(mala.is_finite() && mala >= 0.0) {
+                return Err(QualityError::UmbralInvalido(clave_mala));
+            }
+            if buena > mala {
+                return Err(QualityError::UmbralInvalido(clave_buena));
+            }
+        }
+        if self.hysteresis_reports == 0 {
+            return Err(QualityError::UmbralInvalido(HYSTERESIS_KEY));
+        }
+        if self.stale_after.is_zero() {
+            return Err(QualityError::UmbralInvalido(STALE_KEY));
+        }
         Ok(())
     }
 
     /// Lee los umbrales de las claves `quality_*`; una clave ausente toma el valor de producción.
-    pub fn from_config(_config: &Config) -> Result<Self, QualityError> {
-        Ok(Self::default())
+    /// Una clave que no es un entero, o un entero fuera de rango, se rechaza.
+    pub fn from_config(config: &Config) -> Result<Self, QualityError> {
+        let par = |[clave_buena, clave_mala]: [&'static str; 2], [buena, mala]: [f64; 2]| {
+            Ok::<_, QualityError>([
+                read_number(config, clave_buena, buena, |n| Some(f64::from(n)))?,
+                read_number(config, clave_mala, mala, |n| Some(f64::from(n)))?,
+            ])
+        };
+        let thresholds = Self {
+            loss_pct: par(LOSS_KEYS, QUALITY_LOSS_PCT)?,
+            jitter_ms: par(JITTER_KEYS, QUALITY_JITTER_MS)?,
+            rtt_ms: par(RTT_KEYS, QUALITY_RTT_MS)?,
+            hysteresis_reports: read_number(
+                config,
+                HYSTERESIS_KEY,
+                QUALITY_HYSTERESIS_REPORTS,
+                |n| u32::try_from(n).ok(),
+            )?,
+            stale_after: Duration::from_secs(read_number(
+                config,
+                STALE_KEY,
+                QUALITY_STALE_SECS,
+                |n| u64::try_from(n).ok(),
+            )?),
+        };
+        thresholds.validate()?;
+        Ok(thresholds)
     }
 
     /// Como `from_config`, pero ante un error devuelve los valores de producción y el error.
-    pub fn from_config_or_default(_config: &Config) -> (Self, Option<QualityError>) {
-        (Self::default(), None)
+    pub fn from_config_or_default(config: &Config) -> (Self, Option<QualityError>) {
+        match Self::from_config(config) {
+            Ok(thresholds) => (thresholds, None),
+            Err(e) => (Self::default(), Some(e)),
+        }
+    }
+}
+
+/// Lee un entero de la config: `default` si la clave falta, `Err` si no es un entero o si
+/// `convert` lo rechaza.
+fn read_number<T>(
+    config: &Config,
+    key: &'static str,
+    default: T,
+    convert: impl Fn(i32) -> Option<T>,
+) -> Result<T, QualityError> {
+    match config.get_value(key) {
+        None => Ok(default),
+        Some(ConfigValue::Number(n)) => convert(*n).ok_or(QualityError::UmbralInvalido(key)),
+        Some(_) => Err(QualityError::UmbralInvalido(key)),
     }
 }
 

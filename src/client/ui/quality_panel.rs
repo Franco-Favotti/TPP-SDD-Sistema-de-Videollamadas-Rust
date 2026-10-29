@@ -1,12 +1,79 @@
-use crate::client::call::quality::{QualityLevel, QualityThresholds};
-use crate::client::call::rtc_engine::{CallQualityEvent, EngineEvent};
+use crate::client::call::quality::{
+    QualityLevel, QualitySample, QualityThresholds, QualityTracker,
+};
+use crate::client::call::rtc_engine::{
+    CallQualityEvent, EngineEvent, QualityDirection, RtcpMediaKind,
+};
 use eframe::egui::{self, Color32};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 /// Estado del indicador de calidad de una llamada: un tracker por sentido y por medio.
 pub struct QualityPanel {
-    _thresholds: QualityThresholds,
+    slots: [Slot; 4],
+    detail_open: bool,
+}
+
+/// Nivel y última muestra de un sentido y medio.
+struct Slot {
+    tracker: QualityTracker,
+    last: Option<QualitySample>,
+}
+
+/// Altura máxima de la ventana de detalle, en puntos: el título y las 4 filas.
+const DETAIL_MAX_HEIGHT: f32 = 160.0;
+
+/// Títulos de las filas del detalle, en el orden de los slots.
+const SLOT_TITLES: [&str; 4] = [
+    "Envío video",
+    "Envío audio",
+    "Recepción video",
+    "Recepción audio",
+];
+
+fn level_label(level: QualityLevel) -> &'static str {
+    match level {
+        QualityLevel::SinDatos => "Sin datos",
+        QualityLevel::Buena => "Buena",
+        QualityLevel::Regular => "Regular",
+        QualityLevel::Mala => "Mala",
+    }
+}
+
+fn level_color(level: QualityLevel) -> Color32 {
+    match level {
+        QualityLevel::SinDatos => Color32::GRAY,
+        QualityLevel::Buena => Color32::GREEN,
+        QualityLevel::Regular => Color32::YELLOW,
+        QualityLevel::Mala => Color32::RED,
+    }
+}
+
+/// Pérdida con un decimal y coma decimal, como "Pérdida 10,2 %".
+fn format_loss(pct: f64) -> String {
+    format!("Pérdida {} %", format!("{pct:.1}").replace('.', ","))
+}
+
+fn format_jitter(ms: f64) -> String {
+    format!("Jitter {ms:.0} ms")
+}
+
+/// RTT en ms, o "RTT —" si no hay dato.
+fn format_rtt(ms: Option<f64>) -> String {
+    match ms {
+        Some(ms) => format!("RTT {ms:.0} ms"),
+        None => "RTT —".to_string(),
+    }
+}
+
+/// Índice del slot: Envío video, Envío audio, Recepción video y Recepción audio, en ese orden.
+fn slot_index(direction: QualityDirection, media: &RtcpMediaKind) -> usize {
+    match (direction, media) {
+        (QualityDirection::Envio, RtcpMediaKind::Video) => 0,
+        (QualityDirection::Envio, RtcpMediaKind::Audio) => 1,
+        (QualityDirection::Recepcion, RtcpMediaKind::Video) => 2,
+        (QualityDirection::Recepcion, RtcpMediaKind::Audio) => 3,
+    }
 }
 
 /// Lo que dibuja el indicador en un instante: nivel combinado y filas del detalle.
@@ -33,46 +100,126 @@ impl Default for QualityPanel {
 impl QualityPanel {
     pub fn new(thresholds: QualityThresholds) -> Self {
         Self {
-            _thresholds: thresholds,
+            slots: std::array::from_fn(|_| Slot {
+                tracker: QualityTracker::new(thresholds.clone()),
+                last: None,
+            }),
+            detail_open: false,
         }
     }
 
     /// Registra un evento de calidad en `now` (tiempo desde el inicio de la llamada).
-    pub fn on_event(&mut self, _ev: &CallQualityEvent, _now: Duration) {}
-
-    /// Nivel de la llamada en `now`: el peor de los cuatro sentidos y medios.
-    pub fn level(&self, _now: Duration) -> QualityLevel {
-        QualityLevel::SinDatos
+    pub fn on_event(&mut self, ev: &CallQualityEvent, now: Duration) {
+        let slot = &mut self.slots[slot_index(ev.direction, &ev.media)];
+        slot.tracker.on_sample(&ev.sample, now);
+        slot.last = Some(ev.sample);
     }
 
-    pub fn view(&self, _now: Duration) -> QualityView {
+    /// Nivel de la llamada en `now`: el peor de los cuatro sentidos y medios (R1).
+    pub fn level(&self, now: Duration) -> QualityLevel {
+        self.slots
+            .iter()
+            .fold(QualityLevel::SinDatos, |nivel, slot| {
+                nivel.peor(slot.tracker.level(now))
+            })
+    }
+
+    pub fn view(&self, now: Duration) -> QualityView {
+        let level = self.level(now);
+        let rows = SLOT_TITLES
+            .iter()
+            .zip(&self.slots)
+            .map(|(title, slot)| {
+                let slot_level = slot.tracker.level(now);
+                // Una fila vencida no muestra sus últimos valores como si fueran actuales.
+                let values = match (slot_level, slot.last) {
+                    (QualityLevel::SinDatos, _) | (_, None) => None,
+                    (_, Some(s)) => Some([
+                        format_loss(s.loss_pct()),
+                        format_jitter(s.jitter_ms()),
+                        format_rtt(s.rtt_ms()),
+                    ]),
+                };
+                DetailRow {
+                    title,
+                    level_label: level_label(slot_level),
+                    color: level_color(slot_level),
+                    values,
+                }
+            })
+            .collect();
         QualityView {
-            label: "Sin datos",
-            color: Color32::GRAY,
-            rows: Vec::new(),
+            label: level_label(level),
+            color: level_color(level),
+            rows,
         }
     }
 
-    pub fn toggle_detail(&mut self) {}
+    pub fn toggle_detail(&mut self) {
+        self.detail_open = !self.detail_open;
+    }
 
     pub fn detail_open(&self) -> bool {
-        false
+        self.detail_open
     }
 }
 
 /// Dibuja la fila del título con el indicador a la derecha; al pulsarlo abre o cierra el detalle.
-pub fn show_header(_ui: &mut egui::Ui, _panel: &mut QualityPanel, _now: Duration) {}
+pub fn show_header(ui: &mut egui::Ui, panel: &mut QualityPanel, now: Duration) {
+    let view = panel.view(now);
+    ui.horizontal(|ui| {
+        ui.heading("Bogosoft - Videollamada");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let badge = egui::RichText::new(format!("● {}", view.label)).color(view.color);
+            if ui.button(badge).clicked() {
+                panel.toggle_detail();
+            }
+        });
+    });
+}
 
-/// Dibuja la ventana de detalle, si está abierta.
-pub fn show_detail(_ctx: &egui::Context, _panel: &QualityPanel, _now: Duration) {}
+/// Dibuja la ventana de detalle, si está abierta. Anclada abajo a la izquierda, sin redimensionar
+/// y con altura máxima, para que no llegue a la fila de controles.
+pub fn show_detail(ctx: &egui::Context, panel: &QualityPanel, now: Duration) {
+    if !panel.detail_open() {
+        return;
+    }
+    let view = panel.view(now);
+    egui::Window::new("Calidad de la llamada")
+        .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
+        .resizable(false)
+        .collapsible(false)
+        .max_height(DETAIL_MAX_HEIGHT)
+        .show(ctx, |ui| {
+            for row in &view.rows {
+                ui.horizontal(|ui| {
+                    ui.strong(row.title);
+                    ui.colored_label(row.color, row.level_label);
+                    if let Some([loss, jitter, rtt]) = &row.values {
+                        ui.label(loss);
+                        ui.label(jitter);
+                        ui.label(rtt);
+                    }
+                });
+            }
+        });
+}
 
 /// Vacía los eventos pendientes en orden: la calidad va al panel y cada `Bye` a `on_bye`.
 pub fn drain_engine_events(
-    _rx: &Receiver<EngineEvent>,
-    _panel: &mut QualityPanel,
-    _now: Duration,
-    _on_bye: impl FnMut(u32),
+    rx: &Receiver<EngineEvent>,
+    panel: &mut QualityPanel,
+    now: Duration,
+    mut on_bye: impl FnMut(u32),
 ) {
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            EngineEvent::Bye(ssrc) => on_bye(ssrc),
+            EngineEvent::CallQuality(ev) => panel.on_event(&ev, now),
+            // La pantalla ya no muestra estadísticas crudas (R10).
+            EngineEvent::RtcpStats(_) => {}
+        }
+    }
 }
 
 #[cfg(test)]

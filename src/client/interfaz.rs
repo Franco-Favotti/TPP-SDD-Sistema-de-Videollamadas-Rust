@@ -2,6 +2,7 @@ use eframe::egui;
 use std::sync::{Arc, Mutex};
 
 use crate::client::call::call_session::CallSession;
+use crate::client::call::quality::QualityThresholds;
 use crate::client::camera::CameraController;
 use crate::client::connection::Connection;
 use crate::client::sdp::{sdp_parser::parse_sdp_from_string, Sdp};
@@ -35,6 +36,7 @@ pub struct GuiApp {
     logger: Logger,
 
     config: Arc<Config>,
+    quality_thresholds: QualityThresholds,
 
     start_screen: Option<StartScreen>,
     register_screen: Option<RegisterScreen>,
@@ -58,6 +60,14 @@ impl GuiApp {
         logger: Logger,
         config: Arc<Config>,
     ) -> Self {
+        let (quality_thresholds, error) = QualityThresholds::from_config_or_default(&config);
+        if let Some(e) = error {
+            logger.error(format!(
+                "[CONFIG] Umbrales de calidad inválidos ({}); se usan los de producción",
+                e
+            ));
+        }
+
         Self {
             screen: ScreenState::Start,
             username: None,
@@ -66,6 +76,7 @@ impl GuiApp {
             connection,
             logger,
             config,
+            quality_thresholds,
 
             server_addr,
 
@@ -108,6 +119,7 @@ impl GuiApp {
             sctp_event_rx,
             call.engine.clone(),
             self.logger.clone(),
+            self.quality_thresholds.clone(),
         ));
 
         self.current_call = Some(call);

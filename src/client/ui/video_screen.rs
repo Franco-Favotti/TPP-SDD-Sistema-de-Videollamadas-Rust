@@ -1,12 +1,16 @@
-use crate::client::call::rtc_engine::{EngineEvent, RtcEngine, RtcpSource, RtcpStats};
+use crate::client::call::quality::QualityThresholds;
+use crate::client::call::rtc_engine::{EngineEvent, RtcEngine};
 use crate::client::camera::{CameraController, RgbFrame};
 use crate::client::peer::SharedPeerState;
 use crate::client::sctp_channel::SctpEvent;
+use crate::client::ui::quality_panel::{
+    drain_engine_events, show_detail, show_header, QualityPanel,
+};
 use crate::logger::Logger;
 use eframe::egui;
 use std::{
     sync::{mpsc::Receiver, Arc},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub struct VideoScreen {
@@ -29,8 +33,9 @@ pub struct VideoScreen {
 
     close_requested: bool,
     logger: Logger,
-    sr_stats: Option<RtcpStats>,
-    rr_stats: Option<RtcpStats>,
+    /// Indicador de calidad de esta llamada; su reloj es el tiempo desde `call_start`.
+    quality: QualityPanel,
+    call_start: Instant,
 
     pending_file_offers: Vec<PendingFileOffer>,
     active_transfers: Vec<FileTransferProgress>,
@@ -72,8 +77,50 @@ pub enum ControlAction {
 }
 
 /// Dibuja la fila de controles y devuelve el botón pulsado, sin ejecutar sus efectos.
-pub fn draw_controls(_ui: &mut egui::Ui, _state: &ControlsState) -> Option<ControlAction> {
-    None
+pub fn draw_controls(ui: &mut egui::Ui, state: &ControlsState) -> Option<ControlAction> {
+    let mut action = None;
+
+    ui.horizontal(|ui| {
+        // -------- CAMARA ON / OFF --------
+        if ui.button("Camara ON").clicked() {
+            action = Some(ControlAction::CameraOn);
+        }
+
+        if ui.button("Camara OFF").clicked() {
+            action = Some(ControlAction::CameraOff);
+        }
+
+        // -------- MUTE / UNMUTE --------
+        let mute_label = if state.is_muted { "Unmute" } else { "Mute" };
+
+        if ui.button(mute_label).clicked() {
+            action = Some(ControlAction::ToggleMute);
+        }
+
+        // BOTÓN MEJORADO con feedback de estado
+        ui.add_enabled_ui(state.sctp_ready, |ui| {
+            let btn = ui.button(if state.sctp_ready {
+                "📎 Enviar archivo"
+            } else {
+                "⏳ Esperando conexión..."
+            });
+
+            if btn.clicked() {
+                action = Some(ControlAction::SendFile);
+            }
+
+            // Tooltip explicativo
+            if !state.sctp_ready {
+                btn.on_hover_text("Esperando que se complete el handshake DTLS...");
+            }
+        });
+
+        if ui.button("Finalizar llamada").clicked() {
+            action = Some(ControlAction::EndCall);
+        }
+    });
+
+    action
 }
 
 impl VideoScreen {
@@ -85,6 +132,7 @@ impl VideoScreen {
         sctp_event_rx: Receiver<SctpEvent>,
         engine: Arc<RtcEngine>,
         logger: Logger,
+        thresholds: QualityThresholds,
     ) -> Self {
         Self {
             peer_state,
@@ -105,8 +153,8 @@ impl VideoScreen {
 
             close_requested: false,
             logger,
-            sr_stats: None,
-            rr_stats: None,
+            quality: QualityPanel::new(thresholds),
+            call_start: Instant::now(),
             pending_file_offers: Vec::new(),
             active_transfers: Vec::new(),
             sctp_ready: false, //NUEVO
@@ -114,16 +162,18 @@ impl VideoScreen {
     }
 
     pub fn update(&mut self, ctx: &egui::Context) -> bool {
-        self.process_engine_events(ctx);
+        let now = self.call_start.elapsed();
+
+        self.process_engine_events(ctx, now);
         self.process_sctp_events(ctx);
         self.show_notifications(ctx);
-        self.show_stats(ctx);
+        show_detail(ctx, &self.quality, now);
         self.show_file_offers(ctx);
         self.show_active_transfers(ctx);
         self.process_rgb_frames(ctx);
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Bogosoft - Videollamada");
+            show_header(ui, &mut self.quality, now);
             ui.separator();
 
             self.show_controls(ui, ctx);
@@ -324,25 +374,15 @@ impl VideoScreen {
         }
     }
 
-    fn process_engine_events(&mut self, ctx: &egui::Context) {
-        while let Ok(event) = self.event_rx.try_recv() {
-            match event {
-                EngineEvent::Bye(ssrc) => {
-                    self.logger
-                        .info(format!("[VideoScreen] Recibido BYE de {}", ssrc));
-                    self.status = format!("Peer {} finalizó la llamada", ssrc);
-                    self.close_requested = true;
-                    self.camera_controller.stop_camera();
-                    ctx.request_repaint();
-                }
-                EngineEvent::RtcpStats(stats) => match stats.source {
-                    RtcpSource::Sr => self.sr_stats = Some(stats),
-                    RtcpSource::Rr => self.rr_stats = Some(stats),
-                },
-                // El indicador de calidad lo consume el Hito 3.
-                EngineEvent::CallQuality(_) => {}
-            }
-        }
+    fn process_engine_events(&mut self, ctx: &egui::Context, now: Duration) {
+        drain_engine_events(&self.event_rx, &mut self.quality, now, |ssrc| {
+            self.logger
+                .info(format!("[VideoScreen] Recibido BYE de {}", ssrc));
+            self.status = format!("Peer {} finalizó la llamada", ssrc);
+            self.close_requested = true;
+            self.camera_controller.stop_camera();
+            ctx.request_repaint();
+        });
     }
 
     fn show_notifications(&mut self, ctx: &egui::Context) {
@@ -379,22 +419,25 @@ impl VideoScreen {
     }
 
     fn show_controls(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
-        ui.horizontal(|ui| {
+        let state = ControlsState {
+            is_muted: self.is_muted,
+            sctp_ready: self.sctp_ready,
+        };
+
+        match draw_controls(ui, &state) {
             // -------- CAMARA ON / OFF --------
-            if ui.button("Camara ON").clicked() {
+            Some(ControlAction::CameraOn) => {
                 self.camera_controller.start_camera();
                 self.status = "Camara: ON".to_string();
             }
 
-            if ui.button("Camara OFF").clicked() {
+            Some(ControlAction::CameraOff) => {
                 self.camera_controller.stop_camera();
                 self.status = "Camara: OFF".to_string();
             }
 
             // -------- MUTE / UNMUTE --------
-            let mute_label = if self.is_muted { "Unmute" } else { "Mute" };
-
-            if ui.button(mute_label).clicked() {
+            Some(ControlAction::ToggleMute) => {
                 self.is_muted = !self.is_muted;
                 self.engine.set_audio_mute(self.is_muted);
 
@@ -405,49 +448,37 @@ impl VideoScreen {
                 }
             }
 
-            // BOTÓN MEJORADO con feedback de estado
-            ui.add_enabled_ui(self.sctp_ready, |ui| {
-                let btn = ui.button(if self.sctp_ready {
-                    "📎 Enviar archivo"
-                } else {
-                    "⏳ Esperando conexión..."
-                });
+            Some(ControlAction::SendFile) => {
+                let sctp_mgr = self.engine.sctp_manager.clone();
+                let logger = self.logger.clone();
 
-                if btn.clicked() {
-                    let sctp_mgr = self.engine.sctp_manager.clone();
-                    let logger = self.logger.clone();
+                std::thread::spawn(move || {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_title("Seleccionar archivo")
+                        .pick_file()
+                    {
+                        logger.info(format!("[UI] Seleccionado: {:?}", path));
 
-                    std::thread::spawn(move || {
-                        if let Some(path) = rfd::FileDialog::new()
-                            .set_title("Seleccionar archivo")
-                            .pick_file()
-                        {
-                            logger.info(format!("[UI] Seleccionado: {:?}", path));
-
-                            match sctp_mgr.send_file(path) {
-                                Ok(file_id) => {
-                                    logger.info(format!("[UI] ✓ Oferta enviada: {}", file_id));
-                                }
-                                Err(e) => {
-                                    logger.error(format!("[UI] Error: {}", e));
-                                }
+                        match sctp_mgr.send_file(path) {
+                            Ok(file_id) => {
+                                logger.info(format!("[UI] ✓ Oferta enviada: {}", file_id));
+                            }
+                            Err(e) => {
+                                logger.error(format!("[UI] Error: {}", e));
                             }
                         }
-                    });
+                    }
+                });
 
-                    self.status = "Seleccionando archivo...".to_string();
-                }
+                self.status = "Seleccionando archivo...".to_string();
+            }
 
-                // Tooltip explicativo
-                if !self.sctp_ready {
-                    btn.on_hover_text("Esperando que se complete el handshake DTLS...");
-                }
-            });
-
-            if ui.button("Finalizar llamada").clicked() {
+            Some(ControlAction::EndCall) => {
                 self.close_requested = true;
             }
-        });
+
+            None => {}
+        }
     }
 
     fn process_rgb_frames(&mut self, ctx: &egui::Context) {
@@ -509,32 +540,5 @@ impl VideoScreen {
                 });
             }
         });
-    }
-
-    fn show_stats(&self, ctx: &egui::Context) {
-        if self.sr_stats.is_some() || self.rr_stats.is_some() {
-            egui::Window::new("Estadísticas de Red (RTCP)")
-                .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
-                .title_bar(true)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    if let Some(stats) = &self.sr_stats {
-                        ui.strong("SR (Recepción):");
-                        ui.label(format!("Jitter: {:.2} ms", stats.jitter_ms));
-                        ui.label(format!("Pérdida (frac): {}", stats.fraction_lost));
-                        ui.label(format!("Pérdida (acum): {}", stats.cumulative_lost));
-                        ui.label(format!("Secuencia más alta: {}", stats.highest_seq));
-                        ui.separator();
-                    }
-
-                    if let Some(stats) = &self.rr_stats {
-                        ui.strong("RR (Transmisión):");
-                        ui.label(format!("Jitter: {:.2} ms", stats.jitter_ms));
-                        ui.label(format!("Pérdida (frac): {}", stats.fraction_lost));
-                        ui.label(format!("Pérdida (acum): {}", stats.cumulative_lost));
-                        ui.label(format!("Secuencia más alta: {}", stats.highest_seq));
-                    }
-                });
-        }
     }
 }
