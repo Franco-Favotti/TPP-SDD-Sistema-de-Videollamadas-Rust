@@ -4732,6 +4732,145 @@
   - Push, PR, SonarQube Cloud del PR y la fila "Hito 3" de "Costo por
     hito" (sesiones, tiempo, costo, tokens y líneas +/−, que salen del PR).
 
+### 2026-10-29 · Paso 8 (aclaración) · Explore del Hito 3 e inicio del hito
+- Pedido: completar el pendiente "entrada del `/opsx:explore` del Hito 3 y
+  su hora" de la entrada "Hito 3, cierre del hito", con el prompt que pasó
+  el usuario y la hora sacada de los registros de sesión.
+- Prompt o spec: el prompt del explore, tal como lo pasó el usuario:
+  ```
+  /opsx:explore Hito 3: mostrar el indicador en VideoScreen
+  (src/client/ui/video_screen.rs). Proponé cómo separar el estado (QualityPanel)
+  del dibujo para testearlo, cómo dibujar en un egui::Context sin ventana en los
+  tests, dónde ubicar el indicador sin tapar los controles y cómo leer los
+  umbrales de config/client.config con los valores de producción por defecto.
+  Tené en cuenta lo heredado del Hito 2 que está en la bitácora: el hallazgo 6
+  (QualityThresholds), la decisión D6 (un tracker por sentido y por medio) y la
+  rama vacía de CallQuality en process_engine_events.
+  ```
+  El pedido de esta aclaración está en el prompt de la entrada siguiente
+  (punto 1).
+- Resultado:
+  - Búsqueda: `grep -l "opsx:explore Hito 3"` sobre los `.jsonl` de
+    `~/.claude/projects/-home-franco-Escritorio-TPP-TPP-SDD-Sistema-de-Videollamadas-Rust/`
+    encontró dos sesiones. Una es la sesión actual (`b2473da9`), donde
+    aparece solo dentro del pedido de esta aclaración. La otra es
+    `a4e9fd82-91f6-4a7a-9c04-74b675e43f5e`.
+  - En `a4e9fd82`, el primer mensaje de usuario con
+    `<command-name>/opsx:explore</command-name>` y
+    `<command-args>Hito 3: mostrar el indicador en VideoScreen …` tiene
+    `"timestamp": "2026-10-29T00:25:29.725Z"`, que en hora local (−03:00)
+    es **2026-10-28 21:25:29**. Cae dentro del rango que indicó el usuario
+    (21:25 a 21:36).
+  - **Inicio del Hito 3 (criterio explore → PR): 2026-10-28 21:25:29**,
+    sesión `a4e9fd82`. Es 3 minutos después de `bbe0bae docs: apertura del
+    hito 3` (21:22:33).
+  - Las decisiones del explore no se reconstruyen acá. Las que tomó el
+    change figuran en la entrada "Hito 3, proponer" y en el design
+    archivado (D1 a D9).
+- Intervenciones: el usuario pasó el prompt textual y el rango horario, y
+  pidió sacar la hora exacta de los registros de sesión.
+- Commit / PR: `docs: verify y valgrind final del hito 3`, junto con la
+  entrada siguiente.
+
+### 2026-10-29 · Paso 8 · Hito 3, verify (después del archive) y valgrind final
+- Pedido: hacer a mano la verificación equivalente a `/opsx:verify` sobre
+  el change ya archivado, volver a correr `cargo valgrind test --lib` con los
+  160 tests y commitear.
+- Prompt o spec:
+  ```
+  1. Explore del Hito 3. El prompt fue este (copialo tal cual en la entrada):
+
+  /opsx:explore Hito 3: mostrar el indicador en VideoScreen
+  (src/client/ui/video_screen.rs). Proponé cómo separar el estado (QualityPanel)
+  del dibujo para testearlo, cómo dibujar en un egui::Context sin ventana en los
+  tests, dónde ubicar el indicador sin tapar los controles y cómo leer los
+  umbrales de config/client.config con los valores de producción por defecto.
+  Tené en cuenta lo heredado del Hito 2 que está en la bitácora: el hallazgo 6
+  (QualityThresholds), la decisión D6 (un tracker por sentido y por medio) y la
+  rama vacía de CallQuality en process_engine_events.
+
+  La hora exacta no la anoté. Sacala de los registros de sesión: buscá en ~/.claude/projects/ (carpeta de este repo) el primer mensaje de hoy que empiece con "/opsx:explore Hito 3" y usá su timestamp, en hora local. Debería estar entre las 21:25 y las 21:36. Anotá también el ID de esa sesión.
+
+  2. /opsx:verify: como el change ya está archivado, hacé la verificación equivalente a mano sobre openspec/changes/archive/<fecha>-call-quality-ui/. Por cada requisito y scenario del delta, indicá dónde está implementado y qué test lo cubre, y clasificá los problemas como CRITICAL, WARNING o SUGGESTION, como haría /opsx:verify. Tiene que dar 0 CRITICAL. En la bitácora, anotá que el verify se hizo después del archive por un error de orden, y cómo se hizo.
+
+  3. Valgrind: corré de nuevo cargo valgrind test --lib con los 160 tests y guardá la salida en docs/experimento/salidas/paso-8-hito3-valgrind-final.txt.
+
+  4. Restaurá test_credentials.csv, commiteá "docs: verify y valgrind final del hito 3" y mostrame git status. El push lo hago yo y después seguimos con el PR.
+  ```
+  Spec: `openspec/changes/archive/2026-10-28-call-quality-ui/` (delta de
+  `call-quality` y `rtcp-statistics`, design, proposal y tasks).
+- Resultado:
+  - **El verify se hizo después del archive, por un error de orden.** El
+    follow-up de `tasks.md` pedía `/opsx:verify` antes del PR. En la etapa
+    de cierre se corrió `/opsx:archive` sin haberlo hecho, y el pendiente se
+    detectó al registrar el cierre. Con el change archivado, `/opsx:verify`
+    no tiene un change activo sobre el cual correr. Por eso Claude hizo la
+    verificación a mano, con los mismos tres ejes (completitud, corrección y
+    coherencia) y la misma escala de severidad:
+    - Requisitos y escenarios: leídos del delta archivado
+      (`grep "^### Requirement\|^#### Scenario"` sobre `specs/*/spec.md`).
+    - Implementación: ubicada con `grep -n` en `quality_panel.rs`,
+      `video_screen.rs`, `quality.rs`, `config_loader.rs`, `interfaz.rs`,
+      `config/client.config` y `rtc_engine.rs`.
+    - Tests: los nombres de los escenarios contra `cargo test -- --list`, y
+      todos en verde en la corrida de valgrind de esta entrada.
+    - Coherencia: "Impact" de `proposal.md` contra
+      `git diff --stat 62a4f95 HEAD -- src config`, y las tasks tildadas.
+  - **Completitud.**
+    - Tasks: 27 `[x]` y 0 `[ ]` en el `tasks.md` archivado.
+    - "Impact" contra el diff: coinciden los 7 archivos. Son
+      `quality_panel.rs` (nuevo), `ui/mod.rs`, `video_screen.rs`,
+      `quality.rs`, `config_loader.rs`, `interfaz.rs` y
+      `config/client.config`, con 1189 inserciones y 130 borrados.
+    - Fuera de alcance, sin cambios: `git diff --stat v0.1.0-baseline -- src/server/`
+      vacío, y `git diff --stat 62a4f95 HEAD -- src/client/rtcp src/client/thread.rs`
+      vacío.
+  - **Requisitos y escenarios del delta:**
+
+    | Requisito (delta) | Implementación | Escenario → test |
+    |---|---|---|
+    | ADDED Indicador de calidad en la pantalla de video | `QualityPanel::level` (`quality_panel.rs:119`, peor de 4 slots con `peor()`), `level_label`/`level_color` (`:34`, `:43`), `show_header` (`:168`), `drain_engine_events` (`:210`, `while let`); `VideoScreen::update` llama a `show_header` (`video_screen.rs:181`) | 3.1 → `calidad_3_1_sin_eventos_muestra_sin_datos_gris` · 3.2 → `calidad_3_2_tres_buenas_muestran_buena_verde` · 3.6 → `calidad_3_6_frame_con_eventos_pendientes_termina_en_mala`. "Sin datos no empeora": `panel_combina_los_cuatro_slots_y_ubica_cada_fila` (soporte) |
+    | ADDED Detalle de calidad en unidades legibles | `view` (`:127`), `format_loss`/`format_jitter`/`format_rtt` (`:53`, `:57`, `:62`), `toggle_detail`, `show_detail` (`:184`, `anchor LEFT_BOTTOM` en `:190`, `DETAIL_MAX_HEIGHT` en `:24`) | 3.3 → `calidad_3_3_detalle_en_unidades_legibles` · 3.4 → `calidad_3_4_rtt_sin_dato_muestra_guion`. Fila vencida sin valores y clic: `panel_combina_…` y `clic_en_el_indicador_abre_y_cierra_el_detalle` (soporte) |
+    | ADDED Indicador sin datos por falta de eventos | `QualityTracker` por slot con `stale_after`; reloj `now = call_start.elapsed()` (`video_screen.rs:162`, `update`) | 3.5 → `calidad_3_5_cinco_segundos_sin_eventos_sin_datos` |
+    | ADDED Indicador propio de cada llamada | `VideoScreen::new` crea `QualityPanel::new(thresholds)` y `call_start` (`video_screen.rs:161-162`); canal propio en `RtcEngine::new` (`rtc_engine.rs:177`) | 3.7 → `calidad_3_7_llamada_nueva_arranca_sin_datos` · 3.8 → `calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva` |
+    | ADDED Controles de la pantalla de video sin cambios | `draw_controls` (`video_screen.rs:87`) con los textos de la línea base; `show_controls` como envoltorio; `thread.rs` sin cambios (BYE y PLI) | 3.9 → `calidad_3_9_controles_y_tests_existentes_intactos`. Soporte: `draw_controls_con_sctp_listo_y_muteado`, `draw_controls_devuelve_el_boton_pulsado` |
+    | ADDED Umbrales desde configuración | `validate` (`quality.rs:106`), `from_config` (`:133`) con `read_number` (`:172`), `from_config_or_default` (`:162`); `Config::parse`/`get_value` (`config_loader.rs:41`, `:69`); `GuiApp::new` loguea el error (`interfaz.rs:63-66`); 8 claves en `config/client.config:12-19` | 3.10 → `calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto` · 3.11 → `calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion`. Soporte: `validate_rechaza_umbral_mala_no_finito`, `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos`, `from_config_rechaza_umbral_no_numerico`, `config_parse_lee_enteros_booleanos_y_texto`, `config_load_lee_el_archivo_y_tolera_que_falte` |
+    | MODIFIED Entrega de eventos a la pantalla de video | `drain_engine_events` (`quality_panel.rs:210`): `Bye` → `on_bye` (`:218`), `CallQuality` → `on_event`, `RtcpStats` descartado (`:221`); `process_engine_events` (`video_screen.rs:382-388`) con el log "Recibido BYE", el estado "Peer {} finalizó la llamada", `close_requested` y `stop_camera` | "Varios eventos pendientes en un frame" → `calidad_3_6_…` · "BYE del par" → `drain_aplica_cada_bye_en_orden` (orden y ruteo de los BYE; ver W1). Soporte: `drain_descarta_rtcp_stats` |
+    | REMOVED Ventana de estadísticas de red | `grep -rn "show_stats\|sr_stats\|rr_stats\|Estadísticas de Red" src/` solo encuentra el assert de `calidad_3_3`, que verifica que no aparece | `calidad_3_3_…` (assert de ausencia) |
+
+  - **Problemas encontrados:**
+    - CRITICAL: ninguno.
+    - WARNING:
+      - W1: los efectos del escenario "BYE del par" (cerrar la llamada,
+        detener la cámara y el estado "Peer 2222 finalizó la llamada")
+        están en el closure de `VideoScreen::process_engine_events`, que no
+        se puede construir en un test. El test automático cubre el ruteo y
+        el orden (`drain_aplica_cada_bye_en_orden`), y el texto es el de la
+        línea base (entrada "Hito 3, implementar"). Se comprueba en la
+        prueba manual del Hito 4.
+    - SUGGESTION:
+      - S1: `quality_panel.rs:75`, el brazo de recepción de audio de
+        `slot_index`, quedó sin cubrir desde la task 5.2. Un evento de
+        recepción de audio en cualquier test de soporte lo cubre.
+      - S2: `EngineEvent::RtcpStats` sigue viajando por el canal sin
+        consumidor (hallazgo 6 del code review, en D4 archivado).
+      - S3: la ubicación del detalle respecto de los controles (D3) no
+        tiene test automático. Ya figura en Risks y en la prueba manual del
+        Hito 4.
+    - Resultado: **0 CRITICAL, 1 WARNING y 3 SUGGESTION.**
+  - **Valgrind final**: `cargo valgrind test --lib` →
+    `test result: ok. 160 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.82s`,
+    exit 0. La salida no tiene reportes de errores ni de fugas. Salida:
+    `docs/experimento/salidas/paso-8-hito3-valgrind-final.txt`.
+  - Con esto quedan resueltos tres pendientes de la entrada "Hito 3, cierre
+    del hito": el explore y su hora (entrada anterior), `/opsx:verify` y
+    `cargo valgrind test --lib` con los 160 tests.
+- Intervenciones: Claude había dejado el verify como pendiente en la
+  entrada del cierre. El usuario decidió hacerlo a mano sobre el change
+  archivado y pidió dejar registrado el error de orden.
+- Commit / PR: `docs: verify y valgrind final del hito 3`. El push lo hace
+  el usuario. El PR sigue pendiente (paso 8.10).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
