@@ -233,43 +233,21 @@ Implementación: `src/client/thread.rs` (`process_rtcp`, rama `RtcpPacket::Pli`,
 
 Cada llamada SHALL tener su propio canal de `EngineEvent`, creado en `RtcEngine::new` y entregado
 a `VideoScreen` por `CallSession::new`. En cada frame, `VideoScreen` SHALL vaciar todos los eventos
-pendientes: `Bye` cierra la llamada y detiene la cámara; `RtcpStats` reemplaza `sr_stats` o
-`rr_stats` según su `source`, así que gana el último de cada tipo.
+pendientes, en orden: cada `Bye` se loguea, cierra la llamada y detiene la cámara al procesarse;
+`CallQuality` actualiza el indicador de calidad; `RtcpStats` se descarta.
 
-Implementación: `process_engine_events` (`src/client/ui/video_screen.rs`) y `RtcEngine::new`
-(`src/client/call/rtc_engine.rs`).
+Implementación: `drain_engine_events`, `process_engine_events` y `RtcEngine::new`.
 
 #### Scenario: Varios eventos pendientes en un frame
-- **GIVEN** tres `RtcpStats` Rr pendientes, con `highest_seq` 10, 20 y 30
+- **GIVEN** tres eventos de calidad "Buena" y uno "Mala" pendientes
 - **WHEN** se dibuja un frame
-- **THEN** se consumen los tres y `rr_stats` queda con `highest_seq` 30
+- **THEN** se consumen los cuatro y el indicador queda en "Mala"
 
 #### Scenario: BYE del par
 - **GIVEN** una llamada activa
 - **WHEN** llega `EngineEvent::Bye(2222)`
 - **THEN** la pantalla pide cerrar la llamada, se detiene la cámara y el estado dice
   "Peer 2222 finalizó la llamada"
-
-### Requirement: Ventana de estadísticas de red
-
-Mientras haya `sr_stats` o `rr_stats`, la pantalla de video SHALL mostrar la ventana
-"Estadísticas de Red (RTCP)", con una sección "SR (Recepción):" y otra "RR (Transmisión):" según
-cuáles haya. Cada sección muestra el jitter en ms con 2 decimales, `fraction_lost` crudo (0 a 255),
-`cumulative_lost` y `highest_seq`.
-
-Implementación: `show_stats` (`src/client/ui/video_screen.rs`).
-
-#### Scenario: Llamada sin estadísticas
-- **GIVEN** `sr_stats` y `rr_stats` vacíos
-- **WHEN** se dibuja la pantalla
-- **THEN** no aparece la ventana "Estadísticas de Red (RTCP)"
-
-#### Scenario: Estadísticas de transmisión
-- **GIVEN** `rr_stats` con `fraction_lost` 26, `cumulative_lost` 5, `highest_seq` 900 y
-  `jitter_ms` 45,0
-- **WHEN** se dibuja la pantalla
-- **THEN** la sección "RR (Transmisión):" muestra "Jitter: 45.00 ms", "Pérdida (frac): 26",
-  "Pérdida (acum): 5" y "Secuencia más alta: 900"
 
 ### Requirement: Pérdida por intervalo en los bloques de reporte
 El `fraction_lost` de cada bloque de reporte que arma el cliente SHALL medir la pérdida del
