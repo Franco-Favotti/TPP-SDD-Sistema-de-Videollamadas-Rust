@@ -3876,6 +3876,44 @@
 - Commit / PR: `docs: recalculo del hito 1 con criterio explore → PR` (este
   commit, en `feat/calidad-h2-rtcp`; sin push ni PR todavía).
 
+### 2026-10-28 · Paso 8 · Apertura del Hito 3 (integración con la UI)
+- Pedido: abrir el Hito 3 de `docs/feature/test_aceptacion_calidad.md`
+  (integración con la UI de egui, con `QualityPanel` en `VideoScreen`;
+  criterios 3.1 a 3.9).
+- Prompt o spec: el mismo prompt de la entrada anterior. El change del
+  Hito 3 todavía no existe: `openspec/changes/` solo tiene `archive/`, y
+  `openspec/specs/` tiene `call-quality` y `rtcp-statistics`.
+- Resultado:
+  - Rama `feat/calidad-h3-ui`. Según el reflog, se creó desde `62a4f95` (el
+    merge del PR #5) a las 21:06:10 del 2026-10-28
+    (`checkout: moving from feat/indicador_calidad to feat/calidad-h3-ui`).
+    Después del merge del PR #6 se avanzó con
+    `git merge --ff-only origin/feat/indicador_calidad` hasta `ad376ad`.
+    No tiene commits propios y todavía no está publicada:
+    `git ls-remote --heads origin` no la lista.
+  - Punto de partida: `git status` limpio y los Hitos 1 y 2 mergeados en
+    `feat/indicador_calidad`.
+  - Inicio del Hito 3: pendiente. Con el criterio explore → PR (entrada
+    "Hito 1, recálculo de tiempo y costo"), el hito empieza con el
+    `/opsx:explore` y termina con la creación del PR, así que el inicio es
+    la hora de ese explore.
+  - Change: `call-quality-ui`, el nombre que fija el paso 8.3 (informado
+    por el usuario). Según `CLAUDE.md` (regla 5), se crea con
+    `/opsx:propose` antes de tocar `src/`. Todavía no existe.
+  - Pasan del Hito 2 (entrada "Hito 2, cierre del hito"):
+    - Hallazgo 6 del Hito 1: `QualityThresholds` no valida que buena ≤ mala
+      ni rechaza NaN.
+    - Estructura de D6: un `QualityTracker` por sentido y por medio,
+      combinados con `peor()`.
+    - `VideoScreen::process_engine_events` ignora `EngineEvent::CallQuality`
+      (la rama está vacía) y el Hito 3 lo tiene que consumir.
+- Intervenciones: el usuario dio el nombre del change (`call-quality-ui`).
+  También pidió dejar la hora de inicio en "pendiente" hasta el primer
+  mensaje del `/opsx:explore`, y commitear esta entrada sola, sin push,
+  porque la rama se publica en el paso 8.10.
+- Commit / PR: `docs: apertura del hito 3` (este commit, en
+  `feat/calidad-h3-ui`; sin push hasta el paso 8.10).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
