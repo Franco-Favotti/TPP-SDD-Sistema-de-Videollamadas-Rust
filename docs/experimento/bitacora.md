@@ -3371,6 +3371,511 @@
     (2026-10-26 11:35:21; 14 archivos, 683 inserciones y 40 borrados).
   - Rama `feat/calidad-h2-rtcp` sin publicar. PR pendiente.
 
+### 2026-10-26 · Paso 7 · Hito 2, cierre del hito
+- Pedido: cerrar el Hito 2. Hay que completar lo que falta de cada etapa,
+  dejar registrada la decisión sobre el estado de test sin sockets y decir
+  qué tests de regresión pasaron desde el inicio.
+- Prompt o spec:
+  ```
+  Usá la skill roomrtc-bitacora para cerrar el Hito 2: completá lo que falte de
+  cada etapa, la decisión sobre el estado de test sin sockets y cuáles tests de
+  regresión pasaron desde el inicio.
+  ```
+  Spec: `openspec/changes/archive/2026-10-26-call-quality-rtcp/` (archivada,
+  con las 23 tasks tildadas), sincronizada en
+  `openspec/specs/call-quality/spec.md` y
+  `openspec/specs/rtcp-statistics/spec.md`.
+- Resultado:
+  - **Etapas del hito y sus commits.** El commit de cada entrada sale de
+    `git show <hash> -- docs/experimento/bitacora.md`, buscando qué
+    encabezados agrega. Las entradas originales no se modifican.
+
+    | Etapa (entrada) | Commit del trabajo | Commit de la entrada |
+    |---|---|---|
+    | Apertura del Hito 2 | — (sin código; el change se crea en el propose) | `234758c` (10:03:51) |
+    | Explore | — (solo `docs/feature/test_aceptacion_calidad.md`) | `234758c` |
+    | Proponer | `234758c docs: propuesta call-quality-rtcp` | `234758c` |
+    | Revisar y `/opsx:update` | `234758c` | `234758c` |
+    | Tests en rojo (1.1 a 1.5) | `7051543` (10:30:15) | `28b3a0e` (10:40:33) |
+    | Aclaración `roomrtc-verify` y `test_credentials.csv` | `c4d32ef` (10:43:19) | `c4d32ef` |
+    | Implementar (2.1 a 2.5) | `28b3a0e` (10:40:33) | `606f8fc` (10:58:28) |
+    | Verificar (3.1 a 3.4) y primer `/opsx:verify` | `606f8fc` | **no hay entrada** (ver abajo) |
+    | Correcciones del code review | `e61fc4c` (11:35:21) | `e61fc4c` |
+    | Cierre: `roomrtc-verify` y archive | pendiente (sin commitear) | pendiente |
+
+    Todas las entradas del hito que decían "Commit / PR: pendiente" o "queda
+    sin commitear" quedan resueltas con esta tabla, salvo las dos últimas
+    filas.
+  - **Etapa "verificar" sin entrada propia.** Las tasks 3.1 a 3.4 y el
+    primer `/opsx:verify` se hicieron antes del code review, pero no se
+    registraron. Lo que sigue sale de `606f8fc` y de sus salidas:
+    - `docs/experimento/salidas/paso-7-hito2-verde-cargo-test.txt`:
+      `test result: ok. 130 passed; 0 failed` (3.1, 121 + 9).
+    - `docs/experimento/salidas/paso-7-hito2-verificacion-reglas.txt`:
+      `cargo fmt --all -- --check` exit 0 y `cargo clippy --all-targets`
+      con los 2 avisos de la línea base (`video_jitter_buffer.rs:268:24` y
+      `ice/agent.rs:103:9`) (3.2).
+    - `docs/experimento/salidas/paso-7-hito2-verificacion-alcance.txt`:
+      `git diff --stat v0.1.0-baseline -- src/server/` vacío, y
+      `git diff --stat 10520eb -- src/` con 8 archivos, 751 inserciones y
+      313 borrados (3.3).
+    - `docs/experimento/salidas/paso-7-hito2-cargo-valgrind.txt`:
+      `test result: ok. 130 passed; 0 failed` (3.4).
+    - Cambios de código en `606f8fc`:
+      - `rtcp_sender_thread` envía los eventos de recepción después de soltar
+        el lock: guarda `(remote_addr, bloques, eventos)` dentro del lock y
+        los manda afuera. D4 del design se actualizó en el mismo commit.
+      - 6 tests comunes, sin prefijo `calidad_`, para los escenarios de la
+        línea base de los requisitos MODIFIED:
+        `dlsr_de_1_5_s_desde_last_sr_at`,
+        `bye_con_ssrc_desconocido_desde_la_direccion_del_peer`,
+        `sr_de_una_direccion_desconocida_no_emite_eventos`,
+        `rr_con_un_bloque_emite_rtcp_stats_con_los_valores_del_bloque`,
+        `rr_con_dos_bloques_emite_dos_rtcp_stats_en_orden` y
+        `sr_de_un_peer_con_estadisticas_de_video_emite_rtcp_stats`.
+        La nota de la task 3.1 dice que con ellos la cuenta final es 136.
+      - D4 y D5 del design suman el `_logger` quitado y la excepción de
+        `set_peer_ssrc`.
+    - Pendiente: los prompts de esta etapa y los hallazgos de ese primer
+      `/opsx:verify`. No están en esta sesión y no se reconstruyen.
+  - **Decisión sobre el estado de test sin sockets**, tomada en el explore y
+    aplicada en D1, D2, D3 y D7 del design:
+    - Problema: `PeerState::new` exige dos `UdpSocket` y un certificado
+      DTLS, y `setup_peer_state` hace `UdpSocket::bind("127.0.0.1:0")`. Eso
+      choca con la regla 4 de `CLAUDE.md` (sin red en los tests `calidad_`).
+    - Decisión: `process_rtcp` recibe `&mut HashMap<PeerId, PeerInfo>`, no un
+      `PeerState`. El fixture arma bob con `PeerInfo::new`, como hace
+      `insert_dummy_peer`, con dirección y SSRC fijos y sin sockets.
+    - Alternativas descartadas:
+      - recibir `&mut PeerInfo`, porque el BYE busca entre todos los peers
+        por SSRC;
+      - recibir `&mut PeerState`, porque no se puede construir sin sockets;
+      - un constructor de test de `PeerState` con sockets opcionales, porque
+        toca ICE, DTLS y SCTP.
+    - Reloj, opción (A): `PeerInfo::new` y `RemoteRtcpStats::new` crean
+      adentro los `Instant` de `last_seen` y `first_arrival`. Va al design
+      como excepción a la regla 4: "el `Instant` interno de los
+      constructores es opaco; ningún test compara tiempos derivados de él".
+      El resto del reloj es `Duration` desde `call_start` (`RtcpContext.now`,
+      `last_sr_at`), y la llegada en NTP compacto se inyecta. La opción (B),
+      pasar esos campos a `Duration`, se descartó porque toca ICE,
+      `cleanup_inactive` y los hilos RTP.
+    - `docs/feature/test_aceptacion_calidad.md`: el Background del Hito 2
+      dice que el estado de test es el mapa armado a mano y que `now` se
+      inyecta.
+    - Resultado: ningún test nuevo del hito abre sockets ni usa
+      `Instant::now`. Lo verificó la task 3.2 y lo confirmó `roomrtc-verify`
+      en el cierre.
+  - **Tests de regresión que pasaron desde el inicio**:
+    - `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base`: pasó en las dos
+      corridas de la fase roja, con stubs vacíos y después de la task 1.2,
+      porque los bytes en el cable no cambian.
+    - `calidad_2_6_bye_y_pli_sin_cambios`: pasó desde que la task 1.2 movió
+      la lógica tal cual a `process_rtcp`. En el primer intento, con stubs
+      vacíos, **falló** (`left: 0`, `right: 1`), porque el prompt contradecía
+      la task; esas salidas se reemplazaron (entrada "tests en rojo").
+    - Los 121 tests previos al hito (107 de la línea base más 14
+      `calidad_1_`): pasaron en cada etapa. Fase roja: `--skip calidad_` →
+      107 y `calidad_1_` → 14. Después: 130, 136 y 138.
+    - `sdes_tipico_no_emite_calidad`, del code review: pasó desde el
+      principio, porque verifica un riesgo documentado y no un arreglo.
+    - Los 6 tests comunes de `606f8fc` no cuentan: se agregaron después de
+      implementar y no tienen fase roja registrada.
+  - **Estado final del hito**:
+    - Tests: 138 pasan, 0 fallan (lib), según `roomrtc-verify` y
+      `cargo valgrind test --lib`.
+    - Clippy: los 2 avisos de la línea base.
+    - `cargo fmt`: exit 0.
+    - `src/server/`: sin cambios.
+    - `openspec validate --specs --strict` → `2 passed, 0 failed`.
+    - Change archivado en `openspec/changes/archive/2026-10-26-call-quality-rtcp/`
+      y `openspec list` sin changes activos.
+    - Inicio: 08:20 (entrada "Apertura del Hito 2"). Último commit: `e61fc4c`
+      a las 11:35:21. Hora de cierre del hito: pendiente.
+  - **Pasan al Hito 3**:
+    - Hallazgo 6 del Hito 1: `QualityThresholds` no valida buena ≤ mala ni
+      rechaza NaN.
+    - Estructura de D6: un `QualityTracker` por sentido y por medio,
+      combinados con `peor()`. Con ella no aplica el hallazgo 7 del code
+      review.
+    - `VideoScreen::process_engine_events` ignora `EngineEvent::CallQuality`
+      (rama vacía); el Hito 3 lo consume.
+  - **Mejoras fuera de alcance**, anotadas en el design archivado:
+    - Unificar `PeerState::get_peer_by_addr`.
+    - El parser trata los tipos RTCP desconocidos como RR.
+    - El parser no extiende el signo de `cumulative_lost`.
+    - `advance_timestamp`.
+    - Sin cámara física, o en audio, no hay RTT de envío (riesgos
+      aceptados).
+- Intervenciones: ninguna en esta entrada.
+- Commit / PR: pendiente. Sin commitear: el archive (specs principales y
+  change movido), la entrada del cierre con archive y esta. La rama
+  `feat/calidad-h2-rtcp` no está publicada
+  (`git ls-remote --heads origin feat/calidad-h2-rtcp` sale vacío), así que
+  el PR hacia `feat/indicador_calidad` sigue pendiente.
+
+### 2026-10-26 · Paso 7 · Hito 2, costo del hito
+- Pedido: cargar en "Costo por hito" el tiempo y el costo del Hito 2
+  informados por el usuario. El tiempo va como el que realmente se usó para
+  resolver el hito.
+- Prompt o spec:
+  ```
+  utilizar la skill roomrtc-bitacora para cargar los datos de tiempo consumido en este hito 2 (desde 08:20 hasta las 11) y el costo de $16, poner ese tiempo consumido ya que fue el que verdaderamente se usó para resolver este hito
+  ```
+- Resultado:
+  - En la fila "Hito 2 (paso 7)" de "Costo por hito" se cargaron dos celdas
+    que estaban en "pendiente". Las demás siguen en "pendiente".
+    - **Tiempo total**: 2 h 40 min, de 08:20 a 11:00. Lo informó el usuario
+      como el tiempo realmente usado en el hito, y es el valor oficial.
+    - **Costo (USD)**: 16, informado por el usuario. No se indicó si sale
+      de `/usage` o de `ccusage`, y en esta sesión no se corrió ninguno de
+      los dos.
+  - Contexto, sin cambiar el valor oficial:
+    - La hora de inicio, 08:20, coincide con la de la entrada "Apertura del
+      Hito 2".
+    - Hay actividad registrada después de las 11:00: el commit `e61fc4c` es
+      de las 11:35:21, y el archive y las entradas de cierre son
+      posteriores. Por decisión del usuario, el tiempo del hito es 08:20 a
+      11:00.
+  - Así se cierra el pendiente "Hora de cierre del hito" de la entrada
+    "Hito 2, cierre del hito": 11:00.
+- Intervenciones: el usuario fijó el tiempo y el costo oficiales del hito.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-26 · Paso 7 · Hito 2, SonarQube Cloud del PR #5
+- Pedido: cargar en la columna "Hito 2" de la tabla de SonarQube Cloud los
+  valores del análisis del PR #5 que informó el usuario.
+- Prompt o spec:
+  ```
+  Usá la skill roomrtc-bitacora para cargar la columna Hito 2 de la tabla de
+  SonarQube Cloud con los valores del PR: Quality Gate Passed, issues nuevos 0
+  (Reliability / Security / Maintainability), cobertura del código nuevo 42.2 %,
+  duplicación del código nuevo 2.0%, security hotspots 0. Link al PR: https://sonarcloud.io/component_measures?id=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust&pullRequest=5.
+  ```
+- Resultado:
+  - **PR #5** (`gh pr view 5`): "feat/calidad h2 rtcp",
+    `feat/calidad-h2-rtcp` → `feat/indicador_calidad`.
+    - Creado el 2026-10-26 a las 14:56:09Z y mergeado a las 15:02:22Z
+      (`62a4f95`).
+    - +3828 / −357.
+    - Commits: `234758c`, `7051543`, `28b3a0e`, `c4d32ef`, `606f8fc`,
+      `e61fc4c` y `25c220a docs: archiva call-quality-rtcp`.
+    - Análisis:
+      https://sonarcloud.io/component_measures?id=Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust&pullRequest=5
+  - Celdas cargadas en la columna "Hito 2". Estaban vacías y todos los
+    valores los informó el usuario; no se consultó la API:
+
+    | Fila | Valor |
+    |---|---|
+    | Quality Gate (Sonar way) | Passed (aprobado), PR #5 |
+    | Código nuevo: issues nuevos | 0 (suma de los 0 / 0 / 0) |
+    | Código nuevo: issues de Reliability / Security / Maintainability | 0 / 0 / 0 |
+    | Código nuevo: cobertura | 42.2 % |
+    | Código nuevo: duplicación | 2.0 % |
+    | Código nuevo: hotspots nuevos | 0 |
+
+  - Los "security hotspots 0" se cargaron en la fila de código nuevo, porque
+    el análisis de un PR mide el código nuevo. La fila "Security hotspots"
+    (overall) quedó vacía.
+  - Quedaron vacías las filas que el usuario no informó:
+    - las de overall (bugs, vulnerabilidades, code smells, deuda,
+      cobertura, duplicación, complejidad, líneas, issues totales y
+      ratings);
+    - en código nuevo: líneas nuevas y deuda nueva;
+    - las 6 condiciones del Quality Gate.
+  - **Inconsistencias a revisar:**
+    - La cobertura del código nuevo (42.2 %) está por debajo de las 80 de la
+      condición "QG: cobertura en código nuevo (error si < 80)" que se
+      registró para el Hito 1, pero el Quality Gate informado es Passed. No
+      se verificó qué condiciones evaluó Sonar en este PR.
+    - El criterio de terminado de la feature (§5 de
+      `spec_indicador_calidad.md` y criterios globales de
+      `test_aceptacion_calidad.md`) pide al menos 80 % de cobertura en el
+      código nuevo.
+- Intervenciones: el usuario informó los valores del análisis y el link.
+- Commit / PR: el PR #5 está mergeado (`62a4f95`). Esta entrada queda sin
+  commitear.
+
+### 2026-10-26 · Paso 7 (aclaración) · Líneas +/− del Hito 2 en "Costo por hito"
+- Pedido: cargar en "Costo por hito" las líneas del PR #5, que la entrada
+  anterior dejó como pendiente.
+- Prompt o spec:
+  ```
+  agrega lo de costo por hito
+  ```
+- Resultado: en la fila "Hito 2 (paso 7)" de "Costo por hito", la celda
+  "Líneas +/-" pasó de "pendiente" a `+3828 / −357 (PR #5, gh pr view 5)`.
+  El dato sale de `gh pr view 5 --json additions,deletions`, corrido en esta
+  sesión. Sigue el mismo criterio que la fila del Hito 1, que toma las líneas
+  de su PR (#3). Las celdas de sesiones, tiempo de sesión, tokens y modelo
+  siguen en "pendiente".
+- Intervenciones: ninguna.
+- Commit / PR: pendiente (sin commit).
+
+### 2026-10-28 · Paso 7 (aclaración) · Hito 2, cierre: horario, costo, SonarQube y roomrtc-verify
+- Pedido: revisar en qué estado quedó el cierre del Hito 2 y completar la
+  bitácora. Hay que corregir el horario y el costo con las sesiones reales
+  (ccusage y los `.jsonl`), cargar a mano las métricas de SonarQube del PR #5
+  y correr `roomrtc-verify`. Las entradas anteriores no se modifican: esta
+  las aclara.
+- Prompt o spec: cinco prompts, en orden.
+  ```
+  Estamos retomando el cierre del Hito 2 (change call-quality-rtcp) del experimento SDD. No modifiques nada todavía: solo revisá y devolveme un informe con una tabla "Ítem | Estado (hecho / falta / no sé) | Evidencia".
+
+  Revisá:
+  1. Git:
+     - rama actual y si tiene commits sin pushear;
+     - si la rama feat/calidad-h2-rtcp ya tiene PR (usá `gh pr list --state all`) y si está mergeado en feat/indicador_calidad;
+     - si hay cambios sin commitear;
+     - si test_credentials.csv está modificado.
+  2. OpenSpec:
+     - que el change call-quality-rtcp esté archivado (`openspec list` y la carpeta openspec/changes/archive);
+     - que las specs base call-quality y rtcp-statistics tengan los requisitos del Hito 2;
+     - que `openspec validate --strict` pase.
+  3. Tarea 3.5: en el tasks.md archivado, que esté tildada y que las 4 observaciones del código original figuren como "corregida en call-quality-rtcp".
+  4. Archivo .claude/fase-roja: no debe existir.
+  5. Bitácora (docs/experimento/bitacora.md): comparala con lo cargado para el Hito 1 y decime qué falta del Hito 2. Revisá en especial:
+     - entrada de cierre;
+     - hora de inicio (08:20) y de creación del PR;
+     - tiempo total (2 h 40 min) y costo (USD 24) en "Costo por hito";
+     - líneas agregadas y borradas;
+     - tests (138);
+     - resultados de verify y code review (7 hallazgos, 4 corregidos);
+     - métricas de Sonar del PR (Quality gate Passed, issues 0/0/4, hotspots 0, cobertura 42,2 %, cobertura del código nuevo 91,1 %, duplicación 2,0 %);
+     - Valgrind 0.
+  6. Salidas crudas en docs/experimento/salidas/: que existan las del Hito 2.
+  7. Verificación: corré la skill roomrtc-verify y reportá el resultado (tests, fmt, clippy, valgrind). Después restaurá test_credentials.csv si quedó modificado.
+
+  Al final, listame en orden los pasos que faltan para cerrar el Hito 2 y quedar listos para arrancar el Hito 3.
+  ```
+  ```
+  1. Duplicación 2,0 %: es del total del proyecto (Overall) en SonarQube después del Hito 2, no del código nuevo.
+
+  2. Sonar: no defino el token. Cargá los valores que te pasé; son los que muestra SonarQube para el PR #5 después del Hito 2:
+     - Quality gate: Passed.
+     - Issues (confiabilidad / seguridad / mantenibilidad): 0 / 0 / 4.
+     - Security hotspots: 0.
+     - Cobertura total: 42,2 %.
+     - Cobertura del código nuevo: 91,1 %.
+     - Duplicación total: 2,0 %.
+     Aclará en la bitácora que se cargaron a mano desde la interfaz de Sonar, sin JSON.
+
+  3. Costo: no lo cargues todavía. Primero revisá las sesiones del Hito 2:
+     - Corré `npx ccusage@latest session --since 20261025` y mostrame la tabla completa.
+     - Buscá en ~/.claude/projects/ la carpeta de este repo y listá los .jsonl de sesiones (ID, fecha y hora del primer y último mensaje) desde el 26/10 a las 08:00 en adelante.
+     - Identificá cuáles corresponden al Hito 2 (desde las 08:20 del inicio hasta la creación del PR #5; podés usar `gh pr view 5 --json createdAt` para la hora del PR).
+     - Para cada sesión del Hito 2 dame: ID, inicio, fin, duración, modelo, tokens de entrada, salida, escritura de caché y lectura de caché, y costo según ccusage.
+     - Sumá el total y comparalo con los USD 24 que tengo anotados.
+     No modifiques la bitácora hasta que confirme los números.
+  ```
+  ```
+  Respuestas:
+
+  1. Hora de cierre: 11:56:09 (creación del PR #5), según la regla inicio → PR.
+  2. Tramo 08:28–08:37: es el cierre del Hito 1, no cuenta para el Hito 2. El Hito 2 arranca a las 08:37:19 (/opsx:explore).
+     Hito 2: 08:37 → 11:56 = 3 h 19 min. Si la bitácora dice 08:20 como inicio, corregilo a 08:37 y dejá una nota que lo explique.
+  3. Costo oficial: el del tramo 08:37 → 11:56 según ccusage, ≈ USD 19,86. Aclarar que es una estimación prorrateada por tokens (error de hasta USD 0,12).
+     Como referencia, en una nota: sesiones completas 0c101b00 + 7edc576d = USD 21,94 (ccusage) y ≈ USD 24 (/usage).
+     Tokens del tramo: input 442, output 270.761, cache write 627.323, cache read 48.304.479. Modelo: claude-opus-5-5. Sesiones: 0c101b00 y 7edc576d.
+
+  Cargá todo en la bitácora (entrada de cierre y fila del Hito 2 en "Costo por hito"), junto con las métricas de Sonar que te pasé antes. Mostrame el diff antes de commitear.
+
+  Después, con el mismo criterio, revisá el Hito 1: identificá sus sesiones en ccusage (949db29a y la anterior), su tramo inicio → PR #3 y sus tokens, y decime si los USD 13 / 1 h 50 min cambian.
+  ```
+  ```
+  Antes de commitear:
+
+  1. Tokens: en la fila de cada hito en "Costo por hito" quiero las columnas input, output, cache write, cache read y total, además de tiempo y costo. Si la tabla no tiene esas columnas, agregalas. Valores:
+     - Hito 2: 442 / 270.761 / 627.323 / 48.304.479 / total 49.203.005.
+     - Hito 1: 338 / 175.084 / 435.525 / 28.697.226 / total 29.308.173.
+  2. Issues: dejá los dos valores en la fila del Hito 2: total 0 / 0 / 4 y código nuevo 0 / 0 / 0. No son lo mismo, no reemplaces uno por el otro.
+  3. Hito 1: corregí su fila con el mismo criterio (23:31:55 → 01:58:26, 2 h 27 min, ≈ USD 12,61, sesiones 949db29a y 8fe1408a), con la misma notación "antes ...". Agregá una entrada que explique el cambio de criterio: tiempo y costo = del /opsx:explore a la creación del PR, costo de ccusage prorrateado por tokens.
+  4. Mostrame el diff completo de la bitácora.
+
+  Después hacé dos commits separados:
+  - "docs: costo y mediciones del hito 2"
+  - "docs: recalculo del hito 1 con criterio explore → PR"
+  ```
+  ```
+  1. Duplicación del código nuevo del PR #5: 0.5. El 2,0 % es la del total del proyecto y ya está cargada.
+    2. Sí, arreglá la frase torpe con --amend; todavía no se pusheó.
+    3. Lo del prompt del Hito 1 está bien así.
+    4. El push lo hago yo. Avisame cuando esté todo commiteado y después creá el PR de documentación hacia feat/indicador_calidad con gh pr create.
+  ```
+  Spec: `openspec/changes/archive/2026-10-26-call-quality-rtcp/` (archivada).
+- Resultado:
+  - **Estado del cierre** (comandos de solo lectura, 2026-10-28):
+    - Rama `feat/calidad-h2-rtcp`, sin commits sin pushear
+      (`git log @{u}..HEAD` vacío). HEAD en `25c220a`.
+    - `openspec list` → `No active changes found.`;
+      `openspec validate --all --strict` → `2 passed, 0 failed`.
+    - Task 3.5 tildada en el `tasks.md` archivado. Las 4 observaciones
+      figuran como "corregida en call-quality-rtcp" en
+      `openspec/specs/rtcp-statistics/spec.md`, que es donde la task pide
+      marcarlas (`grep -c` → 4).
+    - `.claude/fase-roja` no existe.
+  - **PRs del hito** (`gh pr view 5`; hora local, -03). Con esto se
+    resuelven el "PR pendiente" y la fila "Cierre: `roomrtc-verify` y
+    archive → pendiente" de la entrada "Hito 2, cierre del hito". Ese
+    trabajo quedó en `25c220a docs: archiva call-quality-rtcp`, dentro del
+    PR #5.
+
+    | PR | Título | Rama | Creado | Mergeado | +/− |
+    |---|---|---|---|---|---|
+    | #5 | feat/calidad h2 rtcp | `feat/calidad-h2-rtcp` → `feat/indicador_calidad` | 2026-10-26 11:56:09 | 12:02:22 (`62a4f95`) | +3828 / −357 |
+
+  - **Horario del hito** (corrige el inicio de "Apertura del Hito 2" y el
+    tramo de "Hito 2, costo del hito"):
+    - Inicio: **08:37:19**, con el `/opsx:explore` del Hito 2 en la sesión
+      `0c101b00`. Las 08:20 que figuran en las entradas anteriores eran la
+      hora prevista. De 08:28:13 a 08:37:19, esa sesión cerró el Hito 1
+      (prompts "Cerrá el Hito 1…" y sus correcciones), y ese tramo no cuenta
+      para el Hito 2. La sesión `eb24cfc2` (08:18:16) es solo un `/clear`:
+      tiene 0 tokens y no aparece en ccusage.
+    - Cierre: **11:56:09**, la creación del PR #5, con la regla inicio → PR.
+      Entre las 11:00 y las 11:56 hubo trabajo del hito: code review,
+      correcciones, `roomrtc-verify` y archive.
+    - Tiempo total: **3 h 19 min** (08:37:19 a 11:56:09). Reemplaza los
+      2 h 40 min (08:20 a 11:00) de "Hito 2, costo del hito".
+  - **Sesiones y costo.** Salidas completas en
+    `docs/experimento/salidas/paso-7-hito2-ccusage-session.txt`.
+
+    | Sesión | Tramo del hito | Duración del tramo | Modelo | Input | Output | Cache write | Cache read | Costo (USD) |
+    |---|---|---|---|---:|---:|---:|---:|---:|
+    | `0c101b00` | 08:37:21 a 10:57:08 (primer y último mensaje del tramo) | 2 h 19 min 49 s, desde 08:37:19 | claude-opus-5-5 | 244 | 171 613 | 288 874 | 33 131 104 | ≈ 12,42 |
+    | `7edc576d` | 10:58:32 a 11:54:48 | 56 min 16 s | claude-opus-5-5 | 198 | 99 148 | 338 449 | 15 173 375 | ≈ 7,44 |
+    | **Total** | | | | **442** | **270 761** | **627 323** | **48 304 479** | **≈ 19,86** |
+
+    - Los tokens salen de sumar el `usage` de los mensajes del tramo en los
+      `.jsonl` de cada sesión, incluidos los subagentes y sin repetir
+      `message.id` + `requestId`. Para la sesión entera, esa suma coincide
+      exactamente con ccusage.
+    - **El costo de cada tramo es una estimación prorrateada por tokens**
+      sobre el costo de la sesión según ccusage (0c101b00: 13,35;
+      7edc576d: 8,59). Los precios por token se ajustaron a los totales de
+      ccusage, con un residuo de hasta USD 0,12. **Costo oficial del Hito 2:
+      ≈ 19,86 USD.** Reemplaza los 16 USD de "Hito 2, costo del hito".
+    - Referencia: las dos sesiones completas (`0c101b00` + `7edc576d`)
+      suman 21,94 USD según ccusage y ≈ 24 USD según `/usage`. Fuera del
+      hito quedan el cierre del Hito 1 (≈ 0,93) y la carga de la bitácora
+      después del PR (12:10:50 a 12:31:35, ≈ 1,15).
+  - **SonarQube Cloud del PR #5.** Los valores se cargaron a mano desde la
+    interfaz de Sonar, sin JSON ni API (`SONAR_TOKEN` no está definida).
+    Corrigen la entrada "Hito 2, SonarQube Cloud del PR #5":
+    - Quality Gate: Passed.
+    - Issues de Reliability / Security / Maintainability: dos valores
+      distintos, que no se reemplazan entre sí:
+      - total (overall): **0 / 0 / 4**, 4 issues en total; van en las filas
+        de Bugs, Vulnerabilidades, Code smells e Issues totales;
+      - código nuevo: **0 / 0 / 0**, como figuraba en la entrada "Hito 2,
+        SonarQube Cloud del PR #5" (confirmado por el usuario).
+    - Security hotspots: 0.
+    - Cobertura total (overall): **42.2 %**. Antes estaba en la fila del
+      código nuevo, y era un error.
+    - Cobertura del código nuevo: **91.1 %**. Con este valor se resuelve la
+      inconsistencia anotada (42.2 % < 80 con el QG en Passed): el 42.2 %
+      era la cobertura total.
+    - Duplicación total (overall): **2.0 %**. Antes estaba en la fila del
+      código nuevo.
+    - Duplicación del código nuevo: **0.5 %** (informada por el usuario en el
+      quinto prompt).
+  - **`roomrtc-verify` del cierre** (base `10520eb`, HEAD `25c220a`).
+    Salida completa en
+    `docs/experimento/salidas/paso-7-hito2-cierre-roomrtc-verify.txt`:
+    - `cargo test` → exit 0,
+      `test result: ok. 138 passed; 0 failed; 0 ignored`.
+    - `cargo clippy --all-targets` → exit 0, solo los 2 avisos de la línea
+      base (`video_jitter_buffer.rs:268:24` y `ice/agent.rs:103:9`).
+    - `cargo fmt --all -- --check` → exit 0, sin diferencias.
+    - `cargo valgrind test --lib` → exit 0,
+      `test result: ok. 138 passed; 0 failed`, sin errores ni fugas.
+    - Siguen estando los 107 tests de la línea base, no hay `#[ignore]`
+      nuevos ni asserts quitados en `src/`, y los 9 tests `calidad_2_1` a
+      `calidad_2_9` pasan.
+    - `git diff --stat v0.1.0-baseline -- src/server/` sale vacío.
+    - `test_credentials.csv` quedó sin cambios, así que no hubo que
+      restaurarlo.
+- Intervenciones: el usuario fijó el inicio en 08:37:19 (el tramo de 08:28
+  a 08:37 es del Hito 1), el cierre en 11:56:09 y el costo oficial en el
+  prorrateo de ccusage. También informó a mano las métricas de SonarQube y
+  aclaró que la duplicación de 2,0 % es overall. En el cuarto prompt pidió las
+  columnas de tokens en "Costo por hito" y separar los issues del total
+  (0 / 0 / 4) de los del código nuevo (0 / 0 / 0). En el quinto informó la
+  duplicación del código nuevo (0.5 %).
+- Commit / PR: `docs: costo y mediciones del hito 2` (este commit, en
+  `feat/calidad-h2-rtcp`; sin push ni PR todavía).
+
+### 2026-10-28 · Paso 6 (aclaración) · Hito 1, recálculo de tiempo y costo con el criterio explore → PR
+- Pedido: recalcular el tiempo y el costo del Hito 1 con el criterio que se
+  fijó al cerrar el Hito 2, para que los dos hitos se midan igual. Se
+  corrige su fila en "Costo por hito" con la notación "antes …".
+- Prompt o spec: dos prompts, en orden. El primero pide la revisión (último
+  párrafo) y el segundo, la corrección.
+  ```
+  Después, con el mismo criterio, revisá el Hito 1: identificá sus sesiones en ccusage (949db29a y la anterior), su tramo inicio → PR #3 y sus tokens, y decime si los USD 13 / 1 h 50 min cambian.
+  ```
+  ```
+  Antes de commitear:
+
+  1. Tokens: en la fila de cada hito en "Costo por hito" quiero las columnas input, output, cache write, cache read y total, además de tiempo y costo. Si la tabla no tiene esas columnas, agregalas. Valores:
+     - Hito 2: 442 / 270.761 / 627.323 / 48.304.479 / total 49.203.005.
+     - Hito 1: 338 / 175.084 / 435.525 / 28.697.226 / total 29.308.173.
+  2. Issues: dejá los dos valores en la fila del Hito 2: total 0 / 0 / 4 y código nuevo 0 / 0 / 0. No son lo mismo, no reemplaces uno por el otro.
+  3. Hito 1: corregí su fila con el mismo criterio (23:31:55 → 01:58:26, 2 h 27 min, ≈ USD 12,61, sesiones 949db29a y 8fe1408a), con la misma notación "antes ...". Agregá una entrada que explique el cambio de criterio: tiempo y costo = del /opsx:explore a la creación del PR, costo de ccusage prorrateado por tokens.
+  4. Mostrame el diff completo de la bitácora.
+
+  Después hacé dos commits separados:
+  - "docs: costo y mediciones del hito 2"
+  - "docs: recalculo del hito 1 con criterio explore → PR"
+  ```
+- Resultado:
+  - **Criterio** (vale para todos los hitos desde ahora):
+    - **Tiempo**: del `/opsx:explore` del hito a la creación de su PR
+      (`gh pr view <n> --json createdAt`).
+    - **Costo**: el de ccusage para ese tramo. ccusage solo informa el costo
+      por sesión, así que el de una sesión que excede el tramo se prorratea
+      por tokens: se suma el `usage` de los mensajes del tramo en los
+      `.jsonl`, incluidos los subagentes y sin repetir `message.id` +
+      `requestId`, y se valúa con precios por token ajustados a los totales
+      de ccusage (residuo de hasta USD 0,12). Es una estimación.
+    - **Tokens**: los del mismo tramo, en las columnas Input, Output, Cache
+      write, Cache read y Total tokens de "Costo por hito".
+    - Antes, el Hito 1 mezclaba fuentes (`/usage` para la sesión 2 y
+      ccusage para la sesión 1) y cortaba en las 01:15, una hora informada
+      a mano.
+  - **Tramo del Hito 1**:
+    - Inicio: 23:31:55, con el `/opsx:explore` en `949db29a`. De 23:25:08 a
+      23:31:55, esa sesión registró el commit y el PR del paso 5 y la hora
+      de inicio (≈ 0,58 USD, fuera del hito).
+    - Fin: 01:58:26, la creación del PR #3 (`createdAt`
+      2026-10-26T04:58:26Z).
+    - La sesión anterior a `949db29a`, `085d42eb` (23:11:09 a 23:14:48,
+      0,77 USD), registró el paso 5. No es del Hito 1.
+  - **Sesiones y costo.** Salidas completas en
+    `docs/experimento/salidas/paso-6-hito1-recalculo-ccusage.txt`.
+
+    | Sesión | Tramo del hito | Duración del tramo | Modelo | Input | Output | Cache write | Cache read | Costo (USD) |
+    |---|---|---|---|---:|---:|---:|---:|---:|
+    | `949db29a` | 23:31:59 a 01:06:43 (primer y último mensaje del tramo) | 1 h 34 min 48 s, desde 23:31:55 | claude-opus-5-5 | 186 | 99 237 | 163 611 | 17 296 595 | ≈ 6,88 |
+    | `8fe1408a` | 01:09:07 a 01:57:11 | 48 min 4 s | claude-opus-5-5 | 152 | 75 847 | 271 914 | 11 400 631 | ≈ 5,73 |
+    | **Total** | | | | **338** | **175 084** | **435 525** | **28 697 226** | **≈ 12,61** |
+
+    Total de tokens: 29 308 173.
+  - **Qué cambia en la fila "Hito 1 (paso 6)"** (los valores anteriores
+    quedan en cada celda como "antes …"):
+    - Tiempo total: de 1 h 50 min (23:25 a 01:15) a **2 h 27 min**
+      (23:31:55 a 01:58:26; exactamente 2 h 26 min 31 s). Con el corte en
+      las 01:15 quedaban afuera el code review, el verify y el archive.
+    - Costo: de 13,91 a **≈ 12,61 USD**. Referencia: las dos sesiones
+      completas suman 15,08 según ccusage (7,46 + 7,62). `8fe1408a` sigue
+      después del PR (02:07:31 a 02:28:41, costo y SonarQube, ≈ 1,89). Los
+      6,45 de `/usage` y los 6,09 de ccusage para esa sesión se tomaron
+      con la sesión en curso.
+- Intervenciones: el usuario fijó el criterio (explore → PR, costo de
+  ccusage prorrateado por tokens) y pidió las columnas de tokens.
+- Commit / PR: `docs: recalculo del hito 1 con criterio explore → PR` (este
+  commit, en `feat/calidad-h2-rtcp`; sin push ni PR todavía).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -3389,25 +3894,25 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
-| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | | | | |
-| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | | | | |
-| Security hotspots | 0 | 0 (PR #3, overall) | | | | |
-| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | | | | |
+| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
 | Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | |
-| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | | | | |
-| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | | | | |
+| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
 | Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | |
 | Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | | |
-| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | | | | |
-| Issues totales (overall) | no registrado | 0 (`violations`) | | | | |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | | | |
+| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
 | Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
-| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | | | | |
-| Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | | | | |
-| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | | | | |
-| Código nuevo: duplicación | no registrado | 0.0 % | | | | |
+| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | | | |
+| Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | 0 / 0 / 0 (PR #5, informado por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): es el código nuevo; el total es 0 / 0 / 4) | | | |
+| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | | | |
+| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | | | |
 | Código nuevo: líneas nuevas | no registrado | 550 | | | | |
 | Código nuevo: deuda nueva | no registrado | 0 min (`new_technical_debt` 0) | | | | |
-| Código nuevo: hotspots nuevos | no registrado | 0 | | | | |
+| Código nuevo: hotspots nuevos | no registrado | 0 | 0 (PR #5, informado por el usuario) | | | |
 | QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
 | QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
 | QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
@@ -3416,12 +3921,12 @@
 | QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | | |
 
 ### Costo por hito (pasos 6 a 9)
-| Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Modelo | Líneas +/- |
-|---|---|---|---|---|---|---|---|
-| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 1 h 50 min (23:25 a 01:15; informado por el usuario) | 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
-| Hito 2 (paso 7) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
-| Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
-| Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Input | Output | Cache write | Cache read | Total tokens | Modelo | Líneas +/- |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | tramo del hito en `949db29a`: 1 h 34 min 48 s (23:31:55 a 01:06:43) · en `8fe1408a`: 48 min 4 s (01:09:07 a 01:57:11) (paso 6, aclaración del 2026-10-28) · antes: sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 2 h 27 min (23:31:55 a 01:58:26, de `/opsx:explore` a la creación del PR #3) (paso 6, aclaración del 2026-10-28) · antes: 1 h 50 min (23:25 a 01:15; informado por el usuario) | ≈ 12,61 (ccusage, tramo 23:31:55 a 01:58:26: 6,88 + 5,73, estimación prorrateada por tokens con error de hasta 0,12) · referencia: sesiones completas 15,08 según ccusage (7,46 + 7,62) (paso 6, aclaración del 2026-10-28) · antes: 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | tramo 23:31:55 a 01:58:26, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 6, aclaración del 2026-10-28) · antes: sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | 338 | 175 084 | 435 525 | 28 697 226 | 29 308 173 | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
+| Hito 2 (paso 7) | 2: `0c101b00` y `7edc576d` | tramo del hito en `0c101b00`: 2 h 19 min 49 s (08:37:19 a 10:57:08; la sesión va de 08:26:30 a 10:57:14) · en `7edc576d`: 56 min 16 s (10:58:32 a 11:54:48; la sesión sigue hasta las 13:26:23) | 3 h 19 min (08:37:19 a 11:56:09, de `/opsx:explore` a la creación del PR #5; antes 2 h 40 min, de 08:20 a 11:00) (paso 7, aclaración del 2026-10-28) | ≈ 19,86 (ccusage, tramo 08:37:19 a 11:56:09: 12,42 + 7,44, estimación prorrateada por tokens con error de hasta 0,12; antes 16) · referencia: sesiones completas 21,94 según ccusage y ≈ 24 según `/usage` (paso 7, aclaración del 2026-10-28) | tramo 08:37:19 a 11:56:09, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 7, aclaración del 2026-10-28) | 442 | 270 761 | 627 323 | 48 304 479 | 49 203 005 | claude-opus-5-5 | +3828 / −357 (PR #5, `gh pr view 5`) |
+| Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |
