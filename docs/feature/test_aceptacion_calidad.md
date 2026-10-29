@@ -103,6 +103,30 @@ eventos_pendientes: tres CallQuality "Buena" seguidos de uno "Mala"
 
 ### Hito 4 — Integración y prueba manual
 
+**Background**
+```yaml
+lados: alice y bob en memoria (tests/calidad_integracion.rs), cada uno con su mapa de peers, su QualityPanel y su canal de eventos
+                                  # sin sockets, hilos, cámara ni tiempo real
+medio: solo video                 # los slots de audio quedan en "Sin datos", que no empeora el nivel (R1)
+ssrc_alice: 1111
+ssrc_bob: 2222
+rtp: un paquete de video cada 20 ms por lado
+reportes: SR y RR cada 1 s, pasados por to_bytes / from_bytes y procesados con process_rtcp
+retardo: 25 ms en cada sentido
+reloj: simulado, en pasos de 5 ms; el NTP sale del mismo reloj
+limites: los de producción
+```
+
+| #   | Given / When / Then |
+|-----|---------------------|
+| 4.1 | Dada una red sin pérdida, cuando alice y bob intercambian RTP y reportes durante varios ciclos de 1 s, entonces el indicador de los dos llega a "Buena" antes de t = 5 s y sigue en "Buena" a los 5 s, y el RTT del sentido de envío de alice vale 50 ms (± 1 ms). Test: `calidad_4_1_red_limpia_llega_a_buena` |
+| 4.2 | Dada una red que descarta 1 de cada 8 paquetes RTP de alice hacia bob (12,5 %), cuando intercambian RTP y reportes durante varios ciclos de 1 s, entonces la fila "Envío video" del detalle de alice y la fila "Recepción video" del de bob muestran "Mala". Cuando la red vuelve a estar limpia, cada una de esas filas sigue en "Mala" después de dos reportes "Buena" seguidos y pasa a "Buena" con el tercero. Test: `calidad_4_2_perdida_simulada_lleva_a_mala` |
+| 4.3 | Dados alice y bob en "Buena" por una red limpia, cuando bob deja de enviar RTP y reportes y alice sigue con sus ciclos, entonces 4,9 s después del último evento de calidad de alice su indicador conserva "Buena", y a los 5 s muestra "Sin datos". Test: `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s` |
+
+> 4.2 usa 12,5 % y no 10 %: con 90 de 100 recibidos, `fraction_lost` vale 25, que es 9,77 % y da "Regular" (R3, 1.13). Ver el design del change `call-quality-integration` (D4).
+
+**Prueba manual**
+
 - Dos procesos `cliente` reales con el `servidor` local, audio y video activos. Con `./test_network.sh clean` el indicador llega a "Buena" en menos de 5 s.
 - Con `./test_network.sh 4g-bad` (8 % de pérdida, 120 ms de delay) el indicador pasa a "Regular" o "Mala" en ambos clientes. Con `./test_network.sh extreme` pasa a "Mala". Al volver a `clean`, regresa a "Buena" después de 3 reportes. Consignar los valores observados y las limitaciones de la medición (por ejemplo, que en la interfaz loopback el delay se aplica en ambos sentidos).
 - Cortar la red de un cliente (o matar el proceso) durante la llamada: el otro muestra "Sin datos" a los 5 s. Llamada nueva: el indicador arranca en "Sin datos".

@@ -5204,6 +5204,89 @@
   la de proponer y la del explore). En `feat/calidad-h4-integracion`, sin
   push.
 
+### 2026-10-29 · Paso 9 · Hito 4, tests en rojo (tasks 1.1 a 1.5)
+- Pedido: hacer solo el grupo 1 del change (fase roja): los stubs de
+  `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`, `tests/calidad_integracion.rs`
+  con `calidad_4_1` a `calidad_4_3`, los criterios 4.1 a 4.3 en
+  `test_aceptacion_calidad.md` y el grep de la task 1.4, con los 160 tests
+  de la lib en verde.
+- Prompt o spec: dos prompts, en orden.
+  ```
+  /opsx:apply call-quality-integration
+  Hacé solo el grupo 1 (fase roja): los stubs de rtcp_rr, rtcp_sr y rtcp_outputs que devuelven vectores vacíos, tests/calidad_integracion.rs con calidad_4_1 a calidad_4_3, el criterio 4.1 a 4.3 en test_aceptacion_calidad.md (task 1.3) y el grep de la 1.4. Los 160 tests de la lib tienen que seguir en verde. Corré cargo test --test calidad_integracion y mostrame cuáles fallan y por qué. Después pará.
+  ```
+  ```
+  Registrá en la bitácora la etapa tests en rojo (los 3 fallos, por qué fallan y los tres ajustes que hiciste). Restaurá test_credentials.csv si hace falta y commiteá:
+  git add src tests openspec docs && git commit -m "test: tests de integración del hito 4 (en rojo)"
+  Mostrame git log --oneline -3.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (tasks 1.1 a 1.5,
+  design.md D2, D3 y D5).
+- Resultado:
+  - **1.1**: `.claude/fase-roja` creado. `git check-ignore -v` →
+    `.gitignore:27:.claude/fase-roja`. Queda hasta la task 2.3.
+  - **1.2**: en `src/client/thread.rs`, después de `reception_report`, los
+    stubs `rtcp_rr` (`(Vec::new(), None, Vec::new())`), `rtcp_sr` (`None`),
+    el enum `RtcpOutput { Event, Packet }` y `rtcp_outputs`
+    (`Vec::new()`), con los parámetros con `_`. `rtcp_sender_thread` sin
+    cambios. `cargo test --lib` → `160 passed; 0 failed`.
+  - **1.3**: en el Hito 4 de `docs/feature/test_aceptacion_calidad.md`, un
+    Background (alice y bob en memoria, solo video, SSRC 1111 y 2222, RTP
+    cada 20 ms, reportes cada 1 s por bytes, retardo de 25 ms, reloj
+    simulado en pasos de 5 ms, umbrales de producción), la tabla de 4.1 a
+    4.3 (cada criterio nombra su test; `grep -c "calidad_4_[123]_"` → 3),
+    una nota sobre el 12,5 % en vez del 10 % y el título "**Prueba manual**"
+    antes de la lista existente, que no cambió.
+  - **1.4**: `tests/calidad_integracion.rs`, el primer archivo de `tests/`.
+    Arnés de D3: `Lado` (mapa de peers, `LocalRtcpStats`, `QualityPanel`,
+    canal propio, `primera_buena`, `ultimo_evento`, la última muestra de
+    envío y las muestras por fila con `classify`), `Red` (retardo,
+    descarte 1 de n, corte), la cola de paquetes en vuelo, `ntp`/`compacto`
+    y `Llamada::avanzar_hasta` en pasos de 5 ms. Los reportes se arman con
+    `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`, viajan como bytes y se parsean
+    con `SrPacket::from_bytes` / `RrPacket::from_bytes`; los eventos llegan
+    al panel por `drain_engine_events`. Grep de la regla 4 sobre el archivo
+    (comentarios incluidos) → sin coincidencias.
+  - **1.5**: salida en
+    `docs/experimento/salidas/paso-9-hito4-fase-roja.txt`.
+    - `cargo test --test calidad_integracion -- --list` → 3 tests.
+    - `cargo test --test calidad_integracion` →
+      `test result: FAILED. 0 passed; 3 failed` (exit 101). Los tres fallan
+      en su aserción de nivel, ninguno por un panic del arnés:
+
+      | Test | Aserción | Obtenido | Esperado |
+      |---|---|---|---|
+      | `calidad_4_1_red_limpia_llega_a_buena` | `alice.panel.level(5 s)` ("alice a los 5 s") | `SinDatos` | `Buena` |
+      | `calidad_4_2_perdida_simulada_lleva_a_mala` | fila "Envío video" de alice a los 5 s | `"Sin datos"` | `"Mala"` |
+      | `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s` | condición previa `alice.panel.level(3 s)`, antes del corte | `SinDatos` | `Buena` |
+
+    - **Por qué fallan**: con los stubs, `rtcp_rr`, `rtcp_sr` y
+      `rtcp_outputs` no devuelven nada, así que ningún lado manda SR ni RR
+      ni emite eventos de recepción, y los paneles se quedan en "Sin
+      datos". El RTP sí viaja y llena `remote_stats`, pero el nivel solo
+      cambia con los reportes.
+    - `cargo test -- --skip calidad_4_` → lib `160 passed; 0 failed`;
+      `calidad_integracion` `3 filtered out`.
+  - `cargo fmt --all -- --check` → exit 0. `cargo clippy --all-targets` →
+    solo los 2 avisos de la línea base (`for_kv_map`, `unnecessary_sort_by`).
+  - **Ajustes hechos en la etapa:**
+    1. `RtcpOutput` quedó sin `#[derive(Debug)]`: el primer
+       `cargo test --lib` falló con
+       ``error[E0277]: `rtc_engine::EngineEvent` doesn't implement `std::fmt::Debug` ``,
+       y agregarlo exigía tocar `rtc_engine.rs`, que no está en el plan.
+    2. Un comentario del arnés decía "se parsea sin `Logger`" y el grep de
+       la task 1.4 lo marcaba (línea 329); se reescribió sin esa palabra.
+    3. `cargo clippy --all-targets` dio 3 avisos nuevos en el test
+       (`manual implementation of .is_multiple_of()` ×2 y
+       ``using `clone` on type `QualitySample` which implements the `Copy` trait``):
+       se pasó a `is_multiple_of` y se quitó el `.clone()`. Después, solo
+       los 2 de la línea base.
+  - `test_credentials.csv` apareció modificado por los tests y se restauró
+    con `git checkout`.
+- Intervenciones: ninguna. El usuario acotó la etapa al grupo 1.
+- Commit / PR: `test: tests de integración del hito 4 (en rojo)` (este
+  commit, en `feat/calidad-h4-integracion`; sin push).
+
 ## Mediciones
 
 ### Línea base local (paso 2)

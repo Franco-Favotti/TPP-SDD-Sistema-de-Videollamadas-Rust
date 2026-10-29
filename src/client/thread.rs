@@ -642,6 +642,44 @@ pub fn reception_report(
     (blocks, events)
 }
 
+/// Bloques de reporte, RR (si hay bloques) y eventos de calidad de sentido recepción de un peer.
+pub fn rtcp_rr(
+    _peer: &mut PeerInfo,
+    _local_ssrc: u32,
+    _now: Duration,
+) -> (
+    Vec<ReceptionReportBlock>,
+    Option<RtcpPacket>,
+    Vec<EngineEvent>,
+) {
+    (Vec::new(), None, Vec::new())
+}
+
+/// SR con los bloques del RR, si somos emisores (`packets_sent > 0`).
+pub fn rtcp_sr(
+    _local_ssrc: u32,
+    _blocks: Vec<ReceptionReportBlock>,
+    _local: &LocalRtcpStats,
+    _ntp: u64,
+) -> Option<RtcpPacket> {
+    None
+}
+
+/// Lo que `rtcp_sender_thread` envía por un peer: un evento a la UI o un paquete al par.
+pub enum RtcpOutput {
+    Event(EngineEvent),
+    Packet(RtcpPacket),
+}
+
+/// Lo que se envía por un peer, en orden: los eventos, después el RR y después el SR.
+pub fn rtcp_outputs(
+    _events: Vec<EngineEvent>,
+    _rr: Option<RtcpPacket>,
+    _sr: Option<RtcpPacket>,
+) -> Vec<RtcpOutput> {
+    Vec::new()
+}
+
 pub fn rtcp_handler_thread(
     rtcp_rx: Receiver<(SocketAddr, Vec<u8>)>,
     peer_state: SharedPeerState,

@@ -2,16 +2,16 @@
 
 ## 1. Tests de aceptación del Hito 4 (fase roja)
 
-- [ ] 1.1 Crear `.claude/fase-roja` para que el hook `Stop` saltee los tests `calidad_` mientras fallan, y verificar con `git check-ignore -v .claude/fase-roja` que está ignorado.
-- [ ] 1.2 Andamiaje sin cambio de comportamiento, para que el test de integración compile (design.md D2):
+- [x] 1.1 Crear `.claude/fase-roja` para que el hook `Stop` saltee los tests `calidad_` mientras fallan, y verificar con `git check-ignore -v .claude/fase-roja` que está ignorado.
+- [x] 1.2 Andamiaje sin cambio de comportamiento, para que el test de integración compile (design.md D2):
   - En `src/client/thread.rs`, `rtcp_rr`, `rtcp_sr`, `RtcpOutput` y `rtcp_outputs` con las firmas de D1, como stubs: `(Vec::new(), None, Vec::new())`, `None` y `Vec::new()`, con los parámetros con `_`.
   - `rtcp_sender_thread` no cambia todavía. Nada de `unwrap` ni `expect`.
   - Verificar que `cargo test` da 160 pasan y 0 fallan, y que `cargo clippy --all-targets` muestra solo los 2 avisos de la línea base.
-- [ ] 1.3 Agregar a `docs/feature/test_aceptacion_calidad.md`, en el Hito 4, un Background (alice y bob en memoria, solo video con SSRC 1111 y 2222, retardo de 25 ms, reportes cada 1 s, reloj simulado, umbrales de producción) y la tabla Given/When/Then de los criterios 4.1 a 4.3, con los textos de los escenarios de `specs/call-quality/spec.md`: 4.1 llega a "Buena" antes de t = 5 s y sigue a los 5 s; 4.2 con la fila "Envío video" de alice y la fila "Recepción video" de bob en "Mala", y la vuelta a "Buena" al tercer reporte "Buena" seguido con la red limpia. Verificar que los tres criterios nombran los tests `calidad_4_1` a `calidad_4_3`.
-- [ ] 1.4 Crear `tests/calidad_integracion.rs` con el arnés de D3 (`Lado`, `Red`, la cola de paquetes, `ntp`/`compacto`, el paso de 5 ms, `primera_buena` y el registro por fila con `classify`) y los tests de D5, con los nombres exactos de los escenarios: `calidad_4_1_red_limpia_llega_a_buena`, `calidad_4_2_perdida_simulada_lleva_a_mala` y `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s`.
+- [x] 1.3 Agregar a `docs/feature/test_aceptacion_calidad.md`, en el Hito 4, un Background (alice y bob en memoria, solo video con SSRC 1111 y 2222, retardo de 25 ms, reportes cada 1 s, reloj simulado, umbrales de producción) y la tabla Given/When/Then de los criterios 4.1 a 4.3, con los textos de los escenarios de `specs/call-quality/spec.md`: 4.1 llega a "Buena" antes de t = 5 s y sigue a los 5 s; 4.2 con la fila "Envío video" de alice y la fila "Recepción video" de bob en "Mala", y la vuelta a "Buena" al tercer reporte "Buena" seguido con la red limpia. Verificar que los tres criterios nombran los tests `calidad_4_1` a `calidad_4_3`.
+- [x] 1.4 Crear `tests/calidad_integracion.rs` con el arnés de D3 (`Lado`, `Red`, la cola de paquetes, `ntp`/`compacto`, el paso de 5 ms, `primera_buena` y el registro por fila con `classify`) y los tests de D5, con los nombres exactos de los escenarios: `calidad_4_1_red_limpia_llega_a_buena`, `calidad_4_2_perdida_simulada_lleva_a_mala` y `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s`.
   - Los reportes se arman con `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`. SR y RR pasan por `to_bytes` y `SrPacket::from_bytes` / `RrPacket::from_bytes`; los eventos llegan al panel por `drain_engine_events`.
   - Verificar que en el archivo, comentarios incluidos, no aparece `UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`, `thread::sleep`, `Instant::now`, `SystemTime::now`, `Config::load`, `client.config` ni `Logger`.
-- [ ] 1.5 Registrar la fase roja:
+- [x] 1.5 Registrar la fase roja:
   - `cargo test --test calidad_integracion` lista 3 tests y los 3 fallan en su aserción de nivel ("Sin datos" en vez del esperado), no por un panic del arnés.
   - `cargo test -- --skip calidad_4_` da 160 pasan en la lib.
   - Guardar la salida en `docs/experimento/salidas/paso-9-hito4-fase-roja.txt`.

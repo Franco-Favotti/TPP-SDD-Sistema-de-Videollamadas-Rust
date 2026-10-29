@@ -1,0 +1,60 @@
+# 2026-10-29 20:53:25 -0300 · HEAD 84bf0f8 + stubs de rtcp_rr/rtcp_sr/rtcp_outputs y tests/calidad_integracion.rs (sin commitear)
+
+## cargo test --test calidad_integracion -- --list
+calidad_4_1_red_limpia_llega_a_buena: test
+calidad_4_2_perdida_simulada_lleva_a_mala: test
+calidad_4_3_reportes_cortados_sin_datos_a_los_5_s: test
+3 tests, 0 benchmarks
+
+## cargo test --test calidad_integracion
+
+running 3 tests
+test calidad_4_1_red_limpia_llega_a_buena ... FAILED
+test calidad_4_3_reportes_cortados_sin_datos_a_los_5_s ... FAILED
+test calidad_4_2_perdida_simulada_lleva_a_mala ... FAILED
+
+failures:
+
+---- calidad_4_1_red_limpia_llega_a_buena stdout ----
+
+thread 'calidad_4_1_red_limpia_llega_a_buena' (28913) panicked at tests/calidad_integracion.rs:392:5:
+assertion `left == right` failed: alice a los 5 s
+  left: SinDatos
+ right: Buena
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- calidad_4_3_reportes_cortados_sin_datos_a_los_5_s stdout ----
+
+thread 'calidad_4_3_reportes_cortados_sin_datos_a_los_5_s' (28915) panicked at tests/calidad_integracion.rs:437:5:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- calidad_4_2_perdida_simulada_lleva_a_mala stdout ----
+
+thread 'calidad_4_2_perdida_simulada_lleva_a_mala' (28914) panicked at tests/calidad_integracion.rs:419:5:
+assertion `left == right` failed
+  left: "Sin datos"
+ right: "Mala"
+
+
+failures:
+    calidad_4_1_red_limpia_llega_a_buena
+    calidad_4_2_perdida_simulada_lleva_a_mala
+    calidad_4_3_reportes_cortados_sin_datos_a_los_5_s
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test calidad_integracion`
+exit=101
+
+## cargo test -- --skip calidad_4_
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-14d69bc05b24bcfe)
+test result: ok. 160 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+     Running unittests src/main.rs (target/debug/deps/cliente-61878af6dadc4477)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main_servidor.rs (target/debug/deps/servidor-eed46e0326baf167)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/calidad_integracion.rs (target/debug/deps/calidad_integracion-7a6dbb4b1cd82cb2)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
