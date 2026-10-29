@@ -152,6 +152,11 @@ pub fn drain_engine_events(rx: &Receiver<EngineEvent>, panel: &mut QualityPanel,
   - `Bye(ssrc)` llama a `on_bye(ssrc)`.
   - `CallQuality(ev)` llama a `panel.on_event(&ev, now)`.
   - `RtcpStats` se descarta.
+- `RtcpStats` sigue en el canal aunque la UI ya no lo use: el escenario 2.7 de `call-quality`
+  exige que el motor lo emita (un RR completo con jitter fuera de rango emite su `RtcpStats` y
+  ningún `CallQuality`), y quitarlo cambiaría `thread.rs`, que este change no toca. El costo es
+  un evento por reporte por segundo que la UI descarta (hallazgo 6 del code review). Es
+  candidato a sacarse más adelante, en un change que modifique ese escenario.
 - `VideoScreen::process_engine_events` le pasa un closure con los efectos de hoy, sin cambios:
   el log `[VideoScreen] Recibido BYE de {ssrc}`, el estado `Peer {ssrc} finalizó la llamada`,
   `close_requested = true`, `stop_camera()` y `request_repaint()`. Así se mantiene un log por
@@ -286,6 +291,22 @@ sentido y por medio (D6 del Hito 2, D1 de este change), y el nivel del sentido e
 dos medios. Para cada tracker, la histéresis y el "Sin datos" siguen exactamente esas reglas, así
 que no hay cambio de comportamiento observable para un sentido con un solo medio activo. Por
 decisión de la revisión del change, esos requisitos no se modifican en este delta.
+
+### D10. Ajustes del code review
+
+```
+// src/client/ui/video_screen.rs
+pub struct CallChannels { pub ui: UiReceivers, pub events: Receiver<EngineEvent>,
+                          pub sctp_events: Receiver<SctpEvent> }
+VideoScreen::new(peer_state, camera_controller, channels: CallChannels, engine, logger, thresholds)
+```
+
+- Con los umbrales, `VideoScreen::new` llegaba a 8 parámetros y `clippy::too_many_arguments`
+  sumaba un aviso a la línea base. Se agrupan los tres receptores que devuelve
+  `CallSession::new` para cada llamada; los umbrales siguen siendo un parámetro propio. No se
+  usa `#[allow]`.
+- El helper `frame` de D7 dibuja en el orden de `VideoScreen::update`: primero `show_detail` y
+  después el `CentralPanel` con `show_header` y `draw_controls`.
 
 ## Risks / Trade-offs
 

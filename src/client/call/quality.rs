@@ -672,4 +672,57 @@ mod tests {
             Err(QualityError::UmbralInvalido("quality_loss_good_pct"))
         );
     }
+
+    #[test]
+    fn validate_rechaza_umbral_mala_no_finito() {
+        let jitter_infinito = QualityThresholds {
+            jitter_ms: [30.0, f64::INFINITY],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            jitter_infinito.validate(),
+            Err(QualityError::UmbralInvalido("quality_jitter_bad_ms"))
+        );
+
+        let rtt_nan = QualityThresholds {
+            rtt_ms: [150.0, f64::NAN],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            rtt_nan.validate(),
+            Err(QualityError::UmbralInvalido("quality_rtt_bad_ms"))
+        );
+
+        // Buena igual a mala se acepta: no hay banda "Regular", pero los límites siguen definidos.
+        let iguales = QualityThresholds {
+            loss_pct: [5.0, 5.0],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(iguales.validate(), Ok(()));
+    }
+
+    #[test]
+    fn from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos() {
+        for (texto, clave) in [
+            (
+                "quality_hysteresis_reports: -1\n",
+                "quality_hysteresis_reports",
+            ),
+            ("quality_stale_secs: -2\n", "quality_stale_secs"),
+        ] {
+            assert_eq!(
+                QualityThresholds::from_config(&Config::parse(texto)),
+                Err(QualityError::UmbralInvalido(clave)),
+                "{texto:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn from_config_rechaza_umbral_no_numerico() {
+        assert_eq!(
+            QualityThresholds::from_config(&Config::parse("quality_rtt_good_ms: true\n")),
+            Err(QualityError::UmbralInvalido("quality_rtt_good_ms"))
+        );
+    }
 }

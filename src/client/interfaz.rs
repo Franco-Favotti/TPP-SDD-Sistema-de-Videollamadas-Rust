@@ -13,7 +13,7 @@ use crate::client::ui::{
     register_screen::{RegisterAction, RegisterScreen},
     start_screen::{StartAction, StartScreen},
     user_list_screen::{CallAction, UserListScreen},
-    video_screen::VideoScreen,
+    video_screen::{CallChannels, VideoScreen},
 };
 use crate::config_loader::Config;
 use crate::logger::Logger;
@@ -114,9 +114,11 @@ impl GuiApp {
         self.video_screen = Some(VideoScreen::new(
             call.peer_state.clone(),
             self.camera_controller.clone(),
-            ui_receivers,
-            event_rx,
-            sctp_event_rx,
+            CallChannels {
+                ui: ui_receivers,
+                events: event_rx,
+                sctp_events: sctp_event_rx,
+            },
             call.engine.clone(),
             self.logger.clone(),
             self.quality_thresholds.clone(),

@@ -166,11 +166,12 @@ impl QualityPanel {
 
 /// Dibuja la fila del título con el indicador a la derecha; al pulsarlo abre o cierra el detalle.
 pub fn show_header(ui: &mut egui::Ui, panel: &mut QualityPanel, now: Duration) {
-    let view = panel.view(now);
+    let level = panel.level(now);
     ui.horizontal(|ui| {
         ui.heading("Bogosoft - Videollamada");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let badge = egui::RichText::new(format!("● {}", view.label)).color(view.color);
+            let badge =
+                egui::RichText::new(format!("● {}", level_label(level))).color(level_color(level));
             if ui.button(badge).clicked() {
                 panel.toggle_detail();
             }
@@ -226,8 +227,8 @@ pub fn drain_engine_events(
 mod tests {
     use super::*;
     use crate::client::call::quality::{loss_percent, QualitySample};
-    use crate::client::call::rtc_engine::{QualityDirection, RtcpMediaKind};
-    use crate::client::ui::video_screen::{draw_controls, ControlsState};
+    use crate::client::call::rtc_engine::{QualityDirection, RtcpMediaKind, RtcpSource, RtcpStats};
+    use crate::client::ui::video_screen::{draw_controls, ControlAction, ControlsState};
     use std::sync::mpsc;
 
     fn secs(s: u64) -> Duration {
@@ -290,38 +291,86 @@ mod tests {
         }
     }
 
-    /// Dibuja la cabecera, los controles y el detalle en un `Context` sin ventana y devuelve los
-    /// textos del último frame. Corre dos frames: en el primero egui mide las `Window` nuevas.
-    fn render(panel: &mut QualityPanel, now: Duration) -> Vec<Texto> {
-        let ctx = egui::Context::default();
-        let controles = ControlsState {
-            is_muted: false,
-            sctp_ready: false,
+    /// Corre un frame sin ventana con `events` como entrada, en el orden de `VideoScreen::update`:
+    /// el detalle y después la cabecera y los controles. Devuelve los textos dibujados y el botón
+    /// de control pulsado.
+    fn frame(
+        ctx: &egui::Context,
+        panel: &mut QualityPanel,
+        now: Duration,
+        controles: &ControlsState,
+        events: Vec<egui::Event>,
+    ) -> (Vec<Texto>, Option<ControlAction>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024.0, 768.0),
+            )),
+            events,
+            ..Default::default()
         };
-        let mut salida = None;
-        for _ in 0..2 {
-            let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1024.0, 768.0),
-                )),
-                ..Default::default()
-            };
-            salida = Some(ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    show_header(ui, panel, now);
-                    draw_controls(ui, &controles);
-                });
-                show_detail(ctx, panel, now);
-            }));
-        }
+        let mut accion = None;
+        let salida = ctx.run(input, |ctx| {
+            show_detail(ctx, panel, now);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                show_header(ui, panel, now);
+                accion = draw_controls(ui, controles);
+            });
+        });
         let mut textos = Vec::new();
-        if let Some(salida) = salida {
-            for clipped in &salida.shapes {
-                juntar_textos(&clipped.shape, &mut textos);
-            }
+        for clipped in &salida.shapes {
+            juntar_textos(&clipped.shape, &mut textos);
         }
-        textos
+        (textos, accion)
+    }
+
+    /// Dibuja la cabecera, los controles y el detalle y devuelve los textos del último frame.
+    /// Corre dos frames: en el primero egui mide las `Window` nuevas.
+    fn render(panel: &mut QualityPanel, now: Duration) -> Vec<Texto> {
+        render_con(panel, now, &controles(false, false))
+    }
+
+    fn controles(is_muted: bool, sctp_ready: bool) -> ControlsState {
+        ControlsState {
+            is_muted,
+            sctp_ready,
+        }
+    }
+
+    fn render_con(
+        panel: &mut QualityPanel,
+        now: Duration,
+        controles: &ControlsState,
+    ) -> Vec<Texto> {
+        let ctx = egui::Context::default();
+        frame(&ctx, panel, now, controles, Vec::new());
+        frame(&ctx, panel, now, controles, Vec::new()).0
+    }
+
+    /// Simula un clic sobre el texto `texto`: lo ubica, aprieta y suelta el botón primario.
+    /// Devuelve el botón de control pulsado en el frame en que se suelta.
+    fn pulsar(
+        ctx: &egui::Context,
+        panel: &mut QualityPanel,
+        controles: &ControlsState,
+        texto: &str,
+    ) -> Option<ControlAction> {
+        let (textos, _) = frame(ctx, panel, secs(0), controles, Vec::new());
+        let pos = rect_de(&textos, texto).center();
+        let boton = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            ctx,
+            panel,
+            secs(0),
+            controles,
+            vec![egui::Event::PointerMoved(pos), boton(true)],
+        );
+        frame(ctx, panel, secs(0), controles, vec![boton(false)]).1
     }
 
     fn contiene(textos: &[Texto], buscado: &str) -> bool {
@@ -521,5 +570,164 @@ mod tests {
 
         assert_eq!(byes, vec![1, 2]);
         assert_eq!(panel.level(secs(0)), QualityLevel::Buena);
+    }
+
+    fn valores(loss: &str, jitter: &str, rtt: &str) -> Option<[String; 3]> {
+        Some([loss.to_string(), jitter.to_string(), rtt.to_string()])
+    }
+
+    #[test]
+    fn panel_combina_los_cuatro_slots_y_ubica_cada_fila() {
+        let mut panel = QualityPanel::default();
+        let eventos = [
+            (
+                QualityDirection::Envio,
+                RtcpMediaKind::Video,
+                1.0,
+                Some(100.0),
+            ),
+            (
+                QualityDirection::Envio,
+                RtcpMediaKind::Audio,
+                5.0,
+                Some(100.0),
+            ),
+            (
+                QualityDirection::Recepcion,
+                RtcpMediaKind::Video,
+                20.0,
+                None,
+            ),
+        ];
+        // Recepción de audio queda sin eventos.
+        for (direction, media, loss, rtt) in eventos {
+            panel.on_event(&evento(direction, media, loss, 20.0, rtt), secs(0));
+        }
+
+        // El nivel de la llamada es el peor de los slots con datos (R1).
+        assert_eq!(panel.level(secs(0)), QualityLevel::Mala);
+        let view = panel.view(secs(0));
+        assert_eq!((view.label, view.color), ("Mala", Color32::RED));
+
+        let esperadas = [
+            (
+                "Envío video",
+                "Buena",
+                Color32::GREEN,
+                valores("Pérdida 1,0 %", "Jitter 20 ms", "RTT 100 ms"),
+            ),
+            (
+                "Envío audio",
+                "Regular",
+                Color32::YELLOW,
+                valores("Pérdida 5,0 %", "Jitter 20 ms", "RTT 100 ms"),
+            ),
+            (
+                "Recepción video",
+                "Mala",
+                Color32::RED,
+                valores("Pérdida 20,0 %", "Jitter 20 ms", "RTT —"),
+            ),
+            ("Recepción audio", "Sin datos", Color32::GRAY, None),
+        ];
+        assert_eq!(view.rows.len(), esperadas.len());
+        for (fila, (title, level_label, color, values)) in view.rows.iter().zip(esperadas) {
+            assert_eq!(fila.title, title);
+            assert_eq!(fila.level_label, level_label, "{title}");
+            assert_eq!(fila.color, color, "{title}");
+            assert_eq!(fila.values, values, "{title}");
+        }
+
+        // El slot vacío no lleva la llamada a "Sin datos": con el resto en "Buena", es "Buena".
+        let mut sin_recepcion_audio = QualityPanel::default();
+        for (direction, media) in [
+            (QualityDirection::Envio, RtcpMediaKind::Video),
+            (QualityDirection::Envio, RtcpMediaKind::Audio),
+            (QualityDirection::Recepcion, RtcpMediaKind::Video),
+        ] {
+            sin_recepcion_audio.on_event(&evento(direction, media, 1.0, 20.0, None), secs(0));
+        }
+        assert_eq!(sin_recepcion_audio.level(secs(0)), QualityLevel::Buena);
+
+        // Vencido el tiempo sin datos, ninguna fila muestra sus últimos valores.
+        let vencida = panel.view(secs(5));
+        assert_eq!(vencida.label, "Sin datos");
+        for fila in &vencida.rows {
+            assert_eq!(fila.level_label, "Sin datos", "{}", fila.title);
+            assert_eq!(fila.values, None, "{}", fila.title);
+        }
+    }
+
+    #[test]
+    fn drain_descarta_rtcp_stats() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(EngineEvent::RtcpStats(RtcpStats {
+            fraction_lost: 26,
+            cumulative_lost: 5,
+            highest_seq: 900,
+            jitter_ms: 45.0,
+            source: RtcpSource::Rr,
+            media: RtcpMediaKind::Video,
+        }))
+        .expect("canal abierto");
+
+        let mut panel = QualityPanel::default();
+        let mut byes = Vec::new();
+        drain_engine_events(&rx, &mut panel, secs(0), |ssrc| byes.push(ssrc));
+
+        assert!(byes.is_empty());
+        assert_eq!(panel.level(secs(0)), QualityLevel::SinDatos);
+        assert!(rx.try_recv().is_err(), "quedaron eventos sin procesar");
+    }
+
+    #[test]
+    fn draw_controls_con_sctp_listo_y_muteado() {
+        let textos = render_con(
+            &mut QualityPanel::default(),
+            secs(0),
+            &controles(true, true),
+        );
+
+        assert!(contiene(&textos, "Unmute"));
+        assert!(contiene(&textos, "📎 Enviar archivo"));
+        assert!(!contiene(&textos, "Mute"));
+        assert!(!contiene(&textos, "⏳ Esperando conexión..."));
+    }
+
+    #[test]
+    fn draw_controls_devuelve_el_boton_pulsado() {
+        let controles = controles(false, true);
+        for (texto, esperada) in [
+            ("Camara ON", ControlAction::CameraOn),
+            ("Camara OFF", ControlAction::CameraOff),
+            ("Mute", ControlAction::ToggleMute),
+            ("📎 Enviar archivo", ControlAction::SendFile),
+            ("Finalizar llamada", ControlAction::EndCall),
+        ] {
+            let ctx = egui::Context::default();
+            let mut panel = QualityPanel::default();
+            assert_eq!(
+                frame(&ctx, &mut panel, secs(0), &controles, Vec::new()).1,
+                None,
+                "sin clic no hay acción"
+            );
+            assert_eq!(
+                pulsar(&ctx, &mut panel, &controles, texto),
+                Some(esperada),
+                "{texto}"
+            );
+        }
+    }
+
+    #[test]
+    fn clic_en_el_indicador_abre_y_cierra_el_detalle() {
+        let controles = controles(false, false);
+        let ctx = egui::Context::default();
+        let mut panel = QualityPanel::default();
+
+        assert_eq!(pulsar(&ctx, &mut panel, &controles, "● Sin datos"), None);
+        assert!(panel.detail_open());
+        pulsar(&ctx, &mut panel, &controles, "● Sin datos");
+        assert!(!panel.detail_open());
     }
 }

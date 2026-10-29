@@ -1,5 +1,5 @@
 use crate::client::call::quality::QualityThresholds;
-use crate::client::call::rtc_engine::{EngineEvent, RtcEngine};
+use crate::client::call::rtc_engine::{EngineEvent, RtcEngine, UiReceivers};
 use crate::client::camera::{CameraController, RgbFrame};
 use crate::client::peer::SharedPeerState;
 use crate::client::sctp_channel::SctpEvent;
@@ -58,6 +58,13 @@ struct FileTransferProgress {
     filename: String,
     bytes_received: u64,
     total_bytes: u64,
+}
+
+/// Canales que `CallSession::new` crea para cada llamada y que consume la pantalla de video.
+pub struct CallChannels {
+    pub ui: UiReceivers,
+    pub events: Receiver<EngineEvent>,
+    pub sctp_events: Receiver<SctpEvent>,
 }
 
 /// Estado que necesita la fila de controles para dibujarse.
@@ -127,9 +134,7 @@ impl VideoScreen {
     pub fn new(
         peer_state: SharedPeerState,
         camera_controller: Arc<CameraController>,
-        ui_receivers: crate::client::call::rtc_engine::UiReceivers,
-        event_rx: Receiver<EngineEvent>,
-        sctp_event_rx: Receiver<SctpEvent>,
+        channels: CallChannels,
         engine: Arc<RtcEngine>,
         logger: Logger,
         thresholds: QualityThresholds,
@@ -139,13 +144,13 @@ impl VideoScreen {
             camera_controller,
             status: "Transmisión activa".into(),
 
-            local_rx: ui_receivers.local_rx,
-            remote_rx: ui_receivers.remote_rx,
+            local_rx: channels.ui.local_rx,
+            remote_rx: channels.ui.remote_rx,
             local_texture: None,
             remote_texture: None,
 
-            event_rx,
-            sctp_event_rx,
+            event_rx: channels.events,
+            sctp_event_rx: channels.sctp_events,
             last_notification: None,
 
             engine: engine.clone(),

@@ -119,4 +119,22 @@ mod tests {
         assert!(config.get_value("falta").is_none());
         assert_eq!(config.get_int("falta", 7), 7);
     }
+
+    #[test]
+    fn config_load_lee_el_archivo_y_tolera_que_falte() {
+        let path =
+            std::env::temp_dir().join(format!("roomrtc_config_load_{}.config", std::process::id()));
+        std::fs::write(&path, "video_fps: 25\nquality_stale_secs: 7\n")
+            .expect("se puede escribir en el directorio temporal");
+        let config = Config::load(path.to_str().expect("ruta temporal en UTF-8"));
+        std::fs::remove_file(&path).expect("se puede borrar el archivo temporal");
+
+        assert_eq!(config.get_int("video_fps", 0), 25);
+        assert_eq!(config.get_int("quality_stale_secs", 0), 7);
+
+        // Un archivo que no existe da una config vacía: cada getter usa su default.
+        let faltante = Config::load(path.to_str().expect("ruta temporal en UTF-8"));
+        assert!(faltante.get_value("video_fps").is_none());
+        assert_eq!(faltante.get_int("video_fps", 30), 30);
+    }
 }

@@ -63,6 +63,33 @@
   - `calidad_1_12` no cambió (`git diff` sobre su cuerpo vacío).
 - [x] 3.4 Verificar que `cargo valgrind test --lib` termina sin errores ni fugas y que `openspec validate call-quality-ui --strict` pasa.
 
+## 4. Cobertura del código nuevo (warning 1 del `/opsx:verify`)
+
+- [ ] 4.1 Agregar tests de soporte, sin el prefijo `calidad_`, para las líneas nuevas que se pueden testear.
+  - En `quality_panel.rs`:
+    - `panel_combina_los_cuatro_slots_y_ubica_cada_fila`: un evento en cada slot (salvo recepción de audio), con niveles "Buena", "Regular" y "Mala". Verifica el nivel combinado y el título, nivel, color y valores de cada fila (R1, D6).
+    - `drain_descarta_rtcp_stats`.
+    - `draw_controls_con_sctp_listo_y_muteado`: muestra "Unmute" y "📎 Enviar archivo".
+    - `draw_controls_devuelve_el_boton_pulsado` y `clic_en_el_indicador_abre_y_cierra_el_detalle`, con clics simulados por eventos de puntero en `RawInput`.
+  - En `quality.rs`:
+    - `validate_rechaza_umbral_mala_no_finito`.
+    - `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos`.
+  - En `config_loader.rs`:
+    - `config_load_lee_el_archivo_y_tolera_que_falte`, sobre un archivo temporal en `std::env::temp_dir()`. Es un test de soporte, así que la regla 4 no le aplica.
+  - Los envoltorios de `VideoScreen` y `GuiApp` siguen sin cubrir, porque no se pueden construir en un test.
+  - Verificar que `cargo test` da 159 pasan (151 + 8) y que la cobertura de las líneas nuevas, cruzando el lcov de `cargo llvm-cov` con el diff desde `62a4f95`, supera el 80 %.
+
+## 5. Hallazgos del code review
+
+- [x] 5.1 Hallazgo 1: agrupar los canales de la llamada (`UiReceivers`, `event_rx` y `sctp_event_rx`) en un struct `CallChannels` de `video_screen.rs`, que recibe `VideoScreen::new` (D10), para que `clippy::too_many_arguments` deje de avisar. Sin `#[allow]`. Verificar que `cargo clippy --all-targets` muestra solo los 2 avisos de la línea base.
+- [x] 5.2 Hallazgo 2: `panel_combina_los_cuatro_slots_y_ubica_cada_fila` deja vacío el slot de recepción de audio, como dice la task 4.1, y verifica que ese slot no cuenta para el nivel combinado y que su fila está en "Sin datos" y sin valores.
+- [x] 5.3 Hallazgo 3: separar `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos` en ese test (solo los negativos) y `from_config_rechaza_umbral_no_numerico` (el booleano en `quality_rtt_good_ms`).
+- [x] 5.4 Hallazgo 4: `show_header` usa `panel.level(now)` con `level_label` y `level_color` en lugar de armar la vista completa.
+- [x] 5.5 Hallazgo 5: el helper `frame` de los tests dibuja en el mismo orden que `VideoScreen::update`: primero `show_detail` y después la cabecera y los controles (D10). Si eso rompe `clic_en_el_indicador_abre_y_cierra_el_detalle`, consultar antes de cambiar el test.
+- [x] 5.6 Hallazgo 7: helper `controles(muted, sctp)` en los tests de `quality_panel.rs` en lugar de armar `ControlsState` a mano.
+- [x] 5.7 Hallazgo 6, sin cambio de código: anotar en design.md D4 por qué `RtcpStats` sigue en el canal.
+- [x] 5.8 Verificar con la skill `roomrtc-verify`: `cargo test` da 160 pasan (159 + el test separado en 5.3) y clippy muestra exactamente los 2 avisos de la línea base.
+
 ## Workflow follow-up
 
 - Correr la skill `roomrtc-verify` y `/opsx:verify` (sin CRITICAL) antes del PR.
