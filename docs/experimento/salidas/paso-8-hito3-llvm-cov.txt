@@ -1,0 +1,23 @@
+# cargo llvm-cov --lib --lcov (HEAD bb67244), 2026-10-28
+test result: ok. 160 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+# cargo llvm-cov report --summary-only (archivos del hito y TOTAL)
+Filename                               Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+client/call/quality.rs                     765                11    98.56%          51                 0   100.00%         450                 1    99.78%           0                 0         -
+client/interfaz.rs                         302               302     0.00%           6                 6     0.00%         217               217     0.00%           0                 0         -
+client/ui/quality_panel.rs                 852                 9    98.94%          65                 5    92.31%         537                 7    98.70%           0                 0         -
+client/ui/video_screen.rs                  516               468     9.30%          30                27    10.00%         377               345     8.49%           0                 0         -
+config_loader.rs                           162                 6    96.30%           8                 0   100.00%          73                 3    95.89%           0                 0         -
+TOTAL                                    16011              8142    49.15%         741               305    58.84%       10150              5427    46.53%           0                 0         -
+
+# Líneas agregadas desde 62a4f95 (git diff -U0 62a4f95 HEAD) cruzadas con los DA: del lcov
+src/client/ui/quality_panel.rs: líneas agregadas 733, ejecutables 519, cubiertas 518 (99.81 %)
+  sin cubrir: [75]
+src/client/call/quality.rs: líneas agregadas 214, ejecutables 144, cubiertas 144 (100.00 %)
+src/config_loader.rs: líneas agregadas 80, ejecutables 51, cubiertas 50 (98.04 %)
+  sin cubrir: [62]
+src/client/ui/video_screen.rs: líneas agregadas 133, ejecutables 76, cubiertas 30 (39.47 %)
+  sin cubrir: [137, 140, 147, 148, 152, 153, 161, 162, 170, 172, 175, 181, 382, 383, 384, 385, 386, 387, 388, 389, 390, 427, 428, 429, 430, 432, 434, 439, 457, 458, 460, 461, 462, 463, 465, 467, 468, 469, 470, 471, 472, 475, 476, 478, 481, 485]
+src/client/interfaz.rs: líneas agregadas 18, ejecutables 14, cubiertas 0 (0.00 %)
+  sin cubrir: [63, 64, 65, 66, 67, 68, 69, 79, 117, 118, 119, 120, 121, 124]
+TOTAL líneas nuevas ejecutables: 804, cubiertas 742 (92.29 %)

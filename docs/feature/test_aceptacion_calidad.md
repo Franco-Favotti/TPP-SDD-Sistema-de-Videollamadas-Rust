@@ -77,7 +77,7 @@ reportes:
 
 **Background**
 ```yaml
-panel: QualityPanel::default() dentro de VideoScreen, actualizado por process_engine_events
+panel: QualityPanel::default() dentro de VideoScreen, actualizado por drain_engine_events (D4 de call-quality-ui), al que delega process_engine_events
 render: egui::Context headless (Context::default().run(...)), sin ventana ni cámara
 reloj: inyectado
 limites: los de producción
@@ -92,9 +92,13 @@ eventos_pendientes: tres CallQuality "Buena" seguidos de uno "Mala"
 | 3.4 | Dado un evento con RTT "sin dato", cuando se abre el detalle, entonces se lee "RTT —" y el render no falla |
 | 3.5 | Dado el indicador en "Buena", cuando pasan 5 s del reloj inyectado sin eventos, entonces el indicador muestra "Sin datos" |
 | 3.6 | Dados los eventos pendientes del Background, cuando se procesan en un solo frame, entonces el indicador termina en "Mala" (el último evento empeora de inmediato) |
-| 3.7 | Dado un indicador con datos, cuando ocurre "Finalizar llamada" (o, en otro caso, llega un `BYE`), entonces la app vuelve a la lista de usuarios y en la llamada siguiente el indicador arranca en "Sin datos" |
+| 3.7 | Dado un indicador con datos, cuando empieza una llamada nueva (con su propio panel y su propio canal de eventos), entonces el indicador arranca en "Sin datos" y un evento de la llamada anterior no se muestra |
 | 3.8 | Dados 2 eventos de calidad de la llamada anterior que llegan después de cortar, cuando empieza una llamada nueva y se procesan, entonces no hay panic y el indicador sigue en "Sin datos" |
-| 3.9 | Regresión: los controles de la pantalla de video (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) siguen funcionando, y los tests existentes de `user_list_screen` y del resto del proyecto pasan sin cambiar su semántica |
+| 3.9 | Regresión: en el render sin ventana siguen dibujados los botones de la pantalla de video (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada), con los mismos textos, y el indicador está en la fila del título y no en la de controles; los tests existentes del proyecto pasan sin cambiar su semántica |
+| 3.10 | Dada una configuración que solo trae `quality_loss_good_pct: 3`, cuando se leen los umbrales, entonces la pérdida vale 3/10 % y el resto toma los valores de producción; sin claves `quality_*`, los umbrales son exactamente los de producción |
+| 3.11 | Dados umbrales en la configuración no numéricos (`abc`), negativos, con "Buena" mayor que "Mala", con histéresis 0 o con tiempo sin datos 0, cuando se leen, entonces se rechazan con un error identificable que nombra la clave, sin panic, y se usan los umbrales de producción; unos umbrales con NaN también se rechazan |
+
+> Los criterios 3.10 y 3.11 se agregaron en la revisión del change `call-quality-ui` (2026-10-28): los umbrales se leen de `config/client.config`. En la misma revisión, 3.7 pasó a describir lo que prueba el test, y la vuelta a la lista de usuarios quedó en la prueba manual del Hito 4.
 
 
 ### Hito 4 — Integración y prueba manual
@@ -102,6 +106,8 @@ eventos_pendientes: tres CallQuality "Buena" seguidos de uno "Mala"
 - Dos procesos `cliente` reales con el `servidor` local, audio y video activos. Con `./test_network.sh clean` el indicador llega a "Buena" en menos de 5 s.
 - Con `./test_network.sh 4g-bad` (8 % de pérdida, 120 ms de delay) el indicador pasa a "Regular" o "Mala" en ambos clientes. Con `./test_network.sh extreme` pasa a "Mala". Al volver a `clean`, regresa a "Buena" después de 3 reportes. Consignar los valores observados y las limitaciones de la medición (por ejemplo, que en la interfaz loopback el delay se aplica en ambos sentidos).
 - Cortar la red de un cliente (o matar el proceso) durante la llamada: el otro muestra "Sin datos" a los 5 s. Llamada nueva: el indicador arranca en "Sin datos".
+- Al terminar la llamada por "Finalizar llamada" o por un `BYE` del par, la app vuelve a la lista de usuarios (movido desde 3.7 en la revisión del change `call-quality-ui`).
+- El detalle del indicador, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, ni siquiera al achicar la ventana del cliente. Los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) funcionan como antes.
 - `cargo valgrind test --lib` sin errores ni fugas.
 - Análisis final de SonarQube Cloud (versión `0.2.0-call-quality`): Quality Gate aprobado y métricas registradas frente a la línea base.
 

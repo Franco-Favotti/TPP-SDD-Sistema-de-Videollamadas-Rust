@@ -1,0 +1,142 @@
+$ cargo test calidad_3_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.87s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 11 tests
+test client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion ... FAILED
+test client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto ... FAILED
+test client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles ... FAILED
+test client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde ... FAILED
+test client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala ... FAILED
+test client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos ... FAILED
+test client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos ... FAILED
+test client::ui::quality_panel::tests::calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva ... ok
+test client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris ... FAILED
+test client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion ... FAILED
+test client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos ... FAILED
+
+failures:
+
+---- client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion stdout ----
+
+thread 'client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion' (16184) panicked at src/client/call/quality.rs:577:13:
+assertion `left == right` failed: "quality_jitter_good_ms: -5\n"
+  left: Ok(QualityThresholds { loss_pct: [2.0, 10.0], jitter_ms: [30.0, 100.0], rtt_ms: [150.0, 400.0], hysteresis_reports: 3, stale_after: 5s })
+ right: Err(UmbralInvalido("quality_jitter_good_ms"))
+
+---- client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto stdout ----
+
+thread 'client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto' (16183) panicked at src/client/call/quality.rs:543:9:
+assertion `left == right` failed
+  left: Ok(QualityThresholds { loss_pct: [2.0, 10.0], jitter_ms: [30.0, 100.0], rtt_ms: [150.0, 400.0], hysteresis_reports: 3, stale_after: 5s })
+ right: Ok(QualityThresholds { loss_pct: [3.0, 10.0], jitter_ms: [30.0, 100.0], rtt_ms: [150.0, 400.0], hysteresis_reports: 3, stale_after: 5s })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles' (16187) panicked at src/client/ui/quality_panel.rs:235:9:
+assertion failed: panel.detail_open()
+
+---- client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde' (16186) panicked at src/client/ui/quality_panel.rs:215:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala' (16190) panicked at src/client/ui/quality_panel.rs:293:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Mala
+
+---- client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos' (16189) panicked at src/client/ui/quality_panel.rs:274:9:
+assertion `left == right` failed
+  left: "Sin datos"
+ right: "Buena"
+
+---- client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos' (16191) panicked at src/client/ui/quality_panel.rs:301:9:
+assertion `left == right` failed
+  left: SinDatos
+ right: Buena
+
+---- client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris' (16185) panicked at src/client/ui/quality_panel.rs:205:9:
+indicador no dibujado
+
+---- client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion' (16188) panicked at src/client/ui/quality_panel.rs:266:9:
+falta "RTT —"
+
+---- client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos stdout ----
+
+thread 'client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos' (16193) panicked at src/client/ui/quality_panel.rs:347:13:
+falta el botón "Camara ON"
+
+
+failures:
+    client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto
+    client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion
+    client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris
+    client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde
+    client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles
+    client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion
+    client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos
+    client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala
+    client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos
+    client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos
+
+test result: FAILED. 1 passed; 10 failed; 0 ignored; 0 measured; 140 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--lib`
+exit: 101
+
+$ cargo test config_parse_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.95s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 1 test
+test config_loader::tests::config_parse_lee_enteros_booleanos_y_texto ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 150 filtered out; finished in 0.00s
+
+exit: 0
+
+$ cargo test drain_aplica_
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.72s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-ef492ae8f92d2b89)
+
+running 1 test
+test client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden ... FAILED
+
+failures:
+
+---- client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden stdout ----
+
+thread 'client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden' (16213) panicked at src/client/ui/quality_panel.rs:375:9:
+assertion `left == right` failed
+  left: []
+ right: [1, 2]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 150 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+exit: 101
+
+$ cargo test -- --skip calidad_3_ --skip config_parse_ --skip drain_aplica_
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.66s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

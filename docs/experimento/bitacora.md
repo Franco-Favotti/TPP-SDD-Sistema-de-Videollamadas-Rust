@@ -3876,6 +3876,1001 @@
 - Commit / PR: `docs: recalculo del hito 1 con criterio explore → PR` (este
   commit, en `feat/calidad-h2-rtcp`; sin push ni PR todavía).
 
+### 2026-10-28 · Paso 7 (aclaración) · Merge del PR #6 (documentación del Hito 2)
+- Pedido: registrar el merge del PR con la documentación del cierre del
+  Hito 2 (costo, mediciones y recálculo del Hito 1).
+- Prompt o spec:
+  ```
+  Registrá en la bitácora el merge del PR de documentación del Hito 2 y abrí el Hito 3
+  ```
+- Resultado:
+  - Cuando llegó el pedido, el PR #6 seguía abierto
+    (`gh pr list --state all`: `6 feat/calidad h2 rtcp feat/calidad-h2-rtcp OPEN`).
+    Con el visto bueno del usuario, Claude lo mergeó con `gh pr merge 6 --merge`.
+  - PR #6: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/6,
+    de `feat/calidad-h2-rtcp` a `feat/indicador_calidad`. Se creó
+    a las 20:57:54 (`createdAt` 2026-10-28T23:57:54Z), con +958 / −19 líneas
+    y estos dos commits:
+    - `4ae43da` docs: costo y mediciones del hito 2
+    - `9fd18e6` docs: recalculo del hito 1 con criterio explore → PR
+  - Merge: `ad376ad` (`Merge pull request #6 from Franco-Favotti/feat/calidad-h2-rtcp`),
+    `mergedAt` 2026-10-29T00:07:52Z (21:07:52 hora local), `state` MERGED.
+  - Esto completa el campo "Commit / PR" de las dos entradas anteriores
+    ("Hito 2, cierre: horario, costo, SonarQube y roomrtc-verify" y "Hito 1,
+    recálculo de tiempo y costo"), que decían "sin push ni PR todavía". Esas
+    entradas no se editan.
+  - Archivos que entraron con el PR: `docs/experimento/bitacora.md` y tres
+    salidas en `docs/experimento/salidas/`
+    (`paso-6-hito1-recalculo-ccusage.txt`, `paso-7-hito2-ccusage-session.txt`,
+    `paso-7-hito2-cierre-roomrtc-verify.txt`).
+- Intervenciones: el usuario autorizó que Claude hiciera el merge.
+- Commit / PR: merge `ad376ad`, PR #6.
+
+### 2026-10-28 · Paso 8 · Apertura del Hito 3 (integración con la UI)
+- Pedido: abrir el Hito 3 de `docs/feature/test_aceptacion_calidad.md`
+  (integración con la UI de egui, con `QualityPanel` en `VideoScreen`;
+  criterios 3.1 a 3.9).
+- Prompt o spec: el mismo prompt de la entrada anterior. El change del
+  Hito 3 todavía no existe: `openspec/changes/` solo tiene `archive/`, y
+  `openspec/specs/` tiene `call-quality` y `rtcp-statistics`.
+- Resultado:
+  - Rama `feat/calidad-h3-ui`. Según el reflog, se creó desde `62a4f95` (el
+    merge del PR #5) a las 21:06:10 del 2026-10-28
+    (`checkout: moving from feat/indicador_calidad to feat/calidad-h3-ui`).
+    Después del merge del PR #6 se avanzó con
+    `git merge --ff-only origin/feat/indicador_calidad` hasta `ad376ad`.
+    No tiene commits propios y todavía no está publicada:
+    `git ls-remote --heads origin` no la lista.
+  - Punto de partida: `git status` limpio y los Hitos 1 y 2 mergeados en
+    `feat/indicador_calidad`.
+  - Inicio del Hito 3: pendiente. Con el criterio explore → PR (entrada
+    "Hito 1, recálculo de tiempo y costo"), el hito empieza con el
+    `/opsx:explore` y termina con la creación del PR, así que el inicio es
+    la hora de ese explore.
+  - Change: `call-quality-ui`, el nombre que fija el paso 8.3 (informado
+    por el usuario). Según `CLAUDE.md` (regla 5), se crea con
+    `/opsx:propose` antes de tocar `src/`. Todavía no existe.
+  - Pasan del Hito 2 (entrada "Hito 2, cierre del hito"):
+    - Hallazgo 6 del Hito 1: `QualityThresholds` no valida que buena ≤ mala
+      ni rechaza NaN.
+    - Estructura de D6: un `QualityTracker` por sentido y por medio,
+      combinados con `peor()`.
+    - `VideoScreen::process_engine_events` ignora `EngineEvent::CallQuality`
+      (la rama está vacía) y el Hito 3 lo tiene que consumir.
+- Intervenciones: el usuario dio el nombre del change (`call-quality-ui`).
+  También pidió dejar la hora de inicio en "pendiente" hasta el primer
+  mensaje del `/opsx:explore`, y commitear esta entrada sola, sin push,
+  porque la rama se publica en el paso 8.10.
+- Commit / PR: `docs: apertura del hito 3` (este commit, en
+  `feat/calidad-h3-ui`; sin push hasta el paso 8.10).
+
+### 2026-10-28 · Paso 8 · Hito 3, proponer: change call-quality-ui
+- Pedido: crear con `/opsx:propose` el change `call-quality-ui` con las
+  decisiones del explore, con los criterios 3.1 a 3.9 como scenarios.
+- Prompt o spec: el comando `/opsx:propose` con este argumento:
+  ```
+  call-quality-ui
+  QualityPanel con Default, actualizado desde process_engine_events con
+  EngineEvent::CallQuality y el reloj inyectado; indicador con texto y color
+  (Buena, Regular, Mala, Sin datos); detalle con pérdida en %, jitter en ms y
+  RTT en ms ("RTT —" si no hay dato), para ambos sentidos; se quita la ventana
+  de estadísticas crudas; umbrales leídos de config/client.config
+  (quality_loss_good_pct, etc.) con los de producción por defecto. Los
+  controles existentes no cambian. Scenarios: criterios 3.1 a 3.9.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`. Así quedó la versión del
+  propose, antes de la revisión:
+  - `call-quality`:
+    - 5 requisitos ADDED: indicador de calidad en la pantalla de video (3.1,
+      3.2 y 3.6), detalle en unidades legibles (3.3 y 3.4), sin datos por
+      falta de eventos (3.5), indicador propio de cada llamada (3.7 y 3.8) y
+      controles sin cambios (3.9).
+    - 1 MODIFIED: "Umbrales de producción", con la lectura de config y el
+      rechazo de umbrales inválidos como cláusulas AND de `calidad_1_12`.
+  - `rtcp-statistics`:
+    - MODIFIED "Entrega de eventos a la pantalla de video": `CallQuality`
+      actualiza el indicador y `RtcpStats` se descarta.
+    - REMOVED "Ventana de estadísticas de red".
+- Resultado:
+  - Decisiones del explore que tomó el change, todas confirmadas por el
+    usuario:
+    - El indicador va en la fila del título y el detalle abajo a la
+      izquierda.
+    - El detalle tiene 4 filas, una por sentido y medio (D6 del Hito 2).
+    - La config se lee como enteros, con `Config::parse` para testear sin
+      archivos.
+    - Los tests extra van sin el prefijo `calidad_`.
+  - `openspec new change call-quality-ui` creó el change. Se escribieron
+    `proposal.md`, los dos deltas de `specs/`, `design.md` (D1 a D7, riesgos
+    y migración) y `tasks.md` (17 tareas en 3 grupos).
+  - `openspec validate call-quality-ui --strict` →
+    `Change 'call-quality-ui' is valid`. `openspec status` → 4/4
+    artefactos.
+  - Pregunta durante el propose:
+    - El conflicto: `openspec/config.yaml` exige que cada scenario sea un
+      test `calidad_`, pero el explore había dejado los tests de los
+      umbrales sin el prefijo.
+    - Claude preguntó cómo cubrirlo y el usuario eligió "MODIFIED de
+      'Umbrales de producción'". En la revisión se reemplazó por un
+      requisito ADDED (ver la entrada siguiente).
+  - Cuentas esperadas en esta versión: 152 tests (138 + 9 + 5) y 32
+    nombres `calidad_`.
+  - No se escribió código: solo `openspec/changes/call-quality-ui/`.
+- Intervenciones: el usuario eligió cómo cubrir los umbrales en la spec, con
+  el MODIFIED de "Umbrales de producción", que la revisión cambió después.
+- Commit / PR: `af2b6a9` (`docs: propuesta call-quality-ui`, en
+  `feat/calidad-h3-ui`, junto con la revisión). Sin push ni PR.
+
+### 2026-10-28 · Paso 8 · Hito 3, revisar: revisión del change y /opsx:update
+- Pedido: revisar `call-quality-ui` contra `CLAUDE.md`, `docs/feature/` y las
+  specs actuales, listar los hallazgos sin corregirlos, corregirlos con
+  `/opsx:update` y commitear la propuesta.
+- Prompt o spec: cuatro prompts, en orden. El primero pide la revisión:
+  ```
+  Revisá el change call-quality-ui contra CLAUDE.md, docs/feature/ y las specs
+  actuales. Listá sin corregir:
+  1. Criterios 3.1 a 3.9 de test_aceptacion_calidad.md que no tengan scenario.
+  2. Scenarios que necesiten ventana, cámara o tiempo real.
+  3. Contradicciones con call-quality y rtcp-statistics.
+  4. Tareas que cambien los controles existentes (cámara, mute, archivo,
+     finalizar llamada) o el manejo de BYE y PLI.
+  5. El requisito de umbrales: ¿cambia el significado o el código del test
+     calidad_1_12 del Hito 1? Debe seguir pasando sin modificarse; lo nuevo va
+     en los 5 tests sin prefijo.
+  6. Que los textos exactos de 3.3 ("Pérdida 10,2 %", "Jitter 45 ms",
+     "RTT 250 ms") y de 3.4 ("RTT —") estén en los scenarios.
+  7. Que ningún test de calidad_3_ lea config/client.config (los tests pasan
+     los umbrales).
+  8. Que la ventana de detalle no tape los controles.
+  ```
+  El segundo fue el comando `/opsx:update` con este argumento, que llegó
+  cortado en el punto 4:
+  ```
+  call-quality-ui
+  Aplicá estas correcciones de la revisión:
+
+  1. Umbrales: acortá el requisito MODIFIED "Umbrales de producción" a menos de
+     500 caracteres sin cambiar las reglas. No modifiques el scenario
+     calidad_1_12: sacale las dos cláusulas AND nuevas. Creá un requisito nuevo
+     "Umbrales desde configuración" con dos scenarios:
+     - calidad_3_10: los umbrales se leen de client.config y, si falta una
+       clave, se usa el valor de producción.
+     - calidad_3_11: los umbrales no numéricos o negativos se rechazan y se usan
+       los de producción.
+     Renombrá los tests umbrales_desde_config_* y umbrales_validate_* para que
+     correspondan a esos dos scenarios (un test por scenario).
+     config_parse_lee_enteros_booleanos_y_texto queda como test de soporte, sin
+     scenario.
+     Agregá 3.10 y 3.11 a docs/feature/test_aceptacion_calidad.md, con una nota
+     de que salieron de la revisión del change.
+  2. 3.7: el scenario debe decir lo que el test prueba: al empezar una llamada
+     nueva el panel arranca vacío ("Sin datos") y un evento de la llamada
+     anterior no se muestra. "Vuelve a la lista de usuarios" pasa a la prueba
+     manual del Hito 4.
+  3. 3.9: el test debe verificar, en el render sin ventana, que siguen
+     dibujados los botones de cámara, mute, archivo y finalizar llamada, además
+     de la posición del indicador. Sacá la referencia a los tests de
+     user_list_screen, que están comentados y no corren.
+  4. BYE: drain_engine_events tiene que mantener el comportamiento actual (un
+     log por cada BYE y los efectos
+  ```
+  El tercero completa el punto 4 y responde las preguntas de Claude:
+  ```
+  Respuestas:
+
+  (a) Punto 4 completo: drain_engine_events tiene que mantener el comportamiento
+  actual del BYE: un log por cada BYE y sus efectos (estado, close_requested,
+  stop_camera, etc.) aplicados en orden, cuando se procesa cada evento. Aceptado
+  el callback on_bye: impl FnMut(u32), con un test de soporte que verifique que
+  dos BYE producen dos llamadas en orden.
+  Después venían tres puntos más:
+   5. Detalle: anclá la ventana abajo a la izquierda, sin redimensionar y con
+      altura máxima, para que no llegue a la fila de controles. Anotalo en
+      design.md y como chequeo de la prueba manual del Hito 4.
+   6. En design.md anotá que los requisitos de histéresis y "Sin datos" dicen
+      "de cada sentido" y que la implementación usa un tracker por sentido y por
+      medio (D6), sin cambio de comportamiento. No los modifiques.
+   7. Corregí el Background del Hito 3 para que diga drain_engine_events (D4).
+
+  (b) Sacá el MODIFIED "Umbrales de producción": sin cláusulas nuevas no aporta
+  nada, y así calidad_1_12 queda intacto. Lo nuevo va solo en el ADDED.
+  (c) Sí, agregá Config::get_value y from_config_or_default, como propusiste.
+  (d) Sí, cambiá la fila 3.7 en docs/feature/test_aceptacion_calidad.md y pasá
+  "vuelve a la lista de usuarios" a la lista de la prueba manual del Hito 4.
+
+  Punto 3 (draw_controls): aceptado. Condición: los textos de los botones y lo
+  que hace cada uno quedan idénticos; solo cambia dónde se dibujan.
+
+  Aplicá todo, corré openspec validate call-quality-ui --strict, confirmá que
+  cada requisito del delta queda por debajo de 500 caracteres y decime la
+  cuenta final de tests.
+  ```
+  El cuarto pide el commit y este registro:
+  ```
+  Dejá la fila 3.9 como la reescribiste. Commiteá: git add openspec docs && git commit -m "docs: propuesta call-quality-ui". Restaurá test_credentials.csv antes si aparece modificado. Después usá la skill roomrtc-bitacora para registrar las etapas proponer y revisar, con las decisiones de la revisión (umbrales en ADDED con 3.10 y 3.11 sin tocar calidad_1_12, 3.7 y 3.9 ajustados a lo que prueban, callback on_bye, draw_controls, detalle anclado, D9).
+  ```
+  Spec: `openspec/changes/call-quality-ui/`.
+- Resultado:
+  - **Hallazgos de la revisión**, sin corregir en ese momento:
+    1. Criterios sin scenario: ninguno, los 9 tenían el suyo. Dos
+       cubrían menos que el criterio:
+       - 3.7 no decía "la app vuelve a la lista de usuarios".
+       - 3.9 no verificaba que los controles siguieran funcionando, y
+         citaba los tests de `user_list_screen`, que están comentados
+         (`/* … */` desde `user_list_screen.rs:513`) y no corren.
+    2. Ventana, cámara o tiempo real: ningún test los usa, pero en la spec
+       3.7 (el flujo de `GuiApp`) y 3.9 (controles que funcionan) prometían
+       más de lo que su test prueba.
+    3. Contradicciones:
+       - La descripción del MODIFIED "Umbrales de producción" tenía 584
+         caracteres. `validate --strict` sobre el change pasaba, pero
+         después del archive `openspec validate --specs --strict` iba a
+         fallar.
+       - Los requisitos de histéresis y "Sin datos" dicen "de cada sentido",
+         y la implementación usa un tracker por sentido y por medio.
+       - El Background del Hito 3 decía `process_engine_events`, pero los
+         tests usan `drain_engine_events`.
+       - `rtcp-statistics`: ninguna, fuera de los dos requisitos que toca
+         el delta.
+    4. Controles, BYE y PLI: ninguna task tocaba los botones ni PLI. La
+       2.7 cambiaba el camino del BYE: devolvía solo el SSRC del último BYE
+       (un log en vez de uno por BYE) y aplicaba los efectos después del
+       bucle.
+    5. `calidad_1_12`: su código no cambiaba y seguía pasando. Pero su
+       scenario sumaba dos cláusulas AND que solo verificaban tests sin
+       prefijo, en contra de la regla de `config.yaml`.
+       `config_parse_lee_enteros_booleanos_y_texto` no cubría ninguna
+       cláusula. El requisito decía "negativos" y el scenario no.
+    6. Textos exactos de 3.3 y 3.4: están, con los mismos caracteres que
+       en `test_aceptacion_calidad.md` (incluida la raya "—").
+    7. Ningún test `calidad_3_` lee `config/client.config`.
+    8. Ventana de detalle: con el tamaño por defecto no debería tapar los
+       controles, pero nada lo garantizaba. Era una `egui::Window` flotante
+       que, con la ventana del cliente chica, podía subir hasta los
+       controles, y `calidad_3_9` no la verificaba.
+  - **Decisiones de la revisión** (las 7 correcciones y las respuestas (a)
+    a (d) del usuario; los detalles técnicos los propuso Claude y el
+    usuario los aceptó):
+    - **Umbrales en un requisito ADDED.** Se sacó el MODIFIED "Umbrales de
+      producción", así que `calidad_1_12` y su requisito quedan intactos.
+      El ADDED nuevo, "Umbrales desde configuración", tiene dos scenarios:
+      - `calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto`.
+      - `calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion`,
+        que también cubre el NaN del hallazgo 6.
+      Los 4 tests `umbrales_*` se reemplazaron por esos dos.
+      `config_parse_lee_enteros_booleanos_y_texto` queda como test de
+      soporte. Se suman `Config::get_value`, para rechazar `abc` o `2.5` en
+      lugar de usar el default sin avisar, y
+      `QualityThresholds::from_config_or_default`, para testear "se usan los
+      de producción" sin `GuiApp`.
+    - **3.7 ajustado a lo que prueba:** el panel nuevo arranca en "Sin
+      datos" y un evento del canal de la llamada anterior no se muestra.
+      "Vuelve a la lista de usuarios" pasó a la prueba manual del Hito 4.
+    - **3.9 ajustado a lo que prueba:** en el render sin ventana se buscan
+      "Camara ON", "Camara OFF", "Mute", "⏳ Esperando conexión..." y
+      "Finalizar llamada", y que el indicador esté en la fila del título y
+      no en la de controles. Sin la referencia a `user_list_screen`.
+    - **BYE con callback:**
+      `drain_engine_events(rx, panel, now, on_bye: impl FnMut(u32))` llama
+      a `on_bye` en el momento en que procesa cada BYE. Se mantienen un log
+      por BYE y los efectos en orden. El test de soporte es
+      `drain_aplica_cada_bye_en_orden`.
+    - **`draw_controls` (D8):** el dibujo de los controles sale de
+      `VideoScreen::show_controls` a una función pura que devuelve una
+      `ControlAction`. La condición del usuario: los textos y lo que hace
+      cada botón quedan idénticos; solo cambia dónde se dibujan. La task
+      2.7 lo controla con `git diff`.
+    - **Detalle anclado (D3):** `Window` anclada en `LEFT_BOTTOM [10, -10]`,
+      sin redimensionar ni colapsar y con `max_height(DETAIL_MAX_HEIGHT)`.
+      Se comprueba en la prueba manual del Hito 4.
+    - **D9:** los requisitos de histéresis y "Sin datos" dicen "de cada
+      sentido" y la implementación usa un tracker por sentido y por medio,
+      sin cambio de comportamiento. No se modifican.
+    - El Background del Hito 3 dice `drain_engine_events` (D4).
+  - **Archivos revisados**:
+    - Los 4 artefactos del change.
+    - El MODIFIED "Entrega de eventos a la pantalla de video" de
+      `rtcp-statistics` dice que cada `Bye` se aplica al procesarse.
+    - `docs/feature/test_aceptacion_calidad.md`: Background del Hito 3,
+      filas 3.7 y 3.9, filas nuevas 3.10 y 3.11 con la nota de la
+      revisión, y dos ítems nuevos en la prueba manual del Hito 4. La fila
+      3.9 la reescribió Claude sin que se lo pidieran para ese archivo, y
+      el usuario la aceptó.
+  - **Largo de los requisitos.** El MODIFIED "Entrega de eventos" llegó a
+    626 caracteres con el agregado del BYE. Para comparar, Claude midió el
+    requisito original de la spec principal: `openspec` le contaba 484 y
+    Claude 485, así que las dos cuentas miden lo mismo. Se acortó sin
+    cambiar las reglas: la línea "Implementación" quedó sin las rutas.
+    Medido con `openspec show call-quality-ui --type change --json`:
+
+    | Spec | Operación | Requisito | Caracteres |
+    |---|---|---|---:|
+    | call-quality | ADDED | Indicador de calidad en la pantalla de video | 444 |
+    | call-quality | ADDED | Detalle de calidad en unidades legibles | 448 |
+    | call-quality | ADDED | Indicador sin datos por falta de eventos | 263 |
+    | call-quality | ADDED | Indicador propio de cada llamada | 199 |
+    | call-quality | ADDED | Controles de la pantalla de video sin cambios | 250 |
+    | call-quality | ADDED | Umbrales desde configuración | 416 |
+    | rtcp-statistics | MODIFIED | Entrega de eventos a la pantalla de video | 451 |
+
+  - `openspec validate call-quality-ui --strict` →
+    `Change 'call-quality-ui' is valid`.
+  - Cuentas esperadas, sin correr todavía:
+    - `cargo test`: 151 (138 + 11 `calidad_3_` + 2 de soporte).
+    - `cargo test calidad_ -- --list`: 34 nombres (14 + 9 + 11).
+  - Commit: antes de `git add`, `git status -s` mostró
+    ` M test_credentials.csv`, que se restauró con
+    `git checkout -- test_credentials.csv`. El commit tiene 7 archivos,
+    con 630 inserciones y 3 borrados.
+- Intervenciones:
+  - El usuario fijó las 8 preguntas de la revisión y las 7 correcciones.
+    Su prompt del `/opsx:update` llegó cortado en el punto 4: Claude no
+    escribió nada hasta que el usuario lo completó y sumó los puntos 5 a 7.
+  - Eligió sacar el MODIFIED de "Umbrales de producción", aceptó
+    `get_value`, `from_config_or_default`, `on_bye` y `draw_controls` (con
+    la condición de los textos idénticos), y pidió cambiar la fila 3.7 de
+    `docs/feature/`.
+  - Aceptó la fila 3.9 tal como la reescribió Claude.
+- Commit / PR: `af2b6a9` (`docs: propuesta call-quality-ui`, en
+  `feat/calidad-h3-ui`). Sin push ni PR. Estas dos entradas de la bitácora
+  todavía no están commiteadas.
+
+### 2026-10-28 · Paso 8 · Hito 3, tests en rojo (tasks 1.1 a 1.5)
+- Pedido: escribir un test por criterio, del 3.1 al 3.11, más los 2 tests de
+  soporte, con un `egui::Context` sin ventana y el reloj inyectado. Agregar
+  solo el andamiaje con cuerpos mínimos, mantener en verde los 138 tests
+  existentes y registrar qué falla y por qué.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando
+  `/opsx:apply` con este argumento:
+  ```
+  call-quality-ui
+  Hacé solo el grupo de tareas de tests y su andamiaje: un test por criterio
+  3.1 a 3.11 con el nombre calidad_3_M_<descripcion>, más los 2 de soporte,
+  dibujando en un egui::Context sin ventana y con el reloj inyectado. Para que
+  compile, agregá solo QualityPanel, draw_controls, get_value,
+  from_config_or_default y el callback on_bye con cuerpos mínimos, sin lógica.
+  Los 138 tests actuales tienen que seguir en verde. Corré cargo test
+  calidad_3_ y mostrame cuáles fallan y por qué. Si alguno pasa desde el
+  inicio, indicá cuál y por qué. Después pará.
+  ```
+  ```
+  Opción 3: no toques el hook. Antes de implementar, commiteá en este orden (restaurá test_credentials.csv si aparece modificado):
+
+  1. Si la propuesta no está commiteada: git add openspec docs/feature && git commit -m "docs: propuesta call-quality-ui"
+  2. Las dos entradas pendientes de la bitácora (proponer y revisar): git add docs/experimento && git commit -m "docs: bitácora propuesta y revisión del hito 3"
+  3. La fase roja: git add src openspec docs/experimento && git commit -m "test: tests de aceptación del hito 3 (en rojo)"
+
+  Mostrame git log --oneline -5. Registrá en la bitácora la etapa tests en rojo, incluyendo que el hook bloqueó por el test de soporte sin prefijo y que se decidió no modificarlo.
+
+  Después seguí con /opsx:apply call-quality-ui empezando por la task 2.6 (drain_engine_events con on_bye), así el test de soporte pasa a verde y el hook deja de bloquear. Seguí con el resto de los grupos de a uno; después de cada grupo corré cargo test calidad_3_ y cargo test, y tildá las tasks. No borres .claude/fase-roja hasta que pasen los 11 calidad_3_ y los 151 tests.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`, tasks 1.1 a 1.5 (grupo "Tests
+  de aceptación del Hito 3 (fase roja)").
+- Resultado:
+  - **1.1**: `.claude/fase-roja` ya existía (creado a las 22:15, sin que
+    Claude lo creara). `git check-ignore -v .claude/fase-roja` →
+    `.gitignore:27:.claude/fase-roja`.
+  - **1.2, andamiaje** (cuerpos mínimos, sin lógica):
+    - `src/client/ui/quality_panel.rs` (nuevo), registrado en `ui/mod.rs`:
+      - `QualityPanel` con `Default`.
+      - `level` y `view` devuelven "Sin datos" en gris; `on_event` y
+        `toggle_detail` no hacen nada; `detail_open` da `false`.
+      - `QualityView` y `DetailRow`.
+      - `show_header` y `show_detail` no dibujan.
+      - `drain_engine_events(rx, panel, now, on_bye)` no vacía el canal.
+    - `video_screen.rs`: `ControlsState`, `ControlAction` y un
+      `draw_controls` que devuelve `None` sin dibujar.
+    - `quality.rs`:
+      - La variante `QualityError::UmbralInvalido(&'static str)`, con
+        `Display` "Umbral invalido: <clave>".
+      - `validate` da `Ok(())`, `from_config` da `Ok(Default)` y
+        `from_config_or_default` da `(Default, None)`.
+    - `config_loader.rs`:
+      - `Config::parse` es el bucle de `load` movido tal cual.
+      - `load` sigue leyendo línea por línea con
+        `lines().map_while(Result::ok)` y delega en `parse`. Así, ante
+        UTF-8 inválido se comporta igual que antes. Un primer borrador usaba
+        `read_to_string` y Claude lo corrigió por esa diferencia.
+      - `get_value` es `self.map.get(key)`.
+  - **1.3 y 1.4, tests**:
+    - En `quality_panel.rs`, `calidad_3_1` a `calidad_3_9` y
+      `drain_aplica_cada_bye_en_orden`. El helper `render` dibuja
+      `show_header`, `draw_controls` y `show_detail` en dos frames sobre un
+      `egui::Context::default()`, con `screen_rect` de 1024×768, y junta el
+      texto y el rectángulo de cada `Shape::Text`.
+    - En `quality.rs`, `calidad_3_10` y `calidad_3_11`, sobre
+      `Config::parse`.
+    - En `config_loader.rs`, `config_parse_lee_enteros_booleanos_y_texto`.
+    - El grep de la regla 4 sobre los tests nuevos no encuentra nada
+      (`UdpSocket`, `TcpStream`, `CameraController`, `nokhwa`,
+      `thread::sleep`, `Instant::now`, `SystemTime::now`, `Config::load`,
+      `client.config`).
+  - **1.5, fase roja.** Salida completa en
+    `docs/experimento/salidas/paso-8-hito3-fase-roja.txt`.
+    - `cargo test calidad_3_` → `FAILED. 1 passed; 10 failed`.
+
+      | Test | Resultado | Motivo |
+      |---|---|---|
+      | 3.8 eventos rezagados | pasa | regresión: el canal propio de cada llamada y el "Sin datos" por defecto ya lo cumplen |
+      | 3.1 | falla | `show_header` no dibuja: "indicador no dibujado" |
+      | 3.2 | falla | `level` da `SinDatos`, se esperaba `Buena` |
+      | 3.3 | falla | `toggle_detail` no abre el detalle (`panel.detail_open()` da `false`) |
+      | 3.4 | falla | falta "RTT —" en el render |
+      | 3.5 | falla | a los 4,9 s la vista dice "Sin datos", no "Buena" |
+      | 3.6 | falla | el canal no se vacía: `SinDatos` en vez de `Mala` |
+      | 3.7 | falla | el panel de la llamada anterior no registra datos: `SinDatos` en vez de `Buena` |
+      | 3.9 | falla | `draw_controls` no dibuja: falta el botón "Camara ON" |
+      | 3.10 | falla | `from_config` ignora `quality_loss_good_pct: 3` (`[2.0, 10.0]` en vez de `[3.0, 10.0]`) |
+      | 3.11 | falla | `from_config` da `Ok` con `quality_jitter_good_ms: -5` en vez de `Err(UmbralInvalido("quality_jitter_good_ms"))` |
+
+    - Tests de soporte:
+      - `config_parse_lee_enteros_booleanos_y_texto` → pasa, porque `parse`
+        ya es el código de `load` (lo preveía la task 1.5).
+      - `drain_aplica_cada_bye_en_orden` → falla: `on_bye` recibe `[]`, no
+        `[1, 2]`.
+    - `cargo test -- --skip calidad_3_ --skip config_parse_ --skip drain_aplica_`
+      → `138 passed; 0 failed; ... 13 filtered out`.
+    - `cargo test calidad_ -- --list` → 34 tests.
+    - `cargo fmt --all -- --check` → exit 0.
+    - `cargo clippy --all-targets` → los 2 avisos de la línea base
+      (`sort_by_key` e iterar sobre los valores del mapa).
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+  - **El hook `Stop` bloqueó el final del turno.** `.claude/hooks/check.sh`
+    corre `cargo test --quiet -- --skip calidad_` mientras existe
+    `.claude/fase-roja`. El test de soporte `drain_aplica_cada_bye_en_orden`
+    no tiene el prefijo `calidad_`, así que el hook lo corrió y falló:
+    `116 passed; 1 failed; ... 34 filtered out`. Claude propuso tres
+    opciones: implementar la task 2.6, ampliar el `--skip` del hook o
+    dejarlo así hasta el apply siguiente. El usuario eligió la tercera:
+    **no se modificó el hook**, y la task 2.6 va primera en la
+    implementación para que el test pase a verde.
+  - `test_credentials.csv` cambió con `cargo test` (y con el hook) y se
+    restauró con `git checkout -- test_credentials.csv` antes de cada
+    commit.
+  - Tasks: 1.1 a 1.5 marcadas. `openspec instructions apply` →
+    `{'total': 18, 'complete': 5, 'remaining': 13}`.
+- Intervenciones:
+  - El usuario decidió no modificar el hook ante el bloqueo por el test de
+    soporte sin prefijo, y adelantar la task 2.6.
+  - Pidió los tres commits en orden. El paso 1, el commit de la propuesta,
+    no hizo falta porque ya estaba en `af2b6a9`. En el paso 2, Claude
+    agregó solo `docs/experimento/bitacora.md` en lugar de
+    `docs/experimento`, para que la salida de la fase roja entrara en el
+    commit de los tests.
+- Commit / PR:
+  - `b8ff113 docs: bitácora propuesta y revisión del hito 3`: las entradas
+    de proponer y revisar.
+  - `eda8f6d test: tests de aceptación del hito 3 (en rojo)`: 7 archivos,
+    698 inserciones y 27 borrados. Incluye la salida, `tasks.md` y los 5
+    archivos de `src/`.
+  - Sin push ni PR. Esta entrada queda sin commitear.
+
+### 2026-10-28 · Paso 8 · Hito 3, implementar (tasks 2.1 a 3.4)
+- Pedido: implementar el change empezando por la task 2.6, para que el test
+  de soporte que bloqueaba el hook pase a verde. Después, el resto de los
+  grupos de a uno, corriendo `cargo test calidad_3_` y `cargo test` después
+  de cada grupo, tildando las tasks y sin borrar `.claude/fase-roja` hasta
+  que pasaran los 11 `calidad_3_` y los 151 tests.
+- Prompt o spec: el pedido de implementar está en el segundo prompt de la
+  entrada anterior (desde "Después seguí con /opsx:apply call-quality-ui").
+  Este registro lo pidió este prompt:
+  ```
+  Restaurá test_credentials.csv si aparece modificado y commiteá en dos partes:
+  1. git add src config openspec && git commit -m "feat: indicador de calidad en la pantalla de video (hito 3)"
+  2. git add docs/experimento && git commit -m "docs: bitácora fase roja e implementación del hito 3"
+  Antes, registrá en la bitácora la etapa implementar con lo que me contaste: 2.6 primero por el hook, el diff idéntico de draw_controls, el salto de línea de client.config y la verificación del grupo 3. Mostrame git log --oneline -6.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`, tasks 2.1 a 2.9 y 3.1 a 3.4.
+- Resultado:
+  - **Orden**: 2.6, 2.3, 2.4, 2.5, 2.1, 2.2, 2.7, 2.8, 2.9 y después el
+    grupo 3.
+    - **2.6 primero, por el hook.** El hook `Stop` bloqueaba porque
+      `drain_aplica_cada_bye_en_orden` no tiene el prefijo `calidad_`.
+      `drain_engine_events` pasó a vaciar el canal y a tratar cada evento
+      en el momento: `Bye` llama a `on_bye(ssrc)`, `CallQuality` va al
+      panel y `RtcpStats` se descarta.
+    - Con solo la 2.6, el test seguía fallando (`left: SinDatos`,
+      `right: Buena`). Los BYE ya llegaban como `[1, 2]`, pero el test
+      también comprueba que el panel registre el `CallQuality`, que es la
+      task 2.3. Por eso la 2.3 se hizo a continuación. Con ella pasaron
+      `drain_aplica_cada_bye_en_orden`, `calidad_3_6`, `calidad_3_7` y
+      `calidad_3_8`.
+    - La 2.3 se cerró con la 2.4: `calidad_3_2` y `calidad_3_5` también
+      comprueban la etiqueta de la vista. La 2.5 se marcó después de la
+      2.7, porque `calidad_3_9` necesita `draw_controls`. La 2.9 se hizo
+      junto con la 2.8, porque `VideoScreen::new` pasó a recibir los
+      umbrales y sin ella no compilaba.
+  - **Implementación**:
+    - `quality_panel.rs`:
+      - 4 slots en el orden Envío video, Envío audio, Recepción video y
+        Recepción audio (`slot_index` con `match`, sin cambiar los derives
+        de `RtcpMediaKind`), combinados con `peor()`.
+      - `view` arma las filas. Una fila en "Sin datos" tiene
+        `values: None`.
+      - `format_loss` da "Pérdida 10,2 %", `format_jitter` da
+        "Jitter 45 ms" y `format_rtt` da "RTT 250 ms" o "RTT —".
+      - `show_header` dibuja el título y, a la derecha, el botón
+        "● <nivel>" con su color, que al pulsarse llama a
+        `toggle_detail`.
+      - `show_detail` dibuja la `Window` "Calidad de la llamada", anclada
+        en `LEFT_BOTTOM [10, -10]`, sin redimensionar ni colapsar y con
+        `max_height(DETAIL_MAX_HEIGHT)` = 160.
+    - `quality.rs`:
+      - `validate` revisa cada par y nombra la clave de `client.config`
+        del valor rechazado.
+      - `from_config` lee con `read_number` sobre `get_value`: una clave
+        ausente toma el valor por defecto, un `Number` pasa por
+        `f64::from`, `u32::try_from` o `u64::try_from`, y cualquier otro
+        tipo da `UmbralInvalido(clave)`.
+      - `from_config_or_default` devuelve los umbrales de producción y el
+        error cuando la lectura falla.
+    - **`draw_controls`, con un diff idéntico.** El dibujo pasó a la
+      función pura y `show_controls` quedó como un `match` sobre
+      `ControlAction` con los mismos efectos de antes. En
+      `git diff v0.1.0-baseline -- src/client/ui/video_screen.rs`, cada
+      literal de los botones ("Camara ON", "Camara OFF", "Finalizar
+      llamada", "📎 Enviar archivo", "⏳ Esperando conexión..."), el
+      tooltip, `rfd::FileDialog`, `.set_title("Seleccionar archivo")`,
+      `send_file` y "Seleccionando archivo..." aparece una vez quitado y
+      una vez agregado, idéntico. El único cambio es
+      `if self.is_muted { "Unmute" } else { "Mute" }`, que pasó a
+      `state.is_muted` con el mismo valor. Los mensajes de estado de la
+      cámara y del mute, `start_camera`, `stop_camera` y `set_audio_mute`
+      no figuran en el diff porque sus líneas no cambiaron.
+    - `video_screen.rs`:
+      - Campos `quality` y `call_start`. `now = call_start.elapsed()` se
+        calcula una vez por frame.
+      - `process_engine_events` llama a `drain_engine_events` con un
+        `on_bye` que tiene el log, el estado, `close_requested`,
+        `stop_camera` y `request_repaint`. El log y el estado del BYE
+        tienen el mismo texto que en la línea base; solo cambió la
+        indentación.
+      - Se borraron `sr_stats`, `rr_stats` y `show_stats`. `grep` de
+        `fraction_lost`, `highest_seq` y "Estadísticas de Red" en el
+        archivo: vacío.
+    - `interfaz.rs`: `GuiApp::new` llama a `from_config_or_default` y, si
+      hay error, loguea con `logger.error`. `transition_to_video` le pasa
+      los umbrales a `VideoScreen::new`.
+    - **`config/client.config`**: se agregaron un comentario y las 8
+      claves `quality_*` con los valores de producción.
+      `git diff --stat` muestra `11 +-`, con un borrado, porque el archivo
+      original no terminaba con salto de línea y `jitter_buffer_ms: 500`
+      cuenta como quitada y agregada. Los valores no cambiaron.
+  - **Al terminar el grupo 2**:
+    - `cargo build` termina sin avisos.
+    - `cargo test calidad_3_` → `11 passed; 0 failed`.
+    - `cargo test` → `151 passed; 0 failed`.
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+  - **Verificación del grupo 3.** Salidas completas en
+    `docs/experimento/salidas/paso-8-hito3-verificacion.txt` y
+    `docs/experimento/salidas/paso-8-hito3-valgrind.txt`.
+    - 3.1: con los 11 y los 151 en verde, se borró `.claude/fase-roja`.
+      Después, `cargo test` → `151 passed; 0 failed` (exit 0).
+    - 3.2:
+      - `cargo fmt --all -- --check` → exit 0.
+      - `cargo clippy --all-targets` → solo los 2 avisos de la línea base
+        (`sort_by_key` e iterar sobre los valores del mapa), cada uno en
+        `lib` y en `lib test`, como en la línea base.
+      - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+        → exit 0.
+      - En `git diff v0.1.0-baseline -- src` no hay `-> Result<_, String>`
+        ni `Box<dyn Error>` nuevos.
+      - `cargo test calidad_ -- --list` → 34 nombres, los 34 con el patrón
+        `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`.
+      - El grep de la regla 4 sobre los tests nuevos no encuentra nada.
+    - 3.3:
+      - `git diff --stat v0.1.0-baseline -- src/server/` sale vacío.
+      - `git diff --stat 62a4f95 -- src config` muestra solo los
+        archivos de "Impact": `quality.rs`, `interfaz.rs`, `ui/mod.rs`,
+        `quality_panel.rs`, `video_screen.rs`, `config_loader.rs` y
+        `config/client.config`, con 892 inserciones y 119 borrados.
+      - `src/client/rtcp/` y `src/client/thread.rs` no tienen cambios.
+      - `calidad_1_12` no aparece en el diff de `quality.rs`.
+    - 3.4: `cargo valgrind test --lib` → `151 passed; 0 failed` en
+      26,66 s, exit 0 y sin reportes de errores ni fugas.
+      `openspec validate call-quality-ui --strict` →
+      `Change 'call-quality-ui' is valid`.
+  - Tasks: `openspec instructions apply` → `all_done`,
+    `{'total': 18, 'complete': 18, 'remaining': 0}`.
+  - `test_credentials.csv` cambió con cada corrida de `cargo test` y se
+    restauró cada vez con `git checkout -- test_credentials.csv`.
+  - Pendientes del hito:
+    - la skill `roomrtc-verify` y `/opsx:verify`;
+    - la prueba manual de la ubicación del detalle (Hito 4);
+    - `/opsx:archive call-quality-ui`;
+    - el push y el PR (paso 8.10).
+- Intervenciones: el usuario fijó el orden (la 2.6 primero), la condición
+  para borrar `.claude/fase-roja` y los dos commits.
+- Commit / PR: `feat: indicador de calidad en la pantalla de video (hito 3)`
+  (código, `config/` y `tasks.md`) y
+  `docs: bitácora fase roja e implementación del hito 3` (esta entrada, la
+  de la fase roja y las dos salidas nuevas). Los hashes se ven en
+  `git log`. Sin push ni PR.
+
+### 2026-10-28 · Paso 8 · Hito 3, correcciones del code review
+- Pedido: explicar por qué `cargo test --lib` daba 159 tests y no 151, y
+  aplicar los hallazgos del `/code-review` del Hito 3 como tasks de un grupo
+  5 de `tasks.md`, de a uno. El hallazgo 6 se documenta sin cambio de
+  código. Al final: `roomrtc-verify`, restaurar `test_credentials.csv`,
+  commit y esta entrada.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando, sin
+  argumentos (corrió en segundo plano):
+  ```
+  /code-review
+  ```
+  ```
+  Antes de tocar nada: ¿por qué cargo test --lib da 159 tests si esperábamos 151 (138 + 11 + 2)? Listame cuáles son los 8 de más y de qué task salen.
+
+  Después, agregá en tasks.md un grupo 5 "Hallazgos del code review" con una task por cada uno de estos y aplicalos de a uno:
+  - 5.1 (hallazgo 1): agrupá los parámetros de VideoScreen::new en un struct para que clippy vuelva a la línea base de 2 avisos. Sin #[allow].
+  - 5.2 (hallazgo 2): corregí panel_combina_los_cuatro_slots_y_ubica_cada_fila para que deje vacío el slot de recepción de audio, como dice la task 4.1, y verifique que ese slot no cuenta para el nivel combinado y no muestra valores.
+  - 5.3 (hallazgo 3): separá from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos en dos tests, uno para negativos y otro para el valor no numérico.
+  - 5.4 (hallazgo 4): show_header usa panel.level(now) en vez de armar la vista completa.
+  - 5.5 (hallazgo 5): el helper frame de los tests dibuja en el mismo orden que VideoScreen::update. Si eso rompe el test del clic, avisame antes de cambiar el test.
+  - 5.6 (hallazgo 7): helper controles(muted, sctp) en los tests.
+  El hallazgo 6 no cambia código: anotá en design.md por qué RtcpStats sigue en el canal (lo exige la 2.7) y que es candidato a sacar más adelante.
+
+  Al terminar, verificá con la skill roomrtc-verify (clippy tiene que dar exactamente los 2 avisos de la línea base), restaurá test_credentials.csv y commiteá "fix: hallazgos del code review (hito 3)". Registrá en la bitácora la etapa code review con los 7 hallazgos y qué se hizo con cada uno.
+  ```
+  Spec: `openspec/changes/call-quality-ui/`:
+  - `tasks.md`: grupo nuevo "5. Hallazgos del code review" (5.1 a 5.8).
+    La 5.7 es el hallazgo 6 y la 5.8 es la verificación.
+  - `design.md`:
+    - D4 suma por qué `RtcpStats` sigue en el canal.
+    - D10 nueva, "Ajustes del code review": el struct `CallChannels` y el
+      orden de dibujo del helper `frame`.
+- Resultado:
+  - **Los 8 tests de más.** Salen todos de la task 4.1 ("Cobertura del
+    código nuevo"), que estaba hecha pero sin commitear ni tildar. La task
+    misma esperaba 159 (151 + 8). Comprobado con
+    `git diff -U0 -- src/ | grep -E '^\+\s*fn '`:
+    - `quality_panel.rs`: `panel_combina_los_cuatro_slots_y_ubica_cada_fila`,
+      `drain_descarta_rtcp_stats`, `draw_controls_con_sctp_listo_y_muteado`,
+      `draw_controls_devuelve_el_boton_pulsado` y
+      `clic_en_el_indicador_abre_y_cierra_el_detalle`.
+    - `quality.rs`: `validate_rechaza_umbral_mala_no_finito` y
+      `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos`.
+    - `config_loader.rs`: `config_load_lee_el_archivo_y_tolera_que_falte`.
+  - **Los 7 hallazgos.** El reviewer corrió `cargo test --lib` (159 pasan),
+    `cargo fmt --check` y clippy sobre el trabajo sin commitear:
+
+    | # | Hallazgo | Qué se hizo |
+    |---|---|---|
+    | 1 | Con `thresholds`, `VideoScreen::new` tiene 8 parámetros y `clippy::too_many_arguments` suma un tercer aviso a la línea base (`video_screen.rs:127`) | Task 5.1: struct `CallChannels { ui, events, sctp_events }` en `video_screen.rs`, con los tres receptores que `CallSession::new` crea para cada llamada. `VideoScreen::new` queda con 6 parámetros, y los umbrales siguen siendo uno propio, como dice "Impact" de `proposal.md`. Sin `#[allow]`. `interfaz.rs` arma el struct. Clippy vuelve a dar los 2 avisos de la línea base |
+    | 2 | La task 4.1 dice que el test deja vacío el slot de recepción de audio, pero el test cargaba los 4 slots | Task 5.2: el test ya no manda evento de recepción de audio, y esa fila se espera en "Sin datos", gris y con `values: None`. Como `peor()` es `max` y "Sin datos" es el nivel más bajo, el assert del nivel combinado ("Mala") no distingue si el slot vacío cuenta o no. Por eso Claude sumó un segundo panel: tres slots "Buena" y recepción de audio vacía dan "Buena", no "Sin datos" |
+    | 3 | `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos` también prueba `quality_rtt_good_ms: true`, que no es negativo | Task 5.3: el caso del booleano pasó a `from_config_rechaza_umbral_no_numerico`, y el original quedó solo con los negativos |
+    | 4 | `show_header` arma la vista completa (4 filas y 12 `String`) solo para la etiqueta y el color | Task 5.4: usa `panel.level(now)` con `level_label` y `level_color` |
+    | 5 | El helper `frame` dibuja la cabecera antes que `show_detail`, al revés que `VideoScreen::update` | Task 5.5: `frame` llama primero a `show_detail` y después al `CentralPanel`. El test del clic siguió pasando, así que no hubo que consultar ni cambiarlo |
+    | 6 | `drain_engine_events` descarta `RtcpStats`, que el motor sigue mandando cada segundo | Task 5.7, sin cambio de código: en design.md D4 se anotó que el escenario 2.7 exige que el motor lo emita y que quitarlo tocaría `thread.rs`. Queda como candidato a sacar en un change que modifique ese escenario |
+    | 7 | `ControlsState` se arma a mano en al menos 4 tests | Task 5.6: helper `controles(is_muted, sctp_ready)`. `grep "ControlsState {"` en `quality_panel.rs` da solo el helper |
+
+  - **Verificación (`roomrtc-verify`, task 5.8).** Hito 3, con base `HEAD`
+    `1316255` y los cambios sin commitear (task 4.1 y grupo 5):
+    - `cargo test` → exit 0,
+      `test result: ok. 160 passed; 0 failed; 0 ignored` (159 + el test
+      separado en la 5.3). Salida:
+      `docs/experimento/salidas/paso-8-hito3-review-cargo-test.txt`.
+    - `cargo clippy --all-targets` → exit 0, solo los 2 avisos de la línea
+      base, en `src/client/call/video_jitter_buffer.rs:268:24` y
+      `src/client/ice/agent.rs:103:9`, duplicados en `lib test`. Salida:
+      `docs/experimento/salidas/paso-8-hito3-review-cargo-clippy.txt`.
+    - `cargo fmt --all -- --check` → exit 0, sin diferencias.
+    - Ninguno de los 107 tests de la línea base falta (`comm` vacío). No hay
+      `#[ignore]` nuevos, `--ignored` no lista nada y en el diff no se
+      quitó ninguna línea con `assert`, `#[test]` ni `should_panic`.
+    - `cargo test calidad_3_` → `11 passed; 0 failed`. `cargo test calidad_ -- --list`
+      → 34 nombres, todos con el patrón.
+    - `openspec validate call-quality-ui --strict` →
+      `Change 'call-quality-ui' is valid`.
+  - `test_credentials.csv` quedó modificado por los tests y se restauró con
+    `git restore test_credentials.csv`.
+  - El commit incluye también la task 4.1, que estaba sin commitear. La 4.1
+    sigue sin tildar: falta comprobar que la cobertura de las líneas nuevas
+    supera el 80 % con `cargo llvm-cov`.
+- Intervenciones:
+  - El usuario pidió explicar los 159 tests antes de tocar nada, definió
+    cada task del grupo 5 y la condición de consultar si la 5.5 rompía el
+    test del clic (no lo rompió).
+  - Por su cuenta, Claude:
+    - agrupó los canales y no los umbrales en la 5.1;
+    - sumó el segundo panel de la 5.2;
+    - agregó las tasks 5.7 (hallazgo 6) y 5.8 (verificación);
+    - agregó la D10 de design.md.
+- Commit / PR: `bb67244` `fix: hallazgos del code review (hito 3)`. Esta
+  entrada y las dos salidas quedan sin commitear. Sin push ni PR.
+
+### 2026-10-28 · Paso 8 · Hito 3, cierre del hito
+- Pedido: medir la cobertura de las líneas nuevas y cerrar la task 4.1,
+  archivar `call-quality-ui`, validar las specs principales y cerrar el
+  Hito 3 en la bitácora con todas sus etapas.
+- Prompt o spec:
+  ```
+  1. Corré cargo llvm-cov sobre los archivos tocados en el hito (quality_panel.rs, quality.rs, config_loader.rs, video_screen.rs, interfaz.rs) y decime la cobertura de líneas de cada uno y de las líneas nuevas. Si las líneas nuevas superan el 80 %, tildá la 4.1. Si no, decime qué líneas quedan sin cubrir antes de agregar tests. Guardá la salida en docs/experimento/salidas/paso-8-hito3-llvm-cov.txt.
+  2. Restaurá test_credentials.csv y commiteá: git add docs/experimento openspec && git commit -m "docs: bitácora code review y cobertura del hito 3"
+  3. Seguí con /opsx:archive call-quality-ui. Después corré openspec validate --specs --strict y openspec list. Si algún requisito pasa de 500 caracteres, acortalo sin cambiar las reglas y avisame. Commit: "docs: archiva call-quality-ui".
+  4. Usá la skill roomrtc-bitacora para cerrar el Hito 3 (todas las etapas) y commiteá "docs: bitácora del hito 3". Mostrame git log --oneline -8 y git status.
+  ```
+  Spec: `openspec/changes/archive/2026-10-28-call-quality-ui/` (archivada,
+  con las 27 tasks tildadas), sincronizada en
+  `openspec/specs/call-quality/spec.md` y
+  `openspec/specs/rtcp-statistics/spec.md`.
+- Resultado:
+  - **Cobertura (task 4.1).** `cargo llvm-cov --lib --lcov` sobre `HEAD`
+    `bb67244` → `test result: ok. 160 passed; 0 failed`. Salida:
+    `docs/experimento/salidas/paso-8-hito3-llvm-cov.txt`.
+    - Cobertura de líneas por archivo (`cargo llvm-cov report --summary-only`):
+
+      | Archivo | Líneas | Sin cubrir | Cobertura |
+      |---|---|---|---|
+      | `client/ui/quality_panel.rs` | 537 | 7 | 98.70 % |
+      | `client/call/quality.rs` | 450 | 1 | 99.78 % |
+      | `config_loader.rs` | 73 | 3 | 95.89 % |
+      | `client/ui/video_screen.rs` | 377 | 345 | 8.49 % |
+      | `client/interfaz.rs` | 217 | 217 | 0.00 % |
+      | TOTAL de la lib | 10150 | 5427 | 46.53 % |
+
+    - Líneas nuevas: las agregadas en `git diff -U0 62a4f95 HEAD`, cruzadas
+      con las líneas `DA:` del lcov (un script en el scratchpad de la
+      sesión). Las no ejecutables no cuentan:
+
+      | Archivo | Ejecutables nuevas | Cubiertas | Cobertura |
+      |---|---|---|---|
+      | `quality_panel.rs` | 519 | 518 | 99.81 % |
+      | `quality.rs` | 144 | 144 | 100.00 % |
+      | `config_loader.rs` | 51 | 50 | 98.04 % |
+      | `video_screen.rs` | 76 | 30 | 39.47 % |
+      | `interfaz.rs` | 14 | 0 | 0.00 % |
+      | **Total** | **804** | **742** | **92.29 %** |
+
+    - Supera el 80 %, así que se tildó la 4.1. Lo que queda sin cubrir son
+      los envoltorios de `VideoScreen` y `GuiApp`, que la 4.1 ya excluía
+      porque no se pueden construir en un test, y dos líneas sueltas:
+      - `quality_panel.rs:75`, el brazo de `slot_index` de recepción de
+        audio. Quedó sin cubrir con la task 5.2, que sacó el evento de
+        recepción de audio de `panel_combina_los_cuatro_slots_y_ubica_cada_fila`.
+      - `config_loader.rs:62`, una llave de cierre de `Config::parse`.
+    - `test_credentials.csv` no cambió con esta corrida.
+    - Commit: `46970d8 docs: bitácora code review y cobertura del hito 3`.
+      Incluye la entrada del code review, las salidas del code review y de
+      cobertura, y la 4.1 tildada. La entrada del code review decía que
+      "la 4.1 sigue sin tildar" y que la entrada quedaba sin commitear:
+      las dos cosas quedan resueltas con este commit.
+  - **Archive (`/opsx:archive call-quality-ui`).**
+    - `openspec status` → 4 artefactos `done`. `openspec list --json` →
+      `completedTasks: 27`, `totalTasks: 27`.
+    - Sincronización de las specs, hecha por Claude con un script que copia
+      los bloques del delta sin transcribirlos:
+      - `call-quality`: se agregaron los 6 requisitos ADDED (de 14 a 20),
+        con 11 escenarios `calidad_3_`.
+      - `rtcp-statistics`: MODIFIED "Entrega de eventos a la pantalla de
+        video" reemplazado, y REMOVED "Ventana de estadísticas de red"
+        quitado. El script dejó pegado el requisito siguiente y Claude
+        agregó la línea en blanco que faltaba.
+      - No quedó ningún encabezado de delta en las specs principales.
+    - No se preguntó si sincronizar: el follow-up de `tasks.md` ya decía
+      que el archive saca "Ventana de estadísticas de red" de
+      `openspec/specs/rtcp-statistics/spec.md`.
+    - El change se movió a
+      `openspec/changes/archive/2026-10-28-call-quality-ui/`.
+    - `openspec validate --specs --strict` → `✓ spec/call-quality`,
+      `✓ spec/rtcp-statistics`, `Totals: 2 passed, 0 failed (2 items)`,
+      exit 0. `openspec list` → `No active changes found.`
+    - Largo de los requisitos (texto antes del primer escenario): ninguno
+      pasa de 500 caracteres. Los más largos son "Procesamiento de SR
+      entrantes" con 496, "Procesamiento de BYE" con 495 y "Procesamiento
+      de RR entrantes" con 492, todos de `rtcp-statistics` y anteriores a
+      este hito. No se acortó nada.
+    - Commit: `d4863f2 docs: archiva call-quality-ui`.
+  - **Etapas del hito y sus commits.** El commit de cada entrada sale de
+    `git show <hash> -- docs/experimento/bitacora.md`. Las entradas
+    originales no se modifican.
+
+    | Etapa (entrada) | Commit del trabajo | Commit de la entrada |
+    |---|---|---|
+    | Apertura del Hito 3 | — (sin código) | `bbe0bae` (21:22:33) |
+    | Explore | — | **no hay entrada** (ver Pendientes) |
+    | Proponer | `af2b6a9` (22:12:40) | `b8ff113` (22:24:33) |
+    | Revisar y `/opsx:update` | `af2b6a9` (el change ya entró revisado) | `b8ff113` |
+    | Tests en rojo (1.1 a 1.5) | `eda8f6d` (22:24:34) | `1316255` (23:07:51) |
+    | Implementar (2.1 a 3.4) | `12c9a95` (23:07:51) | `1316255` |
+    | Cobertura (4.1), hecha antes del code review | tests en `bb67244` (23:36:03), sin commitear hasta ese momento; task tildada en `46970d8` (23:42:14) | esta entrada |
+    | Correcciones del code review (grupo 5) | `bb67244` (23:36:03) | `46970d8` |
+    | Archive | `d4863f2` (23:44:20) | esta entrada |
+    | Cierre del hito | — | `docs: bitácora del hito 3` (este commit) |
+
+  - **Tests de regresión que pasaron desde el inicio** (entrada "tests en
+    rojo"):
+    - `calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva`: pasó en
+      la fase roja, porque el canal propio de cada llamada y el "Sin datos"
+      por defecto ya lo cumplían.
+    - `config_parse_lee_enteros_booleanos_y_texto`: pasó desde el andamiaje,
+      porque `parse` es el cuerpo de `load` movido tal cual.
+    - Los 138 tests previos al hito (107 de la línea base, 14 `calidad_1_`,
+      9 `calidad_2_` y 8 de soporte) pasaron en cada etapa: 138 en la fase
+      roja (`--skip`), después 151, 159 y 160.
+  - **Estado final del hito**:
+    - Tests: 160 pasan, 0 fallan (lib): 138 + 11 `calidad_3_` + 2 de
+      soporte de la fase roja + 8 de la 4.1 + 1 de la 5.3.
+    - `cargo test calidad_ -- --list` → 34 nombres (14 + 9 + 11), todos
+      con el patrón.
+    - Clippy: los 2 avisos de la línea base. `cargo fmt`: exit 0.
+    - `src/server/`, `src/client/rtcp/` y `src/client/thread.rs`: sin
+      cambios.
+    - Cobertura de las líneas nuevas: 92.29 %.
+    - `cargo valgrind test --lib`: la última corrida es la de la task 3.4,
+      con 151 tests. No se volvió a correr después de la 4.1 ni del code
+      review.
+    - Specs: `openspec validate --specs --strict` → 2 passed. Change
+      archivado y sin changes activos.
+    - Inicio del hito: pendiente (hora del `/opsx:explore`). Último commit
+      de trabajo: `d4863f2`, a las 23:44:20.
+  - **Pasan al Hito 4** (prueba manual):
+    - Vuelta a la lista de usuarios al terminar la llamada por "Finalizar
+      llamada" o por BYE.
+    - El detalle no llega a la fila de controles, ni siquiera al achicar la
+      ventana del cliente.
+    - Los controles funcionan como antes.
+  - **Mejora fuera de alcance**: sacar `EngineEvent::RtcpStats` del canal,
+    en un change que modifique el escenario 2.7 (design.md D4 archivado).
+- Intervenciones: el usuario fijó el umbral de cobertura para tildar la
+  4.1, el criterio de los 500 caracteres y los tres commits. No hubo
+  correcciones.
+- Commit / PR: `46970d8` (code review y cobertura), `d4863f2` (archive) y
+  `docs: bitácora del hito 3` (esta entrada). La rama `feat/calidad-h3-ui`
+  no está publicada (`git ls-remote --heads origin feat/calidad-h3-ui` sale
+  vacío), así que el push y el PR hacia `feat/indicador_calidad` (paso
+  8.10) siguen pendientes.
+- Pendientes del hito:
+  - Entrada del `/opsx:explore` del Hito 3 y su hora, que es el inicio del
+    hito con el criterio explore → PR. No está en esta sesión y no se
+    reconstruye.
+  - `/opsx:verify`: el follow-up del change lo pedía antes del PR y no se
+    corrió.
+  - `cargo valgrind test --lib` con los 160 tests.
+  - Push, PR, SonarQube Cloud del PR y la fila "Hito 3" de "Costo por
+    hito" (sesiones, tiempo, costo, tokens y líneas +/−, que salen del PR).
+
+### 2026-10-29 · Paso 8 (aclaración) · Explore del Hito 3 e inicio del hito
+- Pedido: completar el pendiente "entrada del `/opsx:explore` del Hito 3 y
+  su hora" de la entrada "Hito 3, cierre del hito", con el prompt que pasó
+  el usuario y la hora sacada de los registros de sesión.
+- Prompt o spec: el prompt del explore, tal como lo pasó el usuario:
+  ```
+  /opsx:explore Hito 3: mostrar el indicador en VideoScreen
+  (src/client/ui/video_screen.rs). Proponé cómo separar el estado (QualityPanel)
+  del dibujo para testearlo, cómo dibujar en un egui::Context sin ventana en los
+  tests, dónde ubicar el indicador sin tapar los controles y cómo leer los
+  umbrales de config/client.config con los valores de producción por defecto.
+  Tené en cuenta lo heredado del Hito 2 que está en la bitácora: el hallazgo 6
+  (QualityThresholds), la decisión D6 (un tracker por sentido y por medio) y la
+  rama vacía de CallQuality en process_engine_events.
+  ```
+  El pedido de esta aclaración está en el prompt de la entrada siguiente
+  (punto 1).
+- Resultado:
+  - Búsqueda: `grep -l "opsx:explore Hito 3"` sobre los `.jsonl` de
+    `~/.claude/projects/-home-franco-Escritorio-TPP-TPP-SDD-Sistema-de-Videollamadas-Rust/`
+    encontró dos sesiones. Una es la sesión actual (`b2473da9`), donde
+    aparece solo dentro del pedido de esta aclaración. La otra es
+    `a4e9fd82-91f6-4a7a-9c04-74b675e43f5e`.
+  - En `a4e9fd82`, el primer mensaje de usuario con
+    `<command-name>/opsx:explore</command-name>` y
+    `<command-args>Hito 3: mostrar el indicador en VideoScreen …` tiene
+    `"timestamp": "2026-10-29T00:25:29.725Z"`, que en hora local (−03:00)
+    es **2026-10-28 21:25:29**. Cae dentro del rango que indicó el usuario
+    (21:25 a 21:36).
+  - **Inicio del Hito 3 (criterio explore → PR): 2026-10-28 21:25:29**,
+    sesión `a4e9fd82`. Es 3 minutos después de `bbe0bae docs: apertura del
+    hito 3` (21:22:33).
+  - Las decisiones del explore no se reconstruyen acá. Las que tomó el
+    change figuran en la entrada "Hito 3, proponer" y en el design
+    archivado (D1 a D9).
+- Intervenciones: el usuario pasó el prompt textual y el rango horario, y
+  pidió sacar la hora exacta de los registros de sesión.
+- Commit / PR: `docs: verify y valgrind final del hito 3`, junto con la
+  entrada siguiente.
+
+### 2026-10-29 · Paso 8 · Hito 3, verify (después del archive) y valgrind final
+- Pedido: hacer a mano la verificación equivalente a `/opsx:verify` sobre
+  el change ya archivado, volver a correr `cargo valgrind test --lib` con los
+  160 tests y commitear.
+- Prompt o spec:
+  ```
+  1. Explore del Hito 3. El prompt fue este (copialo tal cual en la entrada):
+
+  /opsx:explore Hito 3: mostrar el indicador en VideoScreen
+  (src/client/ui/video_screen.rs). Proponé cómo separar el estado (QualityPanel)
+  del dibujo para testearlo, cómo dibujar en un egui::Context sin ventana en los
+  tests, dónde ubicar el indicador sin tapar los controles y cómo leer los
+  umbrales de config/client.config con los valores de producción por defecto.
+  Tené en cuenta lo heredado del Hito 2 que está en la bitácora: el hallazgo 6
+  (QualityThresholds), la decisión D6 (un tracker por sentido y por medio) y la
+  rama vacía de CallQuality en process_engine_events.
+
+  La hora exacta no la anoté. Sacala de los registros de sesión: buscá en ~/.claude/projects/ (carpeta de este repo) el primer mensaje de hoy que empiece con "/opsx:explore Hito 3" y usá su timestamp, en hora local. Debería estar entre las 21:25 y las 21:36. Anotá también el ID de esa sesión.
+
+  2. /opsx:verify: como el change ya está archivado, hacé la verificación equivalente a mano sobre openspec/changes/archive/<fecha>-call-quality-ui/. Por cada requisito y scenario del delta, indicá dónde está implementado y qué test lo cubre, y clasificá los problemas como CRITICAL, WARNING o SUGGESTION, como haría /opsx:verify. Tiene que dar 0 CRITICAL. En la bitácora, anotá que el verify se hizo después del archive por un error de orden, y cómo se hizo.
+
+  3. Valgrind: corré de nuevo cargo valgrind test --lib con los 160 tests y guardá la salida en docs/experimento/salidas/paso-8-hito3-valgrind-final.txt.
+
+  4. Restaurá test_credentials.csv, commiteá "docs: verify y valgrind final del hito 3" y mostrame git status. El push lo hago yo y después seguimos con el PR.
+  ```
+  Spec: `openspec/changes/archive/2026-10-28-call-quality-ui/` (delta de
+  `call-quality` y `rtcp-statistics`, design, proposal y tasks).
+- Resultado:
+  - **El verify se hizo después del archive, por un error de orden.** El
+    follow-up de `tasks.md` pedía `/opsx:verify` antes del PR. En la etapa
+    de cierre se corrió `/opsx:archive` sin haberlo hecho, y el pendiente se
+    detectó al registrar el cierre. Con el change archivado, `/opsx:verify`
+    no tiene un change activo sobre el cual correr. Por eso Claude hizo la
+    verificación a mano, con los mismos tres ejes (completitud, corrección y
+    coherencia) y la misma escala de severidad:
+    - Requisitos y escenarios: leídos del delta archivado
+      (`grep "^### Requirement\|^#### Scenario"` sobre `specs/*/spec.md`).
+    - Implementación: ubicada con `grep -n` en `quality_panel.rs`,
+      `video_screen.rs`, `quality.rs`, `config_loader.rs`, `interfaz.rs`,
+      `config/client.config` y `rtc_engine.rs`.
+    - Tests: los nombres de los escenarios contra `cargo test -- --list`, y
+      todos en verde en la corrida de valgrind de esta entrada.
+    - Coherencia: "Impact" de `proposal.md` contra
+      `git diff --stat 62a4f95 HEAD -- src config`, y las tasks tildadas.
+  - **Completitud.**
+    - Tasks: 27 `[x]` y 0 `[ ]` en el `tasks.md` archivado.
+    - "Impact" contra el diff: coinciden los 7 archivos. Son
+      `quality_panel.rs` (nuevo), `ui/mod.rs`, `video_screen.rs`,
+      `quality.rs`, `config_loader.rs`, `interfaz.rs` y
+      `config/client.config`, con 1189 inserciones y 130 borrados.
+    - Fuera de alcance, sin cambios: `git diff --stat v0.1.0-baseline -- src/server/`
+      vacío, y `git diff --stat 62a4f95 HEAD -- src/client/rtcp src/client/thread.rs`
+      vacío.
+  - **Requisitos y escenarios del delta:**
+
+    | Requisito (delta) | Implementación | Escenario → test |
+    |---|---|---|
+    | ADDED Indicador de calidad en la pantalla de video | `QualityPanel::level` (`quality_panel.rs:119`, peor de 4 slots con `peor()`), `level_label`/`level_color` (`:34`, `:43`), `show_header` (`:168`), `drain_engine_events` (`:210`, `while let`); `VideoScreen::update` llama a `show_header` (`video_screen.rs:181`) | 3.1 → `calidad_3_1_sin_eventos_muestra_sin_datos_gris` · 3.2 → `calidad_3_2_tres_buenas_muestran_buena_verde` · 3.6 → `calidad_3_6_frame_con_eventos_pendientes_termina_en_mala`. "Sin datos no empeora": `panel_combina_los_cuatro_slots_y_ubica_cada_fila` (soporte) |
+    | ADDED Detalle de calidad en unidades legibles | `view` (`:127`), `format_loss`/`format_jitter`/`format_rtt` (`:53`, `:57`, `:62`), `toggle_detail`, `show_detail` (`:184`, `anchor LEFT_BOTTOM` en `:190`, `DETAIL_MAX_HEIGHT` en `:24`) | 3.3 → `calidad_3_3_detalle_en_unidades_legibles` · 3.4 → `calidad_3_4_rtt_sin_dato_muestra_guion`. Fila vencida sin valores y clic: `panel_combina_…` y `clic_en_el_indicador_abre_y_cierra_el_detalle` (soporte) |
+    | ADDED Indicador sin datos por falta de eventos | `QualityTracker` por slot con `stale_after`; reloj `now = call_start.elapsed()` (`video_screen.rs:162`, `update`) | 3.5 → `calidad_3_5_cinco_segundos_sin_eventos_sin_datos` |
+    | ADDED Indicador propio de cada llamada | `VideoScreen::new` crea `QualityPanel::new(thresholds)` y `call_start` (`video_screen.rs:161-162`); canal propio en `RtcEngine::new` (`rtc_engine.rs:177`) | 3.7 → `calidad_3_7_llamada_nueva_arranca_sin_datos` · 3.8 → `calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva` |
+    | ADDED Controles de la pantalla de video sin cambios | `draw_controls` (`video_screen.rs:87`) con los textos de la línea base; `show_controls` como envoltorio; `thread.rs` sin cambios (BYE y PLI) | 3.9 → `calidad_3_9_controles_y_tests_existentes_intactos`. Soporte: `draw_controls_con_sctp_listo_y_muteado`, `draw_controls_devuelve_el_boton_pulsado` |
+    | ADDED Umbrales desde configuración | `validate` (`quality.rs:106`), `from_config` (`:133`) con `read_number` (`:172`), `from_config_or_default` (`:162`); `Config::parse`/`get_value` (`config_loader.rs:41`, `:69`); `GuiApp::new` loguea el error (`interfaz.rs:63-66`); 8 claves en `config/client.config:12-19` | 3.10 → `calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto` · 3.11 → `calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion`. Soporte: `validate_rechaza_umbral_mala_no_finito`, `from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos`, `from_config_rechaza_umbral_no_numerico`, `config_parse_lee_enteros_booleanos_y_texto`, `config_load_lee_el_archivo_y_tolera_que_falte` |
+    | MODIFIED Entrega de eventos a la pantalla de video | `drain_engine_events` (`quality_panel.rs:210`): `Bye` → `on_bye` (`:218`), `CallQuality` → `on_event`, `RtcpStats` descartado (`:221`); `process_engine_events` (`video_screen.rs:382-388`) con el log "Recibido BYE", el estado "Peer {} finalizó la llamada", `close_requested` y `stop_camera` | "Varios eventos pendientes en un frame" → `calidad_3_6_…` · "BYE del par" → `drain_aplica_cada_bye_en_orden` (orden y ruteo de los BYE; ver W1). Soporte: `drain_descarta_rtcp_stats` |
+    | REMOVED Ventana de estadísticas de red | `grep -rn "show_stats\|sr_stats\|rr_stats\|Estadísticas de Red" src/` solo encuentra el assert de `calidad_3_3`, que verifica que no aparece | `calidad_3_3_…` (assert de ausencia) |
+
+  - **Problemas encontrados:**
+    - CRITICAL: ninguno.
+    - WARNING:
+      - W1: los efectos del escenario "BYE del par" (cerrar la llamada,
+        detener la cámara y el estado "Peer 2222 finalizó la llamada")
+        están en el closure de `VideoScreen::process_engine_events`, que no
+        se puede construir en un test. El test automático cubre el ruteo y
+        el orden (`drain_aplica_cada_bye_en_orden`), y el texto es el de la
+        línea base (entrada "Hito 3, implementar"). Se comprueba en la
+        prueba manual del Hito 4.
+    - SUGGESTION:
+      - S1: `quality_panel.rs:75`, el brazo de recepción de audio de
+        `slot_index`, quedó sin cubrir desde la task 5.2. Un evento de
+        recepción de audio en cualquier test de soporte lo cubre.
+      - S2: `EngineEvent::RtcpStats` sigue viajando por el canal sin
+        consumidor (hallazgo 6 del code review, en D4 archivado).
+      - S3: la ubicación del detalle respecto de los controles (D3) no
+        tiene test automático. Ya figura en Risks y en la prueba manual del
+        Hito 4.
+    - Resultado: **0 CRITICAL, 1 WARNING y 3 SUGGESTION.**
+  - **Valgrind final**: `cargo valgrind test --lib` →
+    `test result: ok. 160 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.82s`,
+    exit 0. La salida no tiene reportes de errores ni de fugas. Salida:
+    `docs/experimento/salidas/paso-8-hito3-valgrind-final.txt`.
+  - Con esto quedan resueltos tres pendientes de la entrada "Hito 3, cierre
+    del hito": el explore y su hora (entrada anterior), `/opsx:verify` y
+    `cargo valgrind test --lib` con los 160 tests.
+- Intervenciones: Claude había dejado el verify como pendiente en la
+  entrada del cierre. El usuario decidió hacerlo a mano sobre el change
+  archivado y pidió dejar registrado el error de orden.
+- Commit / PR: `docs: verify y valgrind final del hito 3`. El push lo hace
+  el usuario. El PR sigue pendiente (paso 8.10).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -3894,22 +4889,22 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
-| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
-| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
-| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
-| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
 | Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | |
-| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
-| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | | |
+| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
 | Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | |
 | Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | | |
-| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | | | |
-| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | | | |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | | |
+| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | | |
 | Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
-| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | | | |
+| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | 0 (PR #7, `new_violations`) | | |
 | Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | 0 / 0 / 0 (PR #5, informado por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): es el código nuevo; el total es 0 / 0 / 4) | | | |
-| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | | | |
-| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | | | |
+| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | | |
+| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | | |
 | Código nuevo: líneas nuevas | no registrado | 550 | | | | |
 | Código nuevo: deuda nueva | no registrado | 0 min (`new_technical_debt` 0) | | | | |
 | Código nuevo: hotspots nuevos | no registrado | 0 | 0 (PR #5, informado por el usuario) | | | |
@@ -3925,7 +4920,7 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | tramo del hito en `949db29a`: 1 h 34 min 48 s (23:31:55 a 01:06:43) · en `8fe1408a`: 48 min 4 s (01:09:07 a 01:57:11) (paso 6, aclaración del 2026-10-28) · antes: sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 2 h 27 min (23:31:55 a 01:58:26, de `/opsx:explore` a la creación del PR #3) (paso 6, aclaración del 2026-10-28) · antes: 1 h 50 min (23:25 a 01:15; informado por el usuario) | ≈ 12,61 (ccusage, tramo 23:31:55 a 01:58:26: 6,88 + 5,73, estimación prorrateada por tokens con error de hasta 0,12) · referencia: sesiones completas 15,08 según ccusage (7,46 + 7,62) (paso 6, aclaración del 2026-10-28) · antes: 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | tramo 23:31:55 a 01:58:26, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 6, aclaración del 2026-10-28) · antes: sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | 338 | 175 084 | 435 525 | 28 697 226 | 29 308 173 | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
 | Hito 2 (paso 7) | 2: `0c101b00` y `7edc576d` | tramo del hito en `0c101b00`: 2 h 19 min 49 s (08:37:19 a 10:57:08; la sesión va de 08:26:30 a 10:57:14) · en `7edc576d`: 56 min 16 s (10:58:32 a 11:54:48; la sesión sigue hasta las 13:26:23) | 3 h 19 min (08:37:19 a 11:56:09, de `/opsx:explore` a la creación del PR #5; antes 2 h 40 min, de 08:20 a 11:00) (paso 7, aclaración del 2026-10-28) | ≈ 19,86 (ccusage, tramo 08:37:19 a 11:56:09: 12,42 + 7,44, estimación prorrateada por tokens con error de hasta 0,12; antes 16) · referencia: sesiones completas 21,94 según ccusage y ≈ 24 según `/usage` (paso 7, aclaración del 2026-10-28) | tramo 08:37:19 a 11:56:09, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 7, aclaración del 2026-10-28) | 442 | 270 761 | 627 323 | 48 304 479 | 49 203 005 | claude-opus-5-5 | +3828 / −357 (PR #5, `gh pr view 5`) |
-| Hito 3 (paso 8) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 3 (paso 8) | 2: `a4e9fd82` y `b2473da9` | tramo del hito en `a4e9fd82`: 1 h 56 min 50 s (21:25:29 a 23:22:19; la sesión va de 21:06:43 a 23:22:20) · en `b2473da9`: 1 h 38 min 26 s (23:24:17 a 01:02:43; la sesión sigue hasta las 01:08:27) | 3 h 37 min (21:25:29 a 01:02:46, de `/opsx:explore` a la creación del PR #7) | ≈ 18,37 (ccusage, tramo 21:25:29 a 01:02:46: 12,12 + 6,25, estimación prorrateada por tokens) · referencia: sesiones completas 19,36 según ccusage (12,94 + 6,42) (`salidas/paso-8-hito3-ccusage-session.txt`) | tramo 21:25:29 a 01:02:46, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) | 416 | 234 441 | 722 244 | 40 163 665 | 41 120 766 | claude-opus-5-5 | +4026 / −160 (PR #7, `gh pr view 7`) |
 | Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
 
 ### Prueba manual (paso 9)

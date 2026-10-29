@@ -1,3 +1,4 @@
+use crate::config_loader::{Config, ConfigValue};
 use std::fmt::Display;
 use std::time::Duration;
 
@@ -20,6 +21,8 @@ pub enum QualityError {
     JitterFueraDeRango(f64),
     PerdidaFueraDeRango(f64),
     ClockRateInvalido,
+    /// Umbral de configuración inválido; lleva la clave de `client.config`.
+    UmbralInvalido(&'static str),
 }
 
 impl Display for QualityError {
@@ -34,6 +37,7 @@ impl Display for QualityError {
                 write!(f, "Perdida fuera de rango: {} %", pct)
             }
             QualityError::ClockRateInvalido => write!(f, "Clock rate invalido: 0"),
+            QualityError::UmbralInvalido(clave) => write!(f, "Umbral invalido: {}", clave),
         }
     }
 }
@@ -86,6 +90,95 @@ impl Default for QualityThresholds {
             hysteresis_reports: QUALITY_HYSTERESIS_REPORTS,
             stale_after: Duration::from_secs(QUALITY_STALE_SECS),
         }
+    }
+}
+
+/// Claves de `client.config` de cada par [buena, mala].
+const LOSS_KEYS: [&str; 2] = ["quality_loss_good_pct", "quality_loss_bad_pct"];
+const JITTER_KEYS: [&str; 2] = ["quality_jitter_good_ms", "quality_jitter_bad_ms"];
+const RTT_KEYS: [&str; 2] = ["quality_rtt_good_ms", "quality_rtt_bad_ms"];
+const HYSTERESIS_KEY: &str = "quality_hysteresis_reports";
+const STALE_KEY: &str = "quality_stale_secs";
+
+impl QualityThresholds {
+    /// Rechaza umbrales no finitos o negativos, buena > mala, histéresis 0 y tiempo sin datos 0.
+    /// El error nombra la clave de `client.config` del valor rechazado.
+    pub fn validate(&self) -> Result<(), QualityError> {
+        for ([buena, mala], [clave_buena, clave_mala]) in [
+            (self.loss_pct, LOSS_KEYS),
+            (self.jitter_ms, JITTER_KEYS),
+            (self.rtt_ms, RTT_KEYS),
+        ] {
+            if !(buena.is_finite() && buena >= 0.0) {
+                return Err(QualityError::UmbralInvalido(clave_buena));
+            }
+            if !(mala.is_finite() && mala >= 0.0) {
+                return Err(QualityError::UmbralInvalido(clave_mala));
+            }
+            if buena > mala {
+                return Err(QualityError::UmbralInvalido(clave_buena));
+            }
+        }
+        if self.hysteresis_reports == 0 {
+            return Err(QualityError::UmbralInvalido(HYSTERESIS_KEY));
+        }
+        if self.stale_after.is_zero() {
+            return Err(QualityError::UmbralInvalido(STALE_KEY));
+        }
+        Ok(())
+    }
+
+    /// Lee los umbrales de las claves `quality_*`; una clave ausente toma el valor de producción.
+    /// Una clave que no es un entero, o un entero fuera de rango, se rechaza.
+    pub fn from_config(config: &Config) -> Result<Self, QualityError> {
+        let par = |[clave_buena, clave_mala]: [&'static str; 2], [buena, mala]: [f64; 2]| {
+            Ok::<_, QualityError>([
+                read_number(config, clave_buena, buena, |n| Some(f64::from(n)))?,
+                read_number(config, clave_mala, mala, |n| Some(f64::from(n)))?,
+            ])
+        };
+        let thresholds = Self {
+            loss_pct: par(LOSS_KEYS, QUALITY_LOSS_PCT)?,
+            jitter_ms: par(JITTER_KEYS, QUALITY_JITTER_MS)?,
+            rtt_ms: par(RTT_KEYS, QUALITY_RTT_MS)?,
+            hysteresis_reports: read_number(
+                config,
+                HYSTERESIS_KEY,
+                QUALITY_HYSTERESIS_REPORTS,
+                |n| u32::try_from(n).ok(),
+            )?,
+            stale_after: Duration::from_secs(read_number(
+                config,
+                STALE_KEY,
+                QUALITY_STALE_SECS,
+                |n| u64::try_from(n).ok(),
+            )?),
+        };
+        thresholds.validate()?;
+        Ok(thresholds)
+    }
+
+    /// Como `from_config`, pero ante un error devuelve los valores de producción y el error.
+    pub fn from_config_or_default(config: &Config) -> (Self, Option<QualityError>) {
+        match Self::from_config(config) {
+            Ok(thresholds) => (thresholds, None),
+            Err(e) => (Self::default(), Some(e)),
+        }
+    }
+}
+
+/// Lee un entero de la config: `default` si la clave falta, `Err` si no es un entero o si
+/// `convert` lo rechaza.
+fn read_number<T>(
+    config: &Config,
+    key: &'static str,
+    default: T,
+    convert: impl Fn(i32) -> Option<T>,
+) -> Result<T, QualityError> {
+    match config.get_value(key) {
+        None => Ok(default),
+        Some(ConfigValue::Number(n)) => convert(*n).ok_or(QualityError::UmbralInvalido(key)),
+        Some(_) => Err(QualityError::UmbralInvalido(key)),
     }
 }
 
@@ -510,5 +603,126 @@ mod tests {
         assert_eq!(QUALITY_HYSTERESIS_REPORTS, 3);
         assert_eq!(QUALITY_STALE_SECS, 5);
         assert_eq!(QualityThresholds::default(), umbrales_test());
+    }
+
+    #[test]
+    fn calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto() {
+        let config = Config::parse("video_fps: 30\nquality_loss_good_pct: 3\n");
+        let esperado = QualityThresholds {
+            loss_pct: [3.0, 10.0],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            QualityThresholds::from_config(&config),
+            Ok(esperado.clone())
+        );
+        assert_eq!(
+            QualityThresholds::from_config_or_default(&config),
+            (esperado, None)
+        );
+
+        let vacia = Config::parse("video_fps: 30\n");
+        assert_eq!(
+            QualityThresholds::from_config(&vacia),
+            Ok(QualityThresholds::default())
+        );
+    }
+
+    #[test]
+    fn calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion() {
+        let casos = [
+            ("quality_jitter_good_ms: -5\n", "quality_jitter_good_ms"),
+            ("quality_rtt_bad_ms: abc\n", "quality_rtt_bad_ms"),
+            (
+                "quality_loss_good_pct: 20\nquality_loss_bad_pct: 10\n",
+                "quality_loss_good_pct",
+            ),
+            (
+                "quality_hysteresis_reports: 0\n",
+                "quality_hysteresis_reports",
+            ),
+            ("quality_stale_secs: 0\n", "quality_stale_secs"),
+        ];
+        for (texto, clave) in casos {
+            let config = Config::parse(texto);
+            let err = QualityError::UmbralInvalido(clave);
+            assert_eq!(
+                QualityThresholds::from_config(&config),
+                Err(err.clone()),
+                "{texto:?}"
+            );
+            assert_eq!(
+                QualityThresholds::from_config_or_default(&config),
+                (QualityThresholds::default(), Some(err)),
+                "{texto:?}"
+            );
+        }
+        assert_eq!(
+            QualityError::UmbralInvalido("quality_rtt_bad_ms").to_string(),
+            "Umbral invalido: quality_rtt_bad_ms"
+        );
+
+        // Hallazgo 6: unos umbrales armados con NaN también se rechazan.
+        let con_nan = QualityThresholds {
+            loss_pct: [f64::NAN, 10.0],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            con_nan.validate(),
+            Err(QualityError::UmbralInvalido("quality_loss_good_pct"))
+        );
+    }
+
+    #[test]
+    fn validate_rechaza_umbral_mala_no_finito() {
+        let jitter_infinito = QualityThresholds {
+            jitter_ms: [30.0, f64::INFINITY],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            jitter_infinito.validate(),
+            Err(QualityError::UmbralInvalido("quality_jitter_bad_ms"))
+        );
+
+        let rtt_nan = QualityThresholds {
+            rtt_ms: [150.0, f64::NAN],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(
+            rtt_nan.validate(),
+            Err(QualityError::UmbralInvalido("quality_rtt_bad_ms"))
+        );
+
+        // Buena igual a mala se acepta: no hay banda "Regular", pero los límites siguen definidos.
+        let iguales = QualityThresholds {
+            loss_pct: [5.0, 5.0],
+            ..QualityThresholds::default()
+        };
+        assert_eq!(iguales.validate(), Ok(()));
+    }
+
+    #[test]
+    fn from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos() {
+        for (texto, clave) in [
+            (
+                "quality_hysteresis_reports: -1\n",
+                "quality_hysteresis_reports",
+            ),
+            ("quality_stale_secs: -2\n", "quality_stale_secs"),
+        ] {
+            assert_eq!(
+                QualityThresholds::from_config(&Config::parse(texto)),
+                Err(QualityError::UmbralInvalido(clave)),
+                "{texto:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn from_config_rechaza_umbral_no_numerico() {
+        assert_eq!(
+            QualityThresholds::from_config(&Config::parse("quality_rtt_good_ms: true\n")),
+            Err(QualityError::UmbralInvalido("quality_rtt_good_ms"))
+        );
     }
 }
