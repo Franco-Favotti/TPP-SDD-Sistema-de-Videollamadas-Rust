@@ -5002,6 +5002,208 @@
 - Commit / PR: `docs: apertura del hito 4` (este commit, en
   `feat/calidad-h4-integracion`; sin push).
 
+### 2026-10-29 · Paso 9 · Explore del Hito 4 (test de integración en memoria y documentación)
+- Pedido: explorar un test de integración en `tests/` con alice y bob
+  intercambiando SR y RR en memoria (red limpia, pérdida, reportes
+  cortados) y qué documentar del indicador en el README y en `docs/`.
+- Prompt o spec: dos prompts, en orden. El primero es el del explore y el
+  segundo, el de las decisiones (incluye el pedido de esta entrada y el
+  `/opsx:propose` que sigue).
+  ```
+  /opsx:explore Hito 4: integración. Proponé un test de integración en tests/
+  con dos lados (alice y bob) que intercambian SR y RR en memoria durante varios
+  ciclos simulados, usando la función pura del Hito 2 y el reloj inyectado, sin
+  sockets ni hilos. Tiene que cubrir: red limpia → Buena; pérdida simulada del
+  10 % → Mala; reportes cortados → Sin datos a los 5 s. Ojo: un test en tests/
+  solo ve la API pública del crate, así que lo que hoy sea #[cfg(test)] no le
+  sirve. Proponé también qué agregar al README y a docs/ para explicar el
+  indicador y sus estados.
+  ```
+  ```
+  Decisiones: A2 + C1, B1, pasar por bytes con RrPacket/SrPacket sin Logger, agregar los criterios 4.1 a 4.3 y la documentación tal como la propusiste. No toques calidad.yml.
+
+  Registrá en la bitácora la etapa explorar con la hora exacta del primer mensaje de la sesión 3fc8772d (sacala del .jsonl) como inicio del Hito 4.
+
+  Después:
+  /opsx:propose call-quality-integration
+  - Refactor sin cambio de comportamiento: extraer de rtcp_sender_thread una función pura rtcp_reports(peer, local_ssrc, local, now, ntp) -> (Vec<RtcpPacket>, Vec<EngineEvent>); el hilo la llama con now_ntp(). Test de unidad de rtcp_reports dentro de la lib (C1). calidad_2_8 y los tests de rtcp/ tienen que seguir pasando sin cambios.
+  - tests/calidad_integracion.rs con alice y bob en memoria, reloj simulado, SR y RR pasados por to_bytes/from_bytes, eventos por drain_engine_events hasta QualityPanel:
+    - calidad_4_1_red_limpia_llega_a_buena (retardo 25 ms, RTT ≈ 50 ms)
+    - calidad_4_2_perdida_simulada_lleva_a_mala (12,5 %)
+    - calidad_4_3_reportes_cortados_sin_datos_a_los_5_s
+  - Criterios 4.1 a 4.3 en docs/feature/test_aceptacion_calidad.md (Given/When/Then), además de la prueba manual existente, que suma W1, S3 y la vuelta a la lista de usuarios.
+  - Documentación: sección en el README, docs/calidad_llamada.md (incluido el redondeo del 10 % y la limitación de loopback) y un párrafo en docs/Interfaz_UI.md.
+  - Cada requisito del delta por debajo de 500 caracteres. Los tests de soporte llevan el prefijo calidad_4_ o se implementan antes de la fase roja, para que el hook no bloquee.
+  ```
+- Resultado:
+  - **Inicio del Hito 4: 2026-10-29 20:21:47**, sesión `3fc8772d`. Sale
+    del `.jsonl` de la sesión: el mensaje con
+    `<command-name>/opsx:explore</command-name>` tiene `"timestamp":
+    "2026-10-29T23:21:47.992Z"` (−03:00).
+    - El primer mensaje de la sesión es anterior: el `/clear` y el pedido
+      "Registrá en la bitácora el merge y el costo del Hito 3 …", a las
+      20:01:40 / 20:01:52 (`2026-10-29T23:01:40.001Z` y
+      `2026-10-29T23:01:52.528Z`). Ese tramo registró el Hito 3 y abrió el
+      Hito 4, como el de `949db29a` antes del explore del Hito 1, así que
+      con el criterio explore → PR queda fuera del hito. Se usa la hora
+      del explore.
+  - **API pública** (lo que ve un test en `tests/`, crate `room_rtc`):
+    `process_rtcp`, `RtcpContext`, `LocalSsrcs`, `reception_report`
+    (`thread.rs`), `PeerInfo::new`, `RemoteRtcpStats::new`,
+    `update_remote_rtcp_stats`, los paquetes RTCP con campos `pub`,
+    `QualityPanel` y `drain_engine_events`. Lo único `#[cfg(test)]` que
+    haría falta, `insert_dummy_peer`, lo reemplaza `PeerInfo::new`.
+  - **Hallazgos y decisiones del usuario:**
+    - A: el armado de SR y RR está inline en `rtcp_sender_thread` y usa
+      `now_ntp()` (`SystemTime`). Decisión **A2**: extraer
+      `rtcp_reports(peer, local_ssrc, local, now, ntp)` pura; el hilo la
+      llama con `now_ntp()`.
+    - B: 10 % justo da `fraction_lost` 25 → 9,77 % → "Regular" (R3 y
+      1.13). Decisión **B1**: simular 12,5 % (1 de cada 8, `fraction_lost`
+      32). El redondeo se documenta.
+    - C: `calidad.yml` corre `cargo llvm-cov --lib` y
+      `cargo valgrind test --lib`, que no incluyen `tests/`. Decisión
+      **C1**: test de unidad de `rtcp_reports` en la lib. `calidad.yml` no
+      se toca.
+    - Paso por bytes con `RrPacket`/`SrPacket::to_bytes`/`from_bytes`, que
+      no piden `Logger` (`RtcpPacket::from_bytes` sí, y escribe en
+      `logs/`).
+    - Test: `update_remote_rtcp_stats` recibe un `Instant`; el test lo
+      calcula como `stats.first_arrival + offset`, sin `Instant::now` en
+      el código del test (regla 4).
+    - Documentación: sección en el README, `docs/calidad_llamada.md` nuevo
+      y un párrafo en `docs/Interfaz_UI.md`. Criterios 4.1 a 4.3 en
+      `docs/feature/test_aceptacion_calidad.md`.
+- Intervenciones: el usuario eligió A2 + C1, B1 y el paso por bytes, y
+  pidió no tocar `calidad.yml`.
+- Commit / PR: pendiente.
+
+### 2026-10-29 · Paso 9 · Hito 4, proponer: change call-quality-integration
+- Pedido: crear el change `call-quality-integration` con proposal, specs,
+  design y tasks, con las decisiones del explore.
+- Prompt o spec: el segundo prompt de la entrada anterior (el de las
+  decisiones), que termina con `/opsx:propose call-quality-integration` y
+  su alcance. Spec: `openspec/changes/call-quality-integration/`, tal como
+  quedó en esta etapa:
+  - `proposal.md`: refactor de `rtcp_sender_thread` con una función pura
+    `rtcp_reports(peer, local_ssrc, local, now, ntp)`, el test de
+    integración `tests/calidad_integracion.rs`, los criterios 4.1 a 4.3 y
+    la documentación. Capacidades modificadas: `call-quality` y
+    `rtcp-statistics`.
+  - `specs/call-quality/spec.md`: ADDED "Calidad de punta a punta entre dos
+    clientes" con los escenarios `calidad_4_1_red_limpia_llega_a_buena`,
+    `calidad_4_2_perdida_simulada_lleva_a_mala` y
+    `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s`.
+  - `specs/rtcp-statistics/spec.md`: MODIFIED "Envío periódico de RR y SR",
+    con la frase "El armado SHALL recibir el tiempo desde el inicio de la
+    llamada y el NTP del SR como parámetros".
+  - `design.md`: D1 (`rtcp_reports`; el hilo clonaba `LocalRtcpStats`
+    antes de tomar `peer_state`), D2 (fase roja con un stub), D3 (arnés con
+    reloj simulado en pasos de 5 ms y cola de paquetes), D4 (pérdida de
+    12,5 %), D5 (qué afirma cada test) y D6 (documentación).
+  - `tasks.md`: 15 tasks en 4 grupos (fase roja, implementación,
+    documentación y verificación). La prueba manual quedó como bullets de
+    "Workflow follow-up", sin checkbox.
+- Resultado:
+  - `openspec new change call-quality-integration` creó el change, y
+    `openspec validate call-quality-integration --strict` →
+    `Change 'call-quality-integration' is valid`.
+  - Decisiones de Claude en esta etapa, informadas al usuario:
+    - Stub de la función en la fase roja (D2): con el refactor primero, los
+      tres tests pasarían de entrada, porque lo demás ya existe de los
+      Hitos 1 a 3.
+    - Ningún escenario nuevo para la función pura: necesitaría un test
+      `calidad_` por un criterio no pedido.
+    - Solo video en el test de integración.
+    - `cargo valgrind test --test calidad_integracion` en local (task 4.3),
+      porque CI corre valgrind con `--lib`.
+  - Inicio del hito: el de la entrada del explore (20:21:47). Esta etapa
+    usó la sesión `3fc8772d`.
+- Intervenciones: ninguna en esta etapa. Las correcciones llegaron en la
+  revisión (entrada siguiente).
+- Commit / PR: `docs: propuesta call-quality-integration` (con el change
+  ya revisado).
+
+### 2026-10-29 · Paso 9 · Hito 4, revisar: revisión del change y /opsx:update
+- Pedido: revisar el change contra `CLAUDE.md`, `docs/feature/` y las specs
+  actuales sin corregir, y después aplicar las correcciones con
+  `/opsx:update`.
+- Prompt o spec: tres prompts, en orden.
+  ```
+  Revisá el change call-quality-integration contra CLAUDE.md, docs/feature/ y las specs actuales. Listá sin corregir:
+  1. Puntos del Hito 4 de test_aceptacion_calidad.md (4.1 a 4.3 y la prueba manual con W1, S3 y la vuelta a la lista de usuarios) que no queden cubiertos por un test o por la prueba manual.
+  2. Tests que usen red, hilos, Instant::now o tiempo real.
+  3. Cambios de comportamiento escondidos en el refactor de rtcp_sender_thread: ¿salen los mismos paquetes, en el mismo orden y con el mismo contenido? ¿calidad_2_8 lo verifica?
+  4. D1: comparado con el código actual, ¿cambia el orden en que se toman los locks? ¿Puede el clon de LocalRtcpStats mandar datos más viejos que antes? ¿Hay riesgo de deadlock nuevo?
+  5. Tareas que toquen src/server/, el formato de RTCP en el cable o calidad.yml.
+  6. Que el requisito MODIFIED "Envío periódico de RR y SR" describa comportamiento y no detalles de implementación, y que todos los requisitos del delta queden por debajo de 500 caracteres.
+  7. Que la limitación "solo video en la integración" y el redondeo del 10 % estén en las tareas de documentación.
+  ```
+  ```
+  /opsx:update call-quality-integration
+  Aplicá estas correcciones de la revisión:
+
+  1. D1: mantené el orden actual del hilo. Primero peer_state (reception reports y RR) y se suelta. Después local_stats, con el clon y now_ntp() en el mismo momento, para que el NTP y los contadores del SR correspondan al mismo instante (RFC 3550). Nunca dos locks a la vez. Si rtcp_reports no lo permite con una sola firma, separala en dos funciones puras (una para el RR y otra para el SR) y actualizá D1, las tasks y los tests de soporte.
+  2. Tests de soporte del refactor: uno con entradas fijas que compare todos los campos del RR y del SR (packet_count, octet_count, rtp_timestamp, versión, padding, length, report_count y cada bloque) o sus bytes contra un paquete esperado armado a mano como lo arma hoy el hilo. Otro que verifique el orden eventos → RR → SR. El filtro is_active queda en el hilo y se revisa en el diff.
+  3. calidad_4_1: además del nivel a los 5 s, que verifique que llega a "Buena" antes de t = 5 s.
+  4. calidad_4_2: que verifique la fila "Envío video" de alice y la fila "Recepción video" de bob, no solo el nivel combinado. Y que al volver la red limpia vuelva a "Buena" al tercer reporte. Ajustá el criterio 4.2 en test_aceptacion_calidad.md y su scenario.
+  5. Prueba manual: un grupo de tasks con checkbox para cada perfil de red (clean, 4g-bad, extreme, clean), cerrar un cliente sin colgar, nueva llamada, W1, S3 y la vuelta a la lista de usuarios. Que el verify las controle antes del archive.
+  6. Agregá una task que cambie "Hitos 1 a 3" por "Hitos 1 a 4" en los Criterios globales de test_aceptacion_calidad.md.
+  7. Sacá el MODIFIED de "Envío periódico de RR y SR": el comportamiento no cambia.
+  8. Sumá "solo video en la integración: los slots de audio quedan en Sin datos" a la task 3.2 y a D6.
+  9. El comentario del arnés no tiene que contener el texto Instant::now(), para que el grep de la 1.4 no lo marque.
+
+  Después corré openspec validate call-quality-integration --strict, contá los caracteres de cada requisito del delta (todos por debajo de 500) y decime la cuenta esperada de tests al terminar.
+  ```
+  ```
+  Registrá en la bitácora las etapas proponer y revisar con los hallazgos de la revisión y cómo se resolvió cada uno (D1 separado en rtcp_rr / rtcp_sr / rtcp_outputs para mantener el orden de locks y la correspondencia NTP/contadores del SR; MODIFIED eliminado; 4.1 y 4.2 reforzados; prueba manual como tasks con checkbox).
+
+  Restaurá test_credentials.csv si aparece modificado y commiteá en dos partes:
+  1. git add openspec && git commit -m "docs: propuesta call-quality-integration"
+  2. git add docs/experimento && git commit -m "docs: bitácora explore, propuesta y revisión del hito 4"
+  Mostrame git log --oneline -3 y git status.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` después del
+  `/opsx:update`.
+- Resultado:
+  - **Hallazgos de la revisión y cómo se resolvió cada uno:**
+
+    | # | Hallazgo | Resolución |
+    |---|---|---|
+    | 1 | 4.2 comparaba solo el nivel combinado, no la fila de cada sentido | El escenario y D5 miran la fila "Envío video" de alice y la fila "Recepción video" de bob (`view().rows`), y suman la vuelta a "Buena" al tercer reporte "Buena" seguido con la red limpia. La task 1.3 escribe así el criterio 4.2 |
+    | 1 | La prueba manual estaba en "Workflow follow-up", sin checkbox: `/opsx:verify` no la controlaba | Grupo 5 de tasks (5.1 a 5.9): `clean`, `4g-bad`, `extreme`, vuelta a `clean`, cliente cerrado sin colgar, llamada nueva, W1, S3 y vuelta a la lista de usuarios. El follow-up exige el verify antes del archive con el grupo 5 tildado |
+    | 1 | "Buena en menos de 5 s" solo en la prueba manual | 4.1 afirma que los dos llegan a "Buena" antes de t = 5 s (`primera_buena`) y siguen a los 5 s |
+    | 1 | La recuperación con histéresis no tenía test de integración | Cubierta por 4.2 (ver arriba) |
+    | 1 | Los Criterios globales decían "Hitos 1 a 3" | Task 3.5: pasa a "Hitos 1 a 4" |
+    | 2 | Ningún test usa red, hilos ni tiempo real; `PeerInfo::new` y `RemoteRtcpStats::new` usan el reloj dentro de la lib. El comentario del arnés podía copiar la llamada al reloj y hacer saltar el grep | D3 y la task 1.4: el comentario no copia la llamada, y el grep cubre los comentarios |
+    | 3 | `calidad_2_8` serializa paquetes escritos a mano y no ejercita el armado del hilo; los tests de soporte no comparaban `packet_count`, `octet_count`, `rtp_timestamp`, la cabecera ni los bloques; el orden eventos → RR → SR quedaba en el hilo | Task 2.1: `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo` compara campo por campo y en bytes con paquetes armados a mano como hoy, y `rtcp_outputs_ordena_eventos_rr_y_sr` fija el orden. `is_active` y el `continue` sin peers se revisan en el diff (task 2.2) |
+    | 4 | D1 invertía el orden de los locks (`local_stats` antes que `peer_state`) y el SR podía salir con contadores anteriores a su NTP (RFC 3550). Sin riesgo de deadlock nuevo: `rtp_sender_thread` toma solo `local_stats` | **D1 separado en `rtcp_rr` / `rtcp_sr` / `rtcp_outputs`**: `rtcp_rr` con el lock de `peer_state`; después `rtcp_sr` con el lock de `local_stats` y `now_ntp()` en el mismo momento, como hoy. Mismo orden de locks, nunca dos a la vez, y el NTP y los contadores del SR corresponden al mismo instante. `rtcp_outputs` (decisión de Claude) existe para poder testear el orden |
+    | 5 | Ninguna task toca `src/server/`, el formato en el cable ni `calidad.yml` | Sin cambios |
+    | 6 | El MODIFIED "Envío periódico de RR y SR" describía una firma, no un comportamiento, y tenía 569 caracteres (el del spec principal tiene 429): `--strict` no lo mide en MODIFIED, pero después del archive `openspec validate --specs --strict` habría fallado | **MODIFIED eliminado**: se borró `specs/rtcp-statistics/spec.md`. El proposal dice que `rtcp-statistics` no cambia |
+    | 7 | La limitación "solo video en la integración" estaba solo en Non-Goals | Agregada a D6 y a la task 3.2, junto al redondeo del 10 % y la limitación de loopback |
+
+  - Una corrección de Claude al aplicar el update: la task 2.1 decía
+    `cargo test rtcp_rr_ rtcp_sr_ rtcp_outputs_`, que `cargo` no acepta
+    (un solo filtro antes de `--`); quedó
+    `cargo test --lib -- rtcp_rr_ rtcp_sr_ rtcp_outputs_`.
+  - `openspec validate call-quality-integration --strict` →
+    `Change 'call-quality-integration' is valid`. Un solo requisito en el
+    delta: "Calidad de punta a punta entre dos clientes", 396 caracteres.
+  - `tasks.md`: 25 tasks en 5 grupos (fase roja, implementación,
+    documentación, verificación y prueba manual).
+  - Tests esperados al terminar: 165 en la lib (160 + 5 de soporte de la
+    task 2.1) y 3 en `tests/calidad_integracion.rs`, 168 en total;
+    `cargo test calidad_ -- --list` → 37 nombres (14 + 9 + 11 + 3).
+- Intervenciones: el usuario pidió la revisión, fijó cada corrección
+  (orden de locks y correspondencia NTP/contadores, tests de soporte del
+  refactor, 4.1 y 4.2 reforzados, prueba manual con checkbox, "Hitos 1 a
+  4", sacar el MODIFIED, "solo video" en la documentación y el comentario
+  del arnés) y el reparto en dos commits.
+- Commit / PR: `docs: propuesta call-quality-integration` (el change) y
+  `docs: bitácora explore, propuesta y revisión del hito 4` (esta entrada,
+  la de proponer y la del explore). En `feat/calidad-h4-integracion`, sin
+  push.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
