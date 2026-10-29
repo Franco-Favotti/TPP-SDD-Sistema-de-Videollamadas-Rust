@@ -3876,6 +3876,36 @@
 - Commit / PR: `docs: recalculo del hito 1 con criterio explore → PR` (este
   commit, en `feat/calidad-h2-rtcp`; sin push ni PR todavía).
 
+### 2026-10-28 · Paso 7 (aclaración) · Merge del PR #6 (documentación del Hito 2)
+- Pedido: registrar el merge del PR con la documentación del cierre del
+  Hito 2 (costo, mediciones y recálculo del Hito 1).
+- Prompt o spec:
+  ```
+  Registrá en la bitácora el merge del PR de documentación del Hito 2 y abrí el Hito 3
+  ```
+- Resultado:
+  - Cuando llegó el pedido, el PR #6 seguía abierto
+    (`gh pr list --state all`: `6 feat/calidad h2 rtcp feat/calidad-h2-rtcp OPEN`).
+    Con el visto bueno del usuario, Claude lo mergeó con `gh pr merge 6 --merge`.
+  - PR #6: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/6,
+    de `feat/calidad-h2-rtcp` a `feat/indicador_calidad`. Se creó
+    a las 20:57:54 (`createdAt` 2026-10-28T23:57:54Z), con +958 / −19 líneas
+    y estos dos commits:
+    - `4ae43da` docs: costo y mediciones del hito 2
+    - `9fd18e6` docs: recalculo del hito 1 con criterio explore → PR
+  - Merge: `ad376ad` (`Merge pull request #6 from Franco-Favotti/feat/calidad-h2-rtcp`),
+    `mergedAt` 2026-10-29T00:07:52Z (21:07:52 hora local), `state` MERGED.
+  - Esto completa el campo "Commit / PR" de las dos entradas anteriores
+    ("Hito 2, cierre: horario, costo, SonarQube y roomrtc-verify" y "Hito 1,
+    recálculo de tiempo y costo"), que decían "sin push ni PR todavía". Esas
+    entradas no se editan.
+  - Archivos que entraron con el PR: `docs/experimento/bitacora.md` y tres
+    salidas en `docs/experimento/salidas/`
+    (`paso-6-hito1-recalculo-ccusage.txt`, `paso-7-hito2-ccusage-session.txt`,
+    `paso-7-hito2-cierre-roomrtc-verify.txt`).
+- Intervenciones: el usuario autorizó que Claude hiciera el merge.
+- Commit / PR: merge `ad376ad`, PR #6.
+
 ### 2026-10-28 · Paso 8 · Apertura del Hito 3 (integración con la UI)
 - Pedido: abrir el Hito 3 de `docs/feature/test_aceptacion_calidad.md`
   (integración con la UI de egui, con `QualityPanel` en `VideoScreen`;
