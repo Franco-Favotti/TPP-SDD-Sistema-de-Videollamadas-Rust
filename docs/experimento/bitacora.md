@@ -4924,6 +4924,84 @@
 - Commit / PR: `docs: merge y costo del hito 3` (este commit, en
   `feat/calidad-h4-integracion`; sin push).
 
+### 2026-10-29 · Paso 9 · Apertura del Hito 4 (integración y prueba manual)
+- Pedido: abrir el Hito 4 de `docs/feature/test_aceptacion_calidad.md`
+  (dos clientes reales con el servidor local, perfiles de
+  `test_network.sh`, corte de red, fin de llamada, ubicación del detalle,
+  valgrind y SonarQube final de `0.2.0-call-quality`).
+- Prompt o spec: el mismo prompt de la entrada anterior y este, que corrige
+  lo de OpenSpec y pide verificar el clon nuevo:
+  ```
+  1. En la entrada de apertura del Hito 4, corregí lo de OpenSpec: el Hito 4 tiene su change, call-quality-integration (Paso 9), con tests de integración en tests/calidad_integracion.rs (calidad_4_1 a 4_3, en memoria y con reloj inyectado), la documentación del indicador en el README y docs/, y la prueba manual con W1, S3 y "volver a la lista de usuarios" del Hito 3. Sigue el mismo ciclo que los hitos anteriores.
+
+  2. Como el repo se volvió a clonar, verificá y anotá en la entrada:
+     - que la ruta del clon sea la misma que antes (ccusage agrupa las sesiones por ruta);
+     - que .claude/settings.json y .claude/hooks/check.sh estén y funcionen;
+     - gh repo set-default (si no está configurado, decime y lo hago yo);
+     - mkdir -p logs.
+
+  3. Commiteá en dos partes, igual que en los hitos anteriores:
+     - "docs: merge y costo del hito 3" (la entrada 1 y paso-8-hito3-ccusage-recheck.txt);
+     - "docs: apertura del hito 4" (la entrada 2).
+     Mostrame git log --oneline -3 y git status.
+  ```
+- Resultado:
+  - Rama `feat/calidad-h4-integracion`, creada desde `05315df` (merge del
+    PR #7). Según el reflog, el repo se clonó de nuevo a las 19:58:19
+    (`clone: from github.com:Franco-Favotti/...`), y la rama se creó a las
+    20:01:21 (`checkout: moving from feat/indicador_calidad to feat/calidad-h4-integracion`).
+    No tiene commits propios y no está publicada
+    (`git ls-remote --heads origin feat/calidad-h4-integracion` sale
+    vacío).
+  - Punto de partida: `git status` limpio, Hitos 1 a 3 mergeados en
+    `feat/indicador_calidad`. `openspec/changes/` sin changes activos.
+  - Inicio del Hito 4: pendiente. Con el criterio explore → PR, es la hora
+    del primer paso de trabajo del hito.
+  - **Change de OpenSpec: `call-quality-integration`** (paso 9), con el
+    mismo ciclo que los hitos anteriores (explore, propose, revisión,
+    tests en rojo, implementación, code review, verify, archive y PR).
+    Todavía no existe: `openspec/changes/` solo tiene `archive/`. Su
+    alcance, informado por el usuario:
+    - Tests de integración en `tests/calidad_integracion.rs`,
+      `calidad_4_1` a `calidad_4_3`, en memoria y con reloj inyectado
+      (regla 4 de `CLAUDE.md`). El directorio `tests/` todavía no existe.
+    - Documentación del indicador en el README y en `docs/`.
+    - Prueba manual, que incluye lo que pasa del Hito 3 (abajo).
+  - **Pasan del Hito 3** a la prueba manual:
+    - W1 del verify: efectos del BYE del par (cerrar la llamada, detener
+      la cámara y el estado "Peer … finalizó la llamada").
+    - S3 del verify: el detalle anclado abajo a la izquierda no llega a la
+      fila de controles, ni al achicar la ventana.
+    - Vuelta a la lista de usuarios al terminar por "Finalizar llamada" o
+      por BYE, y controles funcionando como antes.
+  - **Sugerencias abiertas** (no son del Hito 4 salvo que se decida otra
+    cosa): S1 (brazo de recepción de audio de `slot_index` sin cubrir) y
+    S2 (`EngineEvent::RtcpStats` sin consumidor).
+  - **Verificación del clon nuevo:**
+    - Ruta: `pwd` da `/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust`,
+      igual al `cwd` de la sesión `a4e9fd82` del Hito 3. Las sesiones
+      siguen en la misma carpeta de proyectos
+      (`~/.claude/projects/-home-franco-Escritorio-TPP-TPP-SDD-Sistema-de-Videollamadas-Rust/`,
+      con `a4e9fd82`, `b2473da9` y la actual `3fc8772d`), y
+      `ccusage session` las lista juntas.
+    - `.claude/settings.json` y `.claude/hooks/check.sh` vienen en el clon
+      (están en `git ls-files`). `settings.json` es JSON válido (`jq .`) y
+      `check.sh` es ejecutable. El hook Stop corrió al terminar el turno
+      anterior: creó `logs/` y los logs de los tests a las 20:14. A mano,
+      `echo '{"stop_hook_active":false}' | CLAUDE_PROJECT_DIR=$PWD .claude/hooks/check.sh`
+      → exit 0 (tests y clippy en verde). La corrida modificó
+      `test_credentials.csv` y se restauró con `git checkout`.
+    - `gh repo set-default`: no está configurado. `gh repo set-default --view`
+      no imprime nada y no hay `remote.*.gh-resolved` en `git config`. Lo
+      configura el usuario.
+    - `mkdir -p logs`: hecho. `logs/` ya existía, creado por el hook.
+- Intervenciones: el usuario corrigió lo de OpenSpec. Claude había escrito
+  que el Hito 4 no tenía change ni tests `calidad_4_*`, y el hito tiene su
+  change, `call-quality-integration`. También pidió verificar el clon
+  nuevo y va a configurar `gh repo set-default`.
+- Commit / PR: `docs: apertura del hito 4` (este commit, en
+  `feat/calidad-h4-integracion`; sin push).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
