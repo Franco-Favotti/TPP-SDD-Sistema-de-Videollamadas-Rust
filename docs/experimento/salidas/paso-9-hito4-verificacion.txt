@@ -1,0 +1,43 @@
+# 2026-10-29 22:54:06 -0300 · HEAD f0d5638 (+ docs sin commitear) · tasks 4.1 y 4.2
+
+## cargo fmt --all -- --check
+exit 0
+
+## cargo clippy --all-targets (avisos)
+      1 warning: consider using `sort_by_key`
+      1 warning: you seem to want to iterate on a map's values
+
+## cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.34s
+exit 0
+
+## Result<_, String> / Box<dyn nuevos en el diff desde 05315df
+ninguno
+
+## cargo test calidad_ -- --list
+total: 37
+fuera del patrón: 0
+calidad_1_: 14
+calidad_2_: 9
+calidad_3_: 11
+calidad_4_: 3
+
+## Alcance
+git diff --stat v0.1.0-baseline -- src/server/:
+(vacío)
+git diff --stat 05315df HEAD -- src .github:
+ src/client/thread.rs | 334 +++++++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 287 insertions(+), 47 deletions(-)
+git diff --stat 05315df HEAD -- src/client/rtcp/:
+(vacío)
+
+## cargo test
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-14d69bc05b24bcfe)
+test result: ok. 165 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+     Running unittests src/main.rs (target/debug/deps/cliente-61878af6dadc4477)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main_servidor.rs (target/debug/deps/servidor-eed46e0326baf167)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/calidad_integracion.rs (target/debug/deps/calidad_integracion-7a6dbb4b1cd82cb2)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

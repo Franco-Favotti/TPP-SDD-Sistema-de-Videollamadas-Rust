@@ -74,25 +74,36 @@ Los umbrales, la histéresis y el tiempo sin datos se leen de `config/client.con
 
 ## Limitaciones de la medición
 
-- **Loopback.** `test_network.sh` aplica `tc netem` sobre la interfaz `lo`. Con los dos clientes en la misma máquina, todos sus paquetes pasan por `lo` en los dos sentidos, así que el delay, la pérdida y el jitter configurados afectan a ida y vuelta, y a los dos clientes por igual. Por ejemplo, el RTT medido es del orden del doble del delay del perfil.
+- **El jitter está inflado por `advance_timestamp`, así que el indicador muestra "Mala" aunque la red esté limpia.** `RtpSession::advance_timestamp(duration_ms)` (`src/client/packets/rtp.rs`) espera milisegundos, pero los hilos de envío le pasan ticks. El video pasa 3000 (90 000 / 30 fps) y el timestamp avanza 270 000 por frame en lugar de 3000 (×90). El audio pasa 960 muestras y avanza 46 080 por paquete en lugar de 960 (×48). El receptor calcula el jitter según RFC 3550 A.8 sobre esos timestamps:
+  - En audio, `|D|` es de unos 45 120 ticks por paquete y el jitter tiende a **unos 940 ms**. Con la red limpia se midieron 946 a 948 ms; la VM aporta unos 6 a 8 ms.
+  - En video, el jitter depende de cuántos paquetes tiene cada frame. Se midieron 345 ms.
+
+  Los dos valores superan el umbral de "Mala" (100 ms). Corregirlo cambia el RTP que viaja por la red (R13), así que queda fuera de esta feature y se propone para un Hito 5.
+- **Loopback.** `test_network.sh` aplica `tc netem` sobre la interfaz `lo`. Con los dos clientes en la misma máquina, todos sus paquetes pasan por `lo` en los dos sentidos, así que el delay, la pérdida y el jitter configurados afectan a ida y vuelta, y a los dos clientes por igual. El RTT esperado es del orden del doble del delay del perfil: unos 240 ms con `4g-bad` y unos 400 ms con `extreme`. En VirtualBox se midieron **375 ms** con `4g-bad`, **424 ms** con `extreme` y **2 ms** con `clean`. Es una sola muestra por perfil, y la diferencia con lo esperado se atribuye a la VM y al jitter de `netem`, que agrega 40 ms (`4g-bad`) o 50 ms (`extreme`) de variación normal en cada sentido.
   - Esto vale aunque los clientes se conecten por la IP de la LAN y no por `127.0.0.1`. En la prueba manual se conectaron por `192.168.0.15`, y Linux enruta las direcciones propias por `lo` (`ip route get 192.168.0.15` → `local 192.168.0.15 dev lo`). Por eso `netem` sobre `lo` sí afectó la llamada.
   - Como los dos sentidos se degradan a la vez, la prueba no distingue un problema de envío de uno de recepción. Eso queda para una prueba en dos máquinas, con `INTERFACE=wlan0` o `eth0`.
 - **El test de integración es solo de video.** `tests/calidad_integracion.rs` simula alice y bob en memoria intercambiando RTP de video y reportes RTCP. Los slots de audio quedan en "Sin datos" en ese test (no empeoran el nivel); el audio lo cubren los tests de unidad (`calidad_2_9`) y los de la interfaz.
 - **El test de integración prueba el armado puro, no el hilo.** El arnés llama a `rtcp_rr`, `rtcp_sr` y `rtcp_outputs` como lo hace `rtcp_sender_thread`; el hilo en sí (locks, filtro `is_active`, envío por los canales) no se ejecuta en los tests.
-- **El RTT depende del video.** El SR sale con el SSRC de video, y el par solo guarda su LSR si ya tiene estadísticas de recepción de ese SSRC (es decir, si recibió video). Si un cliente no envía video, el par no guarda el LSR y el RTT de envío de ese cliente queda "sin dato". Por el mismo motivo, las filas de audio del detalle muestran "RTT —".
+- **El RTT depende del video, y el de audio siempre es "—", por diseño.** El SR sale con el SSRC de video, y el par solo guarda su LSR si ya tiene estadísticas de recepción de ese SSRC (es decir, si recibió video). Si un cliente no envía video, el par no guarda el LSR y el RTT de envío de ese cliente queda "sin dato". Como nunca hay un SR con el SSRC de audio, las filas de audio del detalle siempre muestran "RTT —". No es un error.
+- **Una sola cámara para dos clientes en la misma VM.** La webcam la abre el primer cliente. El otro falla con `Device or resource busy (os error 16)` y no manda video. Por eso, en la prueba manual, las filas de video de un sentido quedan en "Sin datos".
+- **La recepción de video se congeló en el cliente sin cámara.** Su Recepción video quedó en "Sin datos", y el bloque de video que mandaba en sus RR quedó fijo en 0,0 % / 345 ms en todos los perfiles, mientras el audio sí reflejaba la pérdida. La causa no se identificó y se propone diagnosticarla en un Hito 5.
 
 ## Valores observados en la prueba manual
 
-Prueba manual del Hito 4 (tasks 5.1 a 5.4 del change `call-quality-integration`), el 2026-10-29, con dos clientes y el servidor en la misma máquina. En los dos clientes el indicador se comportó como se esperaba. Los valores numéricos del detalle no se registraron.
+Prueba manual del Hito 4 (tasks 5.1 a 5.4 del change `call-quality-integration`), el 2026-10-29. **Se midió en una VM de VirtualBox**, con los dos clientes y el servidor en la misma máquina y una sola webcam: el cliente A no pudo abrir la cámara y no envía video. Los valores son los del detalle, tal como se leyeron. "—" es RTT sin dato.
 
-| Perfil | Pérdida | Jitter | RTT | Indicador |
-| --- | --- | --- | --- | --- |
-| `clean` | no registrada | no registrado | no registrado | "Buena" en menos de 5 s |
-| `4g-bad` (8 %, 120 ms) | no registrada | no registrado | no registrado | "Regular" o "Mala", como se esperaba (no se anotó cuál) |
-| `extreme` (20 %, 200 ms) | no registrada | no registrado | no registrado | "Mala" |
-| vuelta a `clean` | no registrada | no registrado | no registrado | "Buena" después de 3 reportes |
+| Perfil | Cliente | Envío video | Envío audio | Recepción video | Recepción audio |
+| --- | --- | --- | --- | --- | --- |
+| `4g-bad` (8 %, 120 ms, 40 ms) | A | Sin datos | Mala · 5,5 % · 4770 ms · — | Sin datos | Mala · 8,2 % · 5498 ms · — |
+| `4g-bad` | B | Mala · 0,0 % · 345 ms · RTT 375 ms | Mala · 2,3 % · 3994 ms · — | Sin datos | Mala · 0,0 % · 3386 ms · — |
+| `extreme` (20 %, 200 ms, 50 ms) | A | Sin datos | Mala · 18,4 % · 3273 ms · — | Sin datos | Mala · 25,4 % · 4413 ms · — |
+| `extreme` | B | Mala · 0,0 % · 345 ms · RTT 424 ms | Mala · 16,8 % · 3775 ms · — | Sin datos | Mala · 18,0 % · 4540 ms · — |
+| `clean` | A | Sin datos | Mala · 0,0 % · 946 ms · — | Sin datos | Mala · 0,0 % · 946 ms · — |
+| `clean` | B | Mala · 0,0 % · 345 ms · RTT 2 ms | Mala · 0,0 % · 948 ms · — | Sin datos | Mala · 0,0 % · 947 ms · — |
 
-También salieron como se esperaba:
+Con la red limpia (tasks 5.1 y 5.4) el indicador quedó en "Mala" y no en "Buena", por el jitter inflado (ver Limitaciones). Con `4g-bad` y `extreme` quedó en "Mala", que está dentro de lo esperado. El Envío video de B (0,0 % / 345 ms en los tres perfiles) refleja el congelamiento descrito en Limitaciones, no la red.
+
+Según informó el usuario, también salieron como se esperaba:
 - Un cliente cerrado sin colgar: el otro pasa a "Sin datos" a los 5 s.
 - La llamada nueva arranca en "Sin datos".
 - El BYE del par cierra la llamada y detiene la cámara (en los logs: `[VideoScreen] Recibido BYE` y `thread camara finalizado`).

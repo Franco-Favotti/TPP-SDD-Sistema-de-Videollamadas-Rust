@@ -41,30 +41,43 @@
 
 ## 4. Verificación del hito
 
-- [ ] 4.1 Verificar las reglas de `CLAUDE.md`:
+- [x] 4.1 Verificar las reglas de `CLAUDE.md`:
   - `cargo fmt --all -- --check` termina con exit 0.
   - `cargo clippy --all-targets` muestra solo los 2 avisos de la línea base, y `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used` termina con exit 0.
   - En el diff no hay `-> Result<_, String>` ni `Box<dyn Error>` nuevos.
   - `cargo test calidad_ -- --list` da 37 nombres (14 + 9 + 11 + 3) que coinciden con `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`.
-- [ ] 4.2 Verificar el alcance:
+- [x] 4.2 Verificar el alcance:
   - `git diff --stat v0.1.0-baseline -- src/server/` sale vacío.
   - Los archivos de `src/` modificados son solo `src/client/thread.rs`, y `.github/workflows/calidad.yml` no cambia.
   - `git diff -- src/client/rtcp/` sale vacío en la rama.
-- [ ] 4.3 Verificar que `cargo valgrind test --lib` y `cargo valgrind test --test calidad_integracion` terminan sin errores ni fugas, y que `openspec validate call-quality-integration --strict` pasa.
+- [x] 4.3 Verificar que `cargo valgrind test --lib` y `cargo valgrind test --test calidad_integracion` terminan sin errores ni fugas, y que `openspec validate call-quality-integration --strict` pasa.
 
 ## 5. Prueba manual (Hito 4)
 
-Dos procesos `cliente` reales con el `servidor` local, audio y video activos. La hace el usuario; cada task se tilda con los valores observados cargados en la tabla "Prueba manual (paso 9)" de la bitácora y, para los perfiles de red, en `docs/calidad_llamada.md`.
+Dos procesos `cliente` reales con el `servidor` local, audio y video activos. La hace el usuario. Cada task pide **ejecutar** el paso y **registrar el resultado real** (nivel y, para los perfiles de red, pérdida, jitter y RTT del detalle) en la tabla "Prueba manual (paso 9)" de la bitácora y en `docs/calidad_llamada.md`. El resultado esperado figura como referencia: una task se tilda cuando se ejecutó y su resultado quedó registrado, se cumpla o no lo esperado.
 
-- [x] 5.1 `./test_network.sh clean`: el indicador llega a "Buena" en menos de 5 s en los dos clientes.
-- [x] 5.2 `./test_network.sh 4g-bad`: el indicador pasa a "Regular" o "Mala" en los dos clientes. Anotar pérdida, jitter y RTT del detalle.
-- [x] 5.3 `./test_network.sh extreme`: el indicador pasa a "Mala". Anotar los valores del detalle.
-- [x] 5.4 Volver a `./test_network.sh clean`: el indicador regresa a "Buena" después de 3 reportes.
-- [x] 5.5 Cerrar un cliente sin colgar (matar el proceso o cortar su red) durante la llamada: el otro muestra "Sin datos" a los 5 s.
-- [x] 5.6 Llamada nueva después de la 5.5: el indicador arranca en "Sin datos".
-- [x] 5.7 W1: cuando el par cuelga (BYE), la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada".
-- [x] 5.8 S3: el detalle, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, ni siquiera al achicar la ventana del cliente. Los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) funcionan como antes.
-- [x] 5.9 Al terminar la llamada por "Finalizar llamada" y por un BYE del par, la app vuelve a la lista de usuarios.
+Contexto de la ejecución (2026-10-29): dos clientes en la misma VM de VirtualBox, con una sola webcam. El cliente A no pudo abrir la cámara (`Device or resource busy`), así que sus filas de video quedan en "Sin datos" o reflejan solo el video de B. Los valores de 5.1 a 5.4 se tomaron en una repetición de la prueba en la misma VM.
+
+- [x] 5.1 Ejecutar `./test_network.sh clean` y registrar el nivel y los valores de los dos clientes. Esperado: "Buena" en menos de 5 s.
+  - Resultado: **no cumplido**. "Mala" en los dos clientes, por el jitter: audio unos 946 a 948 ms y video 345 ms con 0,0 % de pérdida, y RTT de video 2 ms. El jitter está inflado por `advance_timestamp` (timestamps RTP ×90 en video y ×48 en audio). Se propone corregirlo en un Hito 5.
+- [x] 5.2 Ejecutar `./test_network.sh 4g-bad` y registrar nivel, pérdida, jitter y RTT de los dos clientes. Esperado: "Regular" o "Mala".
+  - Resultado: cumplido, "Mala" en los dos. A: Envío audio 5,5 % / 4770 ms; Recepción audio 8,2 % / 5498 ms. B: Envío video 0,0 % / 345 ms / RTT 375 ms; Envío audio 2,3 % / 3994 ms; Recepción audio 0,0 % / 3386 ms.
+- [x] 5.3 Ejecutar `./test_network.sh extreme` y registrar nivel, pérdida, jitter y RTT de los dos clientes. Esperado: "Mala".
+  - Resultado: cumplido, "Mala" en los dos. A: Envío audio 18,4 % / 3273 ms; Recepción audio 25,4 % / 4413 ms. B: Envío video 0,0 % / 345 ms / RTT 424 ms; Envío audio 16,8 % / 3775 ms; Recepción audio 18,0 % / 4540 ms.
+- [x] 5.4 Volver a `./test_network.sh clean` y registrar el nivel de los dos clientes. Esperado: "Buena" después de 3 reportes.
+  - Resultado: **no cumplido**. Sigue en "Mala", con los mismos valores que la 5.1. Mismo motivo: el jitter inflado por `advance_timestamp`.
+- [x] 5.5 Cerrar un cliente sin colgar (matar el proceso o cortar su red) durante la llamada y registrar qué muestra el otro. Esperado: "Sin datos" a los 5 s.
+  - Resultado: cumplido, según informó el usuario en la primera ejecución.
+- [x] 5.6 Iniciar una llamada nueva después de la 5.5 y registrar el nivel inicial. Esperado: "Sin datos".
+  - Resultado: cumplido, según informó el usuario en la primera ejecución.
+- [x] 5.7 W1: colgar desde un cliente y registrar qué pasa en el otro. Esperado: la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada".
+  - Resultado: cumplido, según informó el usuario. En los logs: `Recibido BYE` y `thread camara finalizado` en `6_client`.
+- [x] 5.8 S3: abrir el detalle, achicar la ventana y usar los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada), y registrar el resultado. Esperado: el detalle, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, y los controles funcionan como antes.
+  - Resultado: cumplido, según informó el usuario.
+- [x] 5.9 Terminar una llamada por "Finalizar llamada" y otra por un BYE del par, y registrar a dónde vuelve la app. Esperado: la lista de usuarios.
+  - Resultado: cumplido, según informó el usuario.
+
+Hallazgos de la prueba que quedan fuera de este change y se proponen para un Hito 5 (ver la bitácora): el defecto de `advance_timestamp` y el congelamiento de la recepción de video en el cliente A (su Recepción video queda en "Sin datos" y el bloque de video que manda en sus RR queda fijo en 0,0 % / 345 ms).
 
 ## Workflow follow-up
 

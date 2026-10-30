@@ -5582,6 +5582,244 @@
   entrada de documentación anterior; en `feat/calidad-h4-integracion`,
   sin push).
 
+### 2026-10-29 · Paso 9 (aclaración) · Hito 4, prueba manual con valores (VirtualBox), investigación y limitaciones
+- Pedido: cargar los valores de la prueba manual repetida en VirtualBox,
+  investigar en solo lectura el jitter inflado, la "Sin datos" de
+  Recepción video del cliente A y la cámara de A, y con las conclusiones
+  confirmadas registrar resultados, tasks y limitaciones. Esta entrada
+  corrige la entrada anterior ("Hito 4, prueba manual (tasks 5.1 a
+  5.9)"), que daba 5.1 y 5.4 por cumplidas.
+- Prompt o spec: tres prompts, en orden.
+  ```
+  Valores de la prueba manual repetida (VirtualBox; no se repite la prueba).
+
+  4g-bad
+  - Cliente A: Envío video Sin datos | Envío audio Mala, pérdida 5,5 %, jitter 4770 ms, RTT — | Recepción video Sin datos | Recepción audio Mala, 8,2 %, 5498 ms, RTT —
+  - Cliente B: Envío video Mala, 0,0 %, 345 ms, RTT 375 ms | Envío audio Mala, 2,3 %, 3994 ms, RTT — | Recepción video Sin datos | Recepción audio Mala, 0,0 %, 3386 ms, RTT —
+  extreme
+  - A: Envío video Sin datos | Envío audio Mala, 18,4 %, 3273 ms, — | Recepción video Sin datos | Recepción audio Mala, 25,4 %, 4413 ms, —
+  - B: Envío video Mala, 0,0 %, 345 ms, RTT 424 ms | Envío audio Mala, 16,8 %, 3775 ms, — | Recepción video Sin datos | Recepción audio Mala, 18,0 %, 4540 ms, —
+  clean
+  - A: Envío video Sin datos | Envío audio Mala, 0,0 %, 946 ms, — | Recepción video Sin datos | Recepción audio Mala, 0,0 %, 946 ms, —
+  - B: Envío video Mala, 0,0 %, 345 ms, RTT 2 ms | Envío audio Mala, 0,0 %, 948 ms, — | Recepción video Sin datos | Recepción audio Mala, 0,0 %, 947 ms, —
+
+  Hacé lo siguiente, sin repetir la prueba manual:
+
+  1. Investigación (solo lectura, sin tocar código todavía):
+     a. Jitter: explicá desde el código por qué con la red limpia el jitter da unos 345 ms en video y unos 946 ms en audio. Confirmá o descartá que sea el defecto de advance_timestamp (timestamps ~90 veces de más) y estimá cuánto aporta la VM.
+     b. Recepción video de A en "Sin datos": B manda video y A lo reporta en su RR (B ve su Envío video con datos), pero el panel de A no muestra la recepción de video. Rastreá el camino del evento de recepción de video en la app real (video_threads.rs → remote_stats → reception_report → CallQuality → QualityPanel) y comparalo con el arnés. Decime si es un error de lo implementado en los hitos 2 a 4, o una consecuencia del entorno (por ejemplo, que A no tenga cámara).
+     c. Confirmá que el cliente A no envía video porque no pudo abrir la cámara (hay una sola webcam en la VM).
+     Mostrame las conclusiones antes de cambiar nada.
+
+  2. Registro (después de que confirme las conclusiones):
+     - Cargá los valores tal cual en la tabla "Prueba manual (paso 9)" y en docs/calidad_llamada.md, con la nota de que se midieron en VirtualBox.
+     - Tasks del grupo 5: tildá las que se ejecutaron, cada una con su resultado real. Pasos 1 y 4 (clean → "Buena"): no cumplidos por el jitter inflado. Si el texto de las tasks pide que se cumplan, corregilo con /opsx:update para que pida ejecutar y registrar el resultado.
+     - Limitaciones en docs/calidad_llamada.md:
+       - jitter inflado por advance_timestamp, por lo que el indicador muestra "Mala" aun con la red limpia;
+       - RTT mayor al esperado por la VM (375 ms contra unos 240 ms con 4g-bad);
+       - una sola cámara para dos clientes en la misma VM;
+       - RTT de audio siempre "—", por diseño.
+       Corregí la frase del RTT con los valores medidos.
+     - En la bitácora, una entrada "Cambio de plan: Hito 5 propuesto": corregir advance_timestamp (fuera del alcance de esta feature, porque cambia el RTP en el cable, R13), con la evidencia de esta prueba. No se implementa ahora.
+     - Si 1b resulta ser un error de lo implementado, decímelo antes de decidir si se corrige en esta rama (con su test) o va también al Hito 5.
+
+  3. Después: tildá 4.1, 4.2, corré valgrind (4.3), restaurá test_credentials.csv, commiteá "docs: prueba manual del hito 4 y limitaciones" y volvé a correr /opsx:verify call-quality-integration.
+  ```
+  ```
+  1. Cámara OFF en B: no la apreté.
+  2. De acuerdo: 1b no se corrige en esta rama. Va al Hito 5, junto con advance_timestamp, como "diagnosticar por qué el receptor deja de contar el RTP de video del par". Incluí la evidencia (bloque de video congelado en 0,0 % / 345 ms mientras el audio sí cambia, stop_camera en el log de B, frames negros que se siguen enviando) y la instrumentación propuesta (log por segundo de packets_received y highest_seq por SSRC remoto, o un test que reproduzca "Cámara OFF" del par).
+  3. RTT: redactalo como propusiste. Es una sola muestra por perfil, y la diferencia se atribuye a la VM y al jitter de netem.
+
+  Ahora seguí con el punto 2 (registro) y el 3 (tildar 4.1 y 4.2, valgrind 4.3, commit y /opsx:verify) del mensaje anterior. En la entrada "Cambio de plan: Hito 5 propuesto", dejá dos objetivos:
+   a) corregir advance_timestamp (video ×90, audio ×48; cambia el RTP que viaja por la red, por eso queda fuera de esta feature);
+   b) diagnosticar el congelamiento de la recepción de video.
+  Para cada uno: la evidencia, el impacto en el indicador (con la red limpia muestra "Mala") y cómo se verificaría.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (grupo 5 de
+  `tasks.md`, revisado con `/opsx:update`).
+- Resultado:
+  - **Investigación (1a, jitter)**: confirmado el defecto de
+    `advance_timestamp`. `RtpSession::advance_timestamp(duration_ms)`
+    (`src/client/packets/rtp.rs:222`) calcula
+    `clock_rate × duration_ms / 1000`, pero recibe ticks:
+    - Video: `advance_timestamp(cfg.rtp_timestamp_step())`
+      (`video_threads.rs:206`), con `rtp_timestamp_step()` = 90 000 / 30 =
+      3000 (`camera.rs:49`). Avanza 270 000 por frame en lugar de 3000
+      (×90).
+    - Audio: `advance_timestamp(FRAME_SAMPLES)` (`audio_threads.rs:222`,
+      `FRAME_SAMPLES = 960`). Avanza 46 080 por paquete en lugar de 960
+      (×48).
+    - Con RFC 3550 A.8 (`packet.rs:172-184`), en audio `|D| ≈ 45 120` es
+      constante y J tiende a unos **940 ms**; se midieron 946 a 948 ms con
+      `clean`, así que la VM aporta unos **6 a 8 ms**. En video J vale
+      unos `267 000 / k` (k = paquetes por frame); 345 ms son 31 050 ticks
+      y corresponden a k ≈ 8,6. La parte de la VM no se puede separar.
+  - **Investigación (1c, cámara)**: confirmado. `logs/5_client.txt`
+    (cliente A), 00:42:06 UTC: `No se pudo abrir cámara Index(0) en
+    fallback: OpenStreamError("Device or resource busy (os error 16)")`
+    y `[CAMERA ERROR] no se pudo abrir ninguna camara`.
+    `logs/6_client.txt` (cliente B): `Cámara Index(0) abierta con formato
+    MJPEG` en el mismo segundo.
+  - **Investigación (1b, Recepción video de A)**: no es un error de lo
+    implementado en los Hitos 2 a 4, pero la causa no se identificó.
+    - El bloque de video que A manda en sus RR está congelado: el Envío
+      video de B da 0,0 % / 345 ms en `clean`, `4g-bad` y `extreme`,
+      mientras su Envío audio da 2,3 % y 16,8 % de pérdida por la misma
+      red. El RTT sí cambia (2, 375 y 424 ms) porque el LSR lo actualiza
+      el SR de B.
+    - Con `packets_received` sin cambios, `reception_report` no emite
+      eventos de recepción (criterio 2.5) y la fila pasa a "Sin datos";
+      el RR repite el bloque. Las funciones de los hitos y el panel hacen
+      lo que dice la spec. El arnés no lo reproduce porque ahí cada
+      paquete entregado suma.
+    - El camino de la app (`video_threads.rs:243-256`) actualiza
+      `remote_stats` antes del SRTP con cada paquete. A tiene un solo peer
+      y ningún error de SRTP de video, y registró 88 `[JITTER] Decoder
+      lleno, frame descartado` hasta las 00:47:03, así que siguió
+      recibiendo video. En `6_client` aparece `[CAMERA] apagada`
+      (`stop_camera`) a las 00:42:12, y con la cámara apagada el loop
+      sigue mandando frames negros (`camera.rs:346-351`). El usuario
+      informó que no apretó "Cámara OFF". El código no muestra por qué
+      esos paquetes no suman.
+    - El usuario decidió no corregirlo en esta rama: va al Hito 5 (entrada
+      siguiente).
+  - **Tasks del grupo 5** (`/opsx:update`): el encabezado y las tasks
+    pedían que el resultado se cumpliera. Ahora piden ejecutar y registrar
+    el resultado real, con lo esperado como referencia, y cada una lleva
+    su "Resultado:". 5.1 y 5.4 quedan **no cumplidas** ("Mala" con
+    `clean`, por el jitter). 5.2 y 5.3 se cumplen ("Mala"). 5.5 a 5.9 se
+    cumplen según el informe anterior del usuario. Se agregó el contexto
+    de la ejecución (VirtualBox, una webcam, A sin cámara) y los dos
+    hallazgos para el Hito 5. `openspec validate call-quality-integration --strict`
+    → valid.
+  - **Tabla "Prueba manual (paso 9)"**: 3 filas nuevas (`4g-bad`,
+    `extreme` y `clean`, repetidas en VirtualBox), con los valores tal
+    cual. La de `clean` aclara que corrige las filas de `clean` y vuelta a
+    `clean` de la entrada anterior. Las filas anteriores no se tocaron.
+  - **`docs/calidad_llamada.md`**:
+    - La tabla de valores observados ahora tiene los valores tal cual, por
+      perfil, cliente y fila del detalle, con la nota de que se midieron
+      en VirtualBox.
+    - Limitaciones nuevas: jitter inflado por `advance_timestamp` ("Mala"
+      con la red limpia), una sola cámara para dos clientes en la VM, RTT
+      de audio siempre "—" por diseño, y el congelamiento de la recepción
+      de video.
+    - La frase del RTT ahora dice que se esperaban unos 240 y 400 ms y que
+      se midieron 375 ms (`4g-bad`), 424 ms (`extreme`) y 2 ms (`clean`),
+      con una sola muestra por perfil, y atribuye la diferencia a la VM y
+      al jitter de `netem` (40 y 50 ms, distribución normal, en cada
+      sentido).
+- Intervenciones: el usuario aportó los valores medidos, confirmó que no
+  apretó "Cámara OFF", decidió llevar 1b al Hito 5 y aprobó la redacción
+  del RTT. La entrada anterior registraba 5.1 a 5.4 como cumplidas según
+  un informe que resultó inexacto para `clean`; esta la corrige.
+- Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
+  commit; en `feat/calidad-h4-integracion`, sin push).
+
+### 2026-10-29 · Paso 9 (aclaración) · Cambio de plan: Hito 5 propuesto
+- Pedido: proponer un Hito 5 con dos objetivos que surgieron de la prueba
+  manual, con evidencia, impacto en el indicador y forma de verificarlos.
+  No se implementa ahora.
+- Prompt o spec: los dos prompts de la entrada anterior (punto 2 del
+  primero y el segundo). Todavía no hay change de OpenSpec para el Hito 5.
+- Resultado:
+  - **Objetivo a: corregir `advance_timestamp`.**
+    - Qué: `RtpSession::advance_timestamp(duration_ms)` recibe ticks en
+      lugar de milisegundos, así que el timestamp RTP avanza ×90 en video
+      (270 000 por frame en lugar de 3000) y ×48 en audio (46 080 por
+      paquete en lugar de 960).
+    - Por qué queda fuera de esta feature: cambia los timestamps del RTP
+      que viaja por la red, y R13 y la regla 3 de `CLAUDE.md` prohíben
+      tocar el formato en el cable. Necesita su propio change.
+    - Evidencia: con `clean` en VirtualBox, el jitter fue de 946 a 948 ms
+      en audio (lo predicho por el defecto: unos 940 ms) y de 345 ms en
+      video. Con `4g-bad` y `extreme`, de 3273 a 5498 ms en audio. Cálculo
+      en la entrada anterior (1a).
+    - Impacto en el indicador: con la red limpia muestra **"Mala"**, porque
+      el jitter de audio supera el umbral de "Mala" (100 ms). Nunca puede
+      llegar a "Buena" mientras haya audio, y las tasks 5.1 y 5.4 quedan no
+      cumplidas.
+    - Cómo se verificaría:
+      - Un test de unidad del avance por paquete o frame: 3000 en video a
+        30 fps y 960 en audio.
+      - Un test de integración que pase timestamps reales por
+        `update_remote_rtcp_stats` con llegadas regulares y espere un
+        jitter cercano a 0.
+      - Repetir la task 5.1: con `clean`, el indicador llega a "Buena" en
+        menos de 5 s y el jitter de audio queda en pocos ms.
+      - Revisar el impacto en el jitter buffer y en la sincronización, que
+        hoy funcionan con los timestamps inflados.
+  - **Objetivo b: diagnosticar por qué el receptor deja de contar el RTP
+    de video del par.**
+    - Evidencia (prueba en VirtualBox, entrada anterior, 1b):
+      - El bloque de video que el cliente A manda en sus RR quedó
+        congelado en 0,0 % / 345 ms en `clean`, `4g-bad` y `extreme`,
+        mientras el audio, por la misma red, reflejaba la pérdida (2,3 %,
+        16,8 %).
+      - En `logs/6_client.txt` (B) aparece `[CAMERA] apagada`
+        (`stop_camera`) a las 00:42:12 UTC, 6 s después de abrir la cámara,
+        sin que el usuario apretara "Cámara OFF".
+      - Con la cámara apagada, el loop sigue mandando frames negros
+        (`camera.rs:346-351`), y A siguió recibiendo video (88 `Decoder
+        lleno` hasta las 00:47:03).
+      - El código (`video_threads.rs:243-256`) suma cada paquete en
+        `remote_stats` antes del SRTP; no se encontró por qué esos no
+        sumaron.
+    - Impacto en el indicador: la Recepción video del receptor queda en
+      "Sin datos" y el Envío video del emisor muestra valores congelados
+      (pérdida 0,0 % aunque haya pérdida). Con la red limpia el indicador
+      ya muestra "Mala" por el objetivo a, y este defecto además oculta la
+      pérdida de video.
+    - Instrumentación propuesta: un log por segundo de `packets_received`
+      y `highest_seq` por SSRC remoto, o un test que reproduzca "Cámara
+      OFF" del par (frames negros) y verifique que `reception_report` sigue
+      emitiendo eventos de Recepción video.
+    - Cómo se verificaría: con la instrumentación, repetir la llamada en la
+      VM y ver si los contadores de video del par avanzan después de
+      `stop_camera`. Si la causa está en el código, un test que falle antes
+      de la corrección y pase después, y la Recepción video del receptor
+      con datos durante toda la llamada.
+  - El Hito 4 se cierra con estos dos objetivos documentados como
+    limitaciones en `docs/calidad_llamada.md`.
+- Intervenciones: el usuario definió los dos objetivos, la evidencia y la
+  instrumentación a incluir, y decidió que 1b no se corrige en esta rama.
+- Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
+  commit).
+
+### 2026-10-29 · Paso 9 · Hito 4, verificar (tasks 4.1 a 4.3)
+- Pedido: tildar 4.1 y 4.2, correr valgrind (4.3), commitear y volver a
+  correr `/opsx:verify call-quality-integration`.
+- Prompt o spec: el punto 3 del primer prompt de la entrada "Hito 4,
+  prueba manual con valores (VirtualBox), investigación y limitaciones".
+- Resultado:
+  - **4.1 y 4.2** (salida: `docs/experimento/salidas/paso-9-hito4-verificacion.txt`):
+    - `cargo fmt --all -- --check` → exit 0.
+    - `cargo clippy --all-targets` → solo `unnecessary_sort_by` y
+      `for_kv_map` (los 2 de la línea base).
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+    - `Result<_, String>` o `Box<dyn` nuevos desde `05315df`: ninguno.
+    - `cargo test calidad_ -- --list` → 37 nombres, 0 fuera del patrón
+      (14 `calidad_1_`, 9 `calidad_2_`, 11 `calidad_3_` y 3 `calidad_4_`).
+    - `git diff --stat v0.1.0-baseline -- src/server/` → vacío.
+      `git diff --stat 05315df HEAD -- src .github` → solo
+      `src/client/thread.rs` (+287 / −47). `src/client/rtcp/` → vacío.
+    - `cargo test` → lib `165 passed`, `calidad_integracion` `3 passed`.
+  - **4.3** (salida: `docs/experimento/salidas/paso-9-hito4-valgrind.txt`):
+    - `cargo valgrind test --lib` →
+      `test result: ok. 165 passed; 0 failed; ... finished in 21.14s`,
+      exit 0, sin reportes de errores ni de fugas.
+    - `cargo valgrind test --test calidad_integracion` →
+      `test result: ok. 3 passed; 0 failed; ... finished in 0.97s`, exit 0,
+      sin reportes.
+    - `openspec validate call-quality-integration --strict` → valid.
+  - Progreso del change: **25 de 25** (`state: all_done`).
+  - `test_credentials.csv` apareció modificado por los tests y se restauró
+    con `git checkout`.
+- Intervenciones: ninguna.
+- Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
+  commit). El `/opsx:verify` va en la entrada siguiente.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -5646,6 +5884,9 @@
 | BYE del par, W1 (task 5.7) | cuelga | se cierra la llamada, se detiene la cámara, estado "Peer … finalizó la llamada" | Como se esperaba (informado por el usuario). Logs: `logs/5_client.txt` `[RTCP] Enviando Bye` (00:47:03 UTC); `logs/6_client.txt` `[VideoScreen] Recibido BYE de 2210347253` y `thread camara finalizado` (00:47:04 UTC) |
 | detalle y controles, S3 (task 5.8) | el detalle no llega a los controles; controles OK | ídem | Como se esperaba (informado por el usuario), también al achicar la ventana |
 | vuelta a la lista de usuarios (task 5.9) | por "Finalizar llamada" | por BYE del par | Como se esperaba (informado por el usuario) |
+| `4g-bad`, repetida en VirtualBox (task 5.2; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 5,5 %, 4770 ms, RTT — · Recepción video Sin datos · Recepción audio Mala, 8,2 %, 5498 ms, RTT — | Envío video Mala, 0,0 %, 345 ms, RTT 375 ms · Envío audio Mala, 2,3 %, 3994 ms, RTT — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 3386 ms, RTT — | Medido en VirtualBox, una sola webcam (A sin cámara). "Mala": dentro de lo esperado ("Regular" o "Mala") |
+| `extreme`, repetida en VirtualBox (task 5.3; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 18,4 %, 3273 ms, — · Recepción video Sin datos · Recepción audio Mala, 25,4 %, 4413 ms, — | Envío video Mala, 0,0 %, 345 ms, RTT 424 ms · Envío audio Mala, 16,8 %, 3775 ms, — · Recepción video Sin datos · Recepción audio Mala, 18,0 %, 4540 ms, — | Medido en VirtualBox. "Mala": como se esperaba |
+| `clean`, repetida en VirtualBox (tasks 5.1 y 5.4; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 0,0 %, 946 ms, — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 946 ms, — | Envío video Mala, 0,0 %, 345 ms, RTT 2 ms · Envío audio Mala, 0,0 %, 948 ms, — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 947 ms, — | Medido en VirtualBox. **No cumplido**: "Mala" en vez de "Buena", por el jitter inflado por `advance_timestamp`. Corrige las filas de `clean` y de vuelta a `clean` de arriba |
 
 ### Comparación final (paso 10)
 (se completa al cierre)
