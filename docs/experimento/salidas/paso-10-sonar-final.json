@@ -1,0 +1,185 @@
+{
+  "branch": "feat/indicador_calidad",
+  "fecha": "2026-10-30",
+  "analisis": {
+    "date": "2026-10-30T03:57:22+0000",
+    "projectVersion": "0.2.0-call-quality",
+    "revision": "beba37d593bd93fc198dc35ddde348024abf7061"
+  },
+  "quality_gate": {
+    "projectStatus": {
+      "status": "OK",
+      "conditions": [
+        {
+          "status": "OK",
+          "metricKey": "new_reliability_rating",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "1",
+          "actualValue": "1"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_security_rating",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "1",
+          "actualValue": "1"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_maintainability_rating",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "1",
+          "actualValue": "1"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_coverage",
+          "comparator": "LT",
+          "periodIndex": 1,
+          "errorThreshold": "80",
+          "actualValue": "93.4"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_duplicated_lines_density",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "3",
+          "actualValue": "0.2"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_security_hotspots_reviewed",
+          "comparator": "LT",
+          "periodIndex": 1,
+          "errorThreshold": "100",
+          "actualValue": "100.0"
+        }
+      ],
+      "periods": [
+        {
+          "index": 1,
+          "mode": "previous_version",
+          "date": "2026-10-25T19:59:52+0000"
+        }
+      ],
+      "ignoredConditions": false
+    }
+  },
+  "measures": {
+    "component": {
+      "id": "AaF0CSVgnC1ELI2PKX17",
+      "key": "Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust",
+      "name": "RoomRTC",
+      "qualifier": "TRK",
+      "measures": [
+        {
+          "metric": "coverage",
+          "value": "49.0",
+          "bestValue": false
+        },
+        {
+          "metric": "alert_status",
+          "value": "OK"
+        },
+        {
+          "metric": "duplicated_lines_density",
+          "value": "1.8",
+          "bestValue": false
+        },
+        {
+          "metric": "software_quality_reliability_issues",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "cognitive_complexity",
+          "value": "2470",
+          "bestValue": false
+        },
+        {
+          "metric": "new_coverage",
+          "periods": [
+            {
+              "index": 1,
+              "value": "93.42885375494072",
+              "bestValue": false
+            }
+          ]
+        },
+        {
+          "metric": "ncloc",
+          "value": "13348"
+        },
+        {
+          "metric": "software_quality_security_issues",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "software_quality_maintainability_issues",
+          "value": "4",
+          "bestValue": false
+        },
+        {
+          "metric": "security_hotspots",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "sqale_index",
+          "value": "20",
+          "bestValue": false
+        }
+      ]
+    }
+  },
+  "issues_abiertos": {
+    "total": 4,
+    "issues": [
+      {
+        "rule": "external_clippy:for_kv_map",
+        "component": "Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust:src/client/call/video_jitter_buffer.rs",
+        "line": 268,
+        "effort": "5min",
+        "message": "you seem to want to iterate on a map's values",
+        "creationDate": "2025-12-14T01:51:24+0000",
+        "type": "CODE_SMELL",
+        "severity": "MAJOR"
+      },
+      {
+        "rule": "external_clippy:for_kv_map",
+        "component": "Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust:src/client/call/video_jitter_buffer.rs",
+        "line": 268,
+        "effort": "5min",
+        "message": "you seem to want to iterate on a map's values",
+        "creationDate": "2025-12-14T01:51:24+0000",
+        "type": "CODE_SMELL",
+        "severity": "MAJOR"
+      },
+      {
+        "rule": "external_clippy:unnecessary_sort_by",
+        "component": "Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust:src/client/ice/agent.rs",
+        "line": 103,
+        "effort": "5min",
+        "message": "consider using `sort_by_key`",
+        "creationDate": "2025-10-14T03:13:54+0000",
+        "type": "CODE_SMELL",
+        "severity": "MAJOR"
+      },
+      {
+        "rule": "external_clippy:unnecessary_sort_by",
+        "component": "Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust:src/client/ice/agent.rs",
+        "line": 103,
+        "effort": "5min",
+        "message": "consider using `sort_by_key`",
+        "creationDate": "2025-10-14T03:13:54+0000",
+        "type": "CODE_SMELL",
+        "severity": "MAJOR"
+      }
+    ]
+  }
+}

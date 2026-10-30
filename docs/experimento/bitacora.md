@@ -6236,6 +6236,224 @@
 - Commit / PR: `docs: mediciones del hito 4` (este commit). PR #8 abierto;
   el commit se pushea después a la misma rama.
 
+### 2026-10-30 · Paso 10 · Controles finales, versión 0.2.0 y comparación final
+- Pedido: correr los controles finales sobre `feat/indicador_calidad`,
+  pasar `sonar.projectVersion` a `0.2.0-call-quality` y llevarlo a la rama
+  por PR, leer de SonarCloud las métricas overall de la rama y completar la
+  comparación final contra la línea base, con la Definition of Done, las
+  conclusiones y el trabajo futuro.
+- Prompt o spec: cuatro prompts, en orden. El tercero se mandó dos veces,
+  igual:
+  ```
+  Paso 10, controles finales sobre feat/indicador_calidad. Corré cada uno, mostrame una tabla con "Control | Esperado | Obtenido | OK" y guardá la salida completa en docs/experimento/salidas/paso-10-controles.txt (no commitees todavía):
+  - cargo test (esperado: 170 = 167 lib + 3 integración, 0 fallas)
+  - cargo test calidad_ -- --list (37 = 14 + 9 + 11 + 3)
+  - cargo fmt --all -- --check
+  - cargo clippy --all-targets (solo los 2 avisos de base)
+  - cargo valgrind test --lib y cargo valgrind test --test calidad_integracion (0 errores; si un test que ya existía falla por timeout, reintentá y anotalo)
+  - cargo llvm-cov --lib --summary-only (cobertura total)
+  - git diff v0.1.0-baseline -- src/server/ | wc -l (0)
+  - git diff main --shortstat (todo el cambio de la feature)
+  - openspec list (sin changes activos), openspec validate --specs --strict, y ls openspec/changes/archive/ (4 changes de la feature)
+  - Definition of Done de test_aceptacion_calidad.md: listá cada criterio global como cumplido o no cumplido, con su evidencia. El Hito 4 va como "cumplido en los tests de integración; no cumplido en la app real por el defecto heredado de advance_timestamp (trabajo futuro, Hito 5)".
+  Restaurá test_credentials.csv al terminar.
+  ```
+  ```
+  Cambiá en sonar-project.properties la línea sonar.projectVersion a sonar.projectVersion=0.2.0-call-quality. Commiteá eso junto con docs/experimento/salidas/paso-10-controles.txt: "chore: versión 0.2.0-call-quality y controles finales". Mostrame git log --oneline -3.
+  ```
+  ```
+  Creá el PR hacia feat/indicador_calidad con gh pr create --fill y corré gh pr checks --watch
+  ```
+  ```
+  Leé de la API de SonarCloud (con $SONAR_TOKEN, sin mostrarlo) las métricas Overall de la rama feat/indicador_calidad: alert_status, software_quality_reliability_issues, software_quality_security_issues, software_quality_maintainability_issues, security_hotspots, sqale_index, coverage, new_coverage, duplicated_lines_density, cognitive_complexity y ncloc. Guardá el JSON en docs/experimento/salidas/paso-10-sonar-final.json.
+
+  Completá la sección "Comparación final" de la bitácora con las columnas línea base 0.1.0, final 0.2.0 y diferencia:
+  - las métricas de Sonar (deuda en minutos; complejidad cognitiva por línea = cognitive_complexity / ncloc);
+  - tests (107 → 170), avisos de clippy (2 → 2) y errores de Valgrind (0 → 0), de paso-10-controles.txt;
+  - costo total de los 4 hitos y tiempo total (suma de los tramos explore → PR de la tabla "Costo por hito"), con una fila Total en esa tabla: ≈ USD 72,92 y ≈ 13 h 06 min, verificalo contra la tabla;
+  - líneas agregadas/borradas (git diff main --shortstat).
+
+  Agregá la entrada del paso 10 con:
+  - la Definition of Done criterio por criterio;
+  - las conclusiones: qué aportó SDD, defectos encontrados (heredados y nuevos), costo real contra lo estimado (10 a 11,5 h y $65 a $77) y limitaciones;
+  - el trabajo futuro (Hito 5: advance_timestamp y el congelamiento de la recepción de video; los 4 issues heredados de Sonar).
+
+  Restaurá test_credentials.csv y commiteá "docs: comparación final (paso 10)".
+  ```
+- Resultado:
+  - **Controles** (`docs/experimento/salidas/paso-10-controles.txt`, HEAD
+    `3a82721`, rustc 1.97.0):
+    - `cargo test`: 167 de la lib + 3 de `calidad_integracion` = 170, 0
+      fallas.
+    - `cargo test calidad_ -- --list`: 37 = 14 + 9 + 11 + 3; los 37 cumplen
+      `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`.
+    - `cargo fmt --all -- --check`: exit 0.
+    - `cargo clippy --all-targets`: los 2 avisos de la línea base
+      (`video_jitter_buffer.rs:268` `for_kv_map` y `ice/agent.rs:103`
+      `unnecessary_sort_by`), ninguno nuevo.
+    - `cargo valgrind test --lib`: 167 passed, exit 0.
+      `cargo valgrind test --test calidad_integracion`: 3 passed, exit 0.
+      Sin errores ni fugas, y sin reintentos (ningún test falló por
+      timeout).
+    - `cargo llvm-cov --lib --summary-only`: líneas 48,58 % (10 413, 5354
+      sin cubrir), regiones 50,82 %, funciones 60,13 %. `quality.rs`
+      99,78 % y `quality_panel.rs` 98,70 % de líneas.
+    - `git diff v0.1.0-baseline -- src/server/ | wc -l`: 0.
+    - `git diff main --shortstat` (antes del commit `76c74b8`): 135
+      archivos, +32 415 / −475. Contra `v0.1.0-baseline`: 118 archivos,
+      +21 499 / −475; solo `src/` y `tests/`: 16 archivos, +3532 / −474.
+    - `openspec list`: `No active changes found.`
+      `openspec validate --specs --strict`: `call-quality` y
+      `rtcp-statistics`, 2 passed. En `openspec/changes/archive/`, los 4
+      changes: `2026-10-26-call-quality-model`,
+      `2026-10-26-call-quality-rtcp`, `2026-10-28-call-quality-ui` y
+      `2026-10-29-call-quality-integration`.
+    - Las palabras prohibidas por la regla 4 de `CLAUDE.md` (`UdpSocket`,
+      `TcpStream`, `CameraController`, `nokhwa`, `thread::sleep`,
+      `Instant::now`, `SystemTime::now`, `Config::load`) dan 0 coincidencias
+      en `quality.rs`, `quality_panel.rs`, `tests/calidad_integracion.rs` y
+      los tests `calidad_2_*`.
+  - **Versión 0.2.0**: commit `76c74b8` (`sonar.projectVersion=0.2.0-call-quality`
+    y la salida de los controles). Como el commit estaba en
+    `feat/indicador_calidad` y un PR no puede ir de una rama a sí misma,
+    se sacó en `chore/calidad-cierre`. PR #9
+    (https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/9),
+    con `check` pass (2m52s), `sonarcloud` pass (2m27s) y `SonarCloud Code
+    Analysis` pass. Mergeado a las 03:54:59Z (merge `beba37d`).
+  - **SonarCloud de la rama** (`docs/experimento/salidas/paso-10-sonar-final.json`):
+    - Análisis del 2026-10-30T03:57:22Z, `projectVersion`
+      `0.2.0-call-quality`, revisión `beba37d`. El código nuevo es
+      `previous_version` desde 2026-10-25T19:59:52Z (el análisis de la
+      línea base), así que abarca toda la feature.
+    - `SONAR_TOKEN` estaba definida en el shell de Claude (40 caracteres)
+      y no se mostró. `grep -c "squ_\|sqp_"` sobre el JSON da 0.
+    - Quality Gate `OK`, con las 6 condiciones en OK: ratings de
+      reliability, security y maintainability en código nuevo en 1 (A),
+      `new_coverage` 93,4 (93,428…), `new_duplicated_lines_density` 0,2 y
+      hotspots revisados 100,0.
+    - Overall: issues de reliability, security y maintainability 0 / 0 /
+      4, hotspots 0, `sqale_index` 20 min, cobertura 49,0 %, duplicación
+      1,8 %, `cognitive_complexity` 2470, `ncloc` 13 348.
+    - Los 4 issues abiertos (guardados en el JSON, `issues_abiertos`) son
+      los 2 avisos de clippy de la línea base, cada uno reportado dos veces
+      (lib y lib test): `external_clippy:for_kv_map` en
+      `video_jitter_buffer.rs:268` y `external_clippy:unnecessary_sort_by`
+      en `ice/agent.rs:103`, 5 min cada uno, creados en 2025. La feature
+      no agregó ninguno.
+  - **Comparación final**: completada en Mediciones, junto con la fila
+    Total de "Costo por hito" y la columna "0.2.0 final" de la tabla de
+    SonarQube Cloud. El total verificado contra la tabla: 12,61 + 19,86 +
+    18,37 + 22,08 = **72,92 USD**; los tramos explore → PR de cada fila
+    (2:26:31 + 3:18:50 + 3:37:17 + 3:43:36) suman **13 h 06 min 14 s**
+    (con los tiempos redondeados de la columna, 13 h 06 min 36 s).
+  - **Definition of Done** (`docs/feature/test_aceptacion_calidad.md`):
+
+    | Criterio global | Estado | Evidencia |
+    |---|---|---|
+    | Todos los tests de los Hitos 1 a 4 pasan, con su nombre `calidad_<N>_<M>_...` | Cumplido en los tests de integración; no cumplido en la app real por el defecto heredado de `advance_timestamp` (trabajo futuro, Hito 5) | 37 tests `calidad_`, uno por criterio (14 + 9 + 11 + 3), todos en verde, también bajo Valgrind. En la prueba manual en VirtualBox, con `clean` el indicador muestra "Mala" (jitter de audio de 946 a 948 ms), así que las tasks 5.1 y 5.4 no se cumplen |
+    | Ningún test existente se rompe; resultado igual o mejor que la línea base | Cumplido | 170 tests en verde frente a 107; clippy con los mismos 2 avisos; fmt limpio; Valgrind 0 errores |
+    | Ningún test de calidad depende de red real, cámara, tiempo real ni archivos de configuración | Cumplido | 0 coincidencias de las palabras prohibidas por la regla 4 en los archivos de los tests `calidad_`. El `Instant::now()` de `RemoteRtcpStats::new` en el test de integración es un riesgo aceptado del code review del Hito 4 (hallazgo 4): el jitter sale del reloj simulado |
+    | Sin cambios en `servidor.rs`, `protocol.rs` ni en el formato de RTCP en el cable | Cumplido | `git diff v0.1.0-baseline -- src/server/` vacío; `calidad_2_8_*` (bytes idénticos a la línea base) pasa |
+    | Quality Gate de SonarQube Cloud aprobado, con cobertura del código nuevo ≥ 80 % | Cumplido | Rama `feat/indicador_calidad`, versión `0.2.0-call-quality`: QG `OK`, `new_coverage` 93,4 %, 0 issues nuevos. También aprobado en los PR #3, #5, #7 y #8 |
+    | `openspec/specs/` contiene la spec de calidad de la llamada archivada | Cumplido | `openspec/specs/call-quality` y `rtcp-statistics`, válidas con `--strict`; 4 changes archivados y ninguno activo |
+
+  - **Conclusiones**:
+    - **Qué aportó SDD**:
+      - La spec y los tests de aceptación convirtieron cada criterio en un
+        test con nombre fijo (37), escrito y visto en rojo antes de
+        implementar. Los 4 hitos cerraron con 0 issues nuevos en Sonar y
+        con cobertura del código nuevo entre 91,1 % y 99,7 %.
+      - El checklist previo y la spec obligaron a mirar el flujo de RTCP
+        antes de escribir código, y así aparecieron tres defectos heredados
+        que se corrigieron dentro de la feature (R8, R9, R14).
+      - Las reglas explícitas (no tocar el formato del cable, R13 y la
+        regla 3) frenaron la corrección rápida de `advance_timestamp`, que
+        cambia el RTP en el cable: quedó documentada y separada como
+        Hito 5, en lugar de mezclarse en la feature.
+      - El ciclo propose → revisar → `/opsx:update` → tests en rojo →
+        implementar → code review → verify → archive dejó, por hito, un
+        change con su design y sus riesgos aceptados, y al final dos specs
+        vigentes en `openspec/specs/`.
+      - El costo es la documentación: de las +33 600 líneas de
+        `git diff main`, el código de `src/` y `tests/` son +3532 (alrededor
+        del 10 %). El resto son specs, changes archivados, bitácora y
+        salidas.
+    - **Defectos encontrados**:
+      - Heredados de la línea base y corregidos en la feature: el RR del
+        par creaba una entrada con nuestro SSRC en `remote_stats` (R9,
+        Hito 2); `fraction_lost` acumulada desde el inicio en vez de por
+        intervalo (R8, Hito 2); el jitter informado por el par dividido
+        siempre por 90 kHz, también en audio (R14, Hito 2), y
+        `report_count` sin tope, que con 32 o más SSRC arma un RR o SR mal
+        formado (code review del Hito 4, `MAX_REPORT_BLOCKS` = 31).
+      - Heredados y no corregidos: `advance_timestamp` avanza en ticks en
+        vez de milisegundos (×90 en video, ×48 en audio) e infla el jitter,
+        y la recepción de video del par se congela después de
+        `stop_camera` (sin diagnóstico). Además, la carrera de
+        `Logger::new` al crear `logs/` (2 tests fallaban en la línea base;
+        se evita con `mkdir -p logs`), los tests que modifican
+        `test_credentials.csv` (se restaura a mano, con aviso en
+        `roomrtc-verify`) y los 2 avisos de clippy.
+      - Nuevos, introducidos durante la feature y encontrados en los code
+        reviews antes del merge, sin que ninguno llegara a Sonar: en el
+        Hito 1, el rechazo de RTT apenas negativos por el redondeo del
+        DLSR, el `RttNegativo` en lugar de `RttFueraDeRango` con
+        diferencias de 0x8000_0000 o más, y `last_report` que podía
+        retroceder; en el Hito 2, el evento de recepción emitido sin RTP
+        nuevo (R7 nunca llevaba a "Sin datos"), el DLSR distinto de 0 sin
+        SR previo y el log del SR perdido; en el Hito 3, un tercer aviso
+        de clippy (`too_many_arguments`) evitado con `CallChannels` y un
+        test que no seguía su task; en el Hito 4, el test de integración
+        que no pasaba por `from_bytes`, un 4.3 débil y el encabezado RTCP
+        duplicado.
+    - **Costo real contra lo estimado**: lo estimado era de 10 a 11,5 h y
+      de 65 a 77 USD. El tiempo real fue de 13 h 06 min, 1 h 36 min (14 %)
+      por encima del máximo; los Hitos 2 a 4 tardaron entre 3 h 19 min y
+      3 h 44 min cada uno, frente a las 2 h 27 min del Hito 1. El costo
+      real, ≈ 72,92 USD, quedó dentro del rango, 4,08 USD por debajo del
+      máximo. En tokens: 176 966 358 en total, el 98,1 % de lectura de
+      caché.
+    - **Limitaciones**:
+      - Los tests de integración en memoria no reproducen la app real: el
+        Hito 4 pasa en los tests y falla en la prueba manual por
+        `advance_timestamp`, que los tests no ejercitan porque arman el RTP
+        sin pasar por `RtpSession`.
+      - La prueba manual se hizo en una sola máquina y en VirtualBox, con
+        una webcam; en loopback el delay se aplica en los dos sentidos, y
+        en la primera pasada no se anotaron los valores del detalle.
+      - El costo y los tokens son estimaciones de ccusage prorrateadas por
+        tokens al tramo explore → PR; la sesión del Hito 1 se cortó por la
+        VM, y el rango estimado no está registrado en el repositorio (se
+        tomó del prompt).
+      - Las métricas overall de Sonar por PR solo cubren los archivos del
+        PR y no se comparan con la línea base; la comparación válida es la
+        del análisis final de la rama.
+      - Es un solo desarrollador, una sola feature y una sola corrida, sin
+        grupo de control sin SDD.
+  - **Trabajo futuro**:
+    - **Hito 5, objetivo a**: corregir `advance_timestamp` para que el
+      timestamp RTP avance 3000 por frame en video a 30 fps y 960 por
+      paquete en audio, con su propio change (cambia el RTP en el cable),
+      revisando el impacto en el jitter buffer y la sincronización. Se
+      verifica repitiendo la task 5.1: con `clean`, "Buena" en menos de
+      5 s.
+    - **Hito 5, objetivo b**: instrumentar y diagnosticar por qué el
+      receptor deja de contar el RTP de video del par después de
+      `stop_camera` (bloque de video congelado en 0,0 % / 345 ms), con un
+      test que falle antes de la corrección.
+    - **Los 4 issues heredados de Sonar**: los 2 avisos de clippy,
+      contados dos veces (`for_kv_map` en `video_jitter_buffer.rs:268` y
+      `unnecessary_sort_by` en `ice/agent.rs:103`), 20 min de deuda. Su
+      corrección dejaría la deuda en 0 y `cargo clippy -- -D warnings` sin
+      errores.
+- Intervenciones: Claude no pudo crear y pushear `chore/calidad-cierre`
+  (permiso denegado tres veces); preguntó cómo seguir, el usuario eligió la
+  rama `chore/calidad-cierre`, la publicó él y después Claude creó el PR
+  #9. El usuario mergeó el PR #9.
+- Commit / PR: `76c74b8` (`chore: versión 0.2.0-call-quality y controles
+  finales`), PR #9 mergeado (`beba37d`). `docs: comparación final (paso
+  10)` (este commit), sin push.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -6254,31 +6472,31 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
-| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
-| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
-| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
-| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
-| Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | |
-| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | 49.0 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall: solo archivos del PR) | |
-| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 1.8 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
-| Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | |
-| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | 1702 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, `ncloc`, overall: solo archivos del PR) | |
-| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | OK (aprobado), PR #8 (API de Sonar) | |
-| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | 0 (PR #8; suma de 0 / 0 / 0 de `software_quality_*_issues`) | |
+| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | 0 (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | 0 (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | 0 (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | 4 (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall): los 2 avisos de clippy de la línea base, cada uno contado en lib y lib test |
+| Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | 20 min (`sqale_index` 20) (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | 49.0 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall: solo archivos del PR) | 49.0 % (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 1.8 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | 1.8 % (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | 2470 (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | 1702 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, `ncloc`, overall: solo archivos del PR) | 13348 (`ncloc`) (`salidas/paso-10-sonar-final.json`, rama `feat/indicador_calidad`, overall) |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | OK (aprobado), PR #8 (API de Sonar) | OK (aprobado), rama `feat/indicador_calidad`, versión `0.2.0-call-quality` (API de Sonar) |
+| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | 0 (PR #8; suma de 0 / 0 / 0 de `software_quality_*_issues`) | 4 (suma de 0 / 0 / 4 de `software_quality_*_issues`) |
 | Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
 | Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | 0 (PR #7, `new_violations`) | 0 (PR #8, `new_violations`) | |
 | Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | 0 / 0 / 0 (PR #5, informado por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): es el código nuevo; el total es 0 / 0 / 4) | | | |
-| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | 94.4 % (PR #8, `new_coverage` 94.370…) | |
-| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | 0.0 % (PR #8, `new_duplicated_lines_density`) | |
+| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | 94.4 % (PR #8, `new_coverage` 94.370…) | 93.4 % (`new_coverage` 93.428…; código nuevo desde la versión 0.1.0-baseline) |
+| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | 0.0 % (PR #8, `new_duplicated_lines_density`) | 0.2 % (condición `new_duplicated_lines_density` del QG) |
 | Código nuevo: líneas nuevas | no registrado | 550 | | | | |
 | Código nuevo: deuda nueva | no registrado | 0 min (`new_technical_debt` 0) | | | | |
 | Código nuevo: hotspots nuevos | no registrado | 0 | 0 (PR #5, informado por el usuario) | | | |
-| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
-| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
-| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
-| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | OK · 94.4 (PR #8) | |
-| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | OK · 0.0 (PR #8) | |
-| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | OK · 100.0 (PR #8) | |
+| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | OK · 1 (A) |
+| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | OK · 1 (A) |
+| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | OK · 1 (A) |
+| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | OK · 94.4 (PR #8) | OK · 93.4 |
+| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | OK · 0.0 (PR #8) | OK · 0.2 |
+| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | OK · 100.0 (PR #8) | OK · 100.0 |
 
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Input | Output | Cache write | Cache read | Total tokens | Modelo | Líneas +/- |
@@ -6287,6 +6505,7 @@
 | Hito 2 (paso 7) | 2: `0c101b00` y `7edc576d` | tramo del hito en `0c101b00`: 2 h 19 min 49 s (08:37:19 a 10:57:08; la sesión va de 08:26:30 a 10:57:14) · en `7edc576d`: 56 min 16 s (10:58:32 a 11:54:48; la sesión sigue hasta las 13:26:23) | 3 h 19 min (08:37:19 a 11:56:09, de `/opsx:explore` a la creación del PR #5; antes 2 h 40 min, de 08:20 a 11:00) (paso 7, aclaración del 2026-10-28) | ≈ 19,86 (ccusage, tramo 08:37:19 a 11:56:09: 12,42 + 7,44, estimación prorrateada por tokens con error de hasta 0,12; antes 16) · referencia: sesiones completas 21,94 según ccusage y ≈ 24 según `/usage` (paso 7, aclaración del 2026-10-28) | tramo 08:37:19 a 11:56:09, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 7, aclaración del 2026-10-28) | 442 | 270 761 | 627 323 | 48 304 479 | 49 203 005 | claude-opus-5-5 | +3828 / −357 (PR #5, `gh pr view 5`) |
 | Hito 3 (paso 8) | 2: `a4e9fd82` y `b2473da9` | tramo del hito en `a4e9fd82`: 1 h 56 min 50 s (21:25:29 a 23:22:19; la sesión va de 21:06:43 a 23:22:20) · en `b2473da9`: 1 h 38 min 26 s (23:24:17 a 01:02:43; la sesión sigue hasta las 01:08:27) | 3 h 37 min (21:25:29 a 01:02:46, de `/opsx:explore` a la creación del PR #7) | ≈ 18,37 (ccusage, tramo 21:25:29 a 01:02:46: 12,12 + 6,25, estimación prorrateada por tokens) · referencia: sesiones completas 19,36 según ccusage (12,94 + 6,42) (`salidas/paso-8-hito3-ccusage-session.txt`) | tramo 21:25:29 a 01:02:46, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) | 416 | 234 441 | 722 244 | 40 163 665 | 41 120 766 | claude-opus-5-5 | +4026 / −160 (PR #7, `gh pr view 7`) |
 | Hito 4 (paso 9) | 2: `3fc8772d` y `228c841a` | tramo del hito en `3fc8772d`: 2 h 41 min 17 s (20:21:49 a 23:03:06; la sesión va de 20:01:40 a 23:03:08) · en `228c841a`: 52 min 8 s (23:04:59 a 23:57:07; la sesión sigue después del PR) | 3 h 43 min 36 s (2026-10-29 20:21:47 a 2026-10-30 00:05:23, de `/opsx:explore` a la creación del PR #8) | ≈ 22,08 (ccusage, tramo 20:21:47 a 00:05:23: 16,92 + 5,16, estimación prorrateada por tokens) · referencia: sesiones completas 23,67 según ccusage (17,51 + 6,17; la de `228c841a` medida a las 00:10, con la sesión abierta) (`salidas/paso-9-hito4-ccusage-session.txt`) | tramo 20:21:47 a 00:05:23, sumado de los `.jsonl` de las dos sesiones y del subagente del `/code-review` (con la sesión entera coincide con ccusage) | 504 | 295 437 | 621 001 | 56 417 472 | 57 334 414 | claude-opus-5-5 | +3349 / −48 (PR #8, `gh pr view 8`) |
+| **Total (pasos 6 a 9)** | 8 (2 por hito) | — | ≈ 13 h 06 min (13 h 06 min 14 s: suma de los tramos explore → PR de cada hito, 2:26:31 + 3:18:50 + 3:37:17 + 3:43:36; con los tiempos redondeados de la columna, 13 h 06 min 36 s) (paso 10) | ≈ 72,92 (12,61 + 19,86 + 18,37 + 22,08, suma de las estimaciones de cada hito) (paso 10) | suma de las cuatro filas | 1 700 | 975 723 | 2 406 093 | 173 582 842 | 176 966 358 | claude-opus-5-5 | +14 872 / −567 (suma de los PR #3, #5, #7 y #8) |
 
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |
@@ -6305,4 +6524,24 @@
 | `clean`, repetida en VirtualBox (tasks 5.1 y 5.4; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 0,0 %, 946 ms, — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 946 ms, — | Envío video Mala, 0,0 %, 345 ms, RTT 2 ms · Envío audio Mala, 0,0 %, 948 ms, — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 947 ms, — | Medido en VirtualBox. **No cumplido**: "Mala" en vez de "Buena", por el jitter inflado por `advance_timestamp`. Corrige las filas de `clean` y de vuelta a `clean` de arriba |
 
 ### Comparación final (paso 10)
-(se completa al cierre)
+| Métrica | Línea base 0.1.0 | Final 0.2.0 | Diferencia | Fuente |
+|---|---|---|---|---|
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (6 condiciones en OK) | aprobado | `salidas/paso-10-sonar-final.json` |
+| Reliability issues | 0 | 0 | 0 | ídem |
+| Security issues | 0 | 0 | 0 | ídem |
+| Maintainability issues | 4 | 4 | 0 (los mismos 4: los 2 avisos de clippy de la línea base, contados en lib y lib test) | ídem (`issues_abiertos`) |
+| Security hotspots | 0 | 0 | 0 | ídem |
+| Deuda técnica (min) | 20 | 20 | 0 | ídem (`sqale_index`) |
+| Cobertura (Sonar, overall) | 35.4 % | 49.0 % | +13.6 pp | ídem |
+| Cobertura del código nuevo | — | 93.4 % | — (umbral del QG: 80 %) | ídem (`new_coverage` 93.428…) |
+| Duplicación | 2.7 % | 1.8 % | −0.9 pp | ídem |
+| Complejidad cognitiva | 2429 | 2470 | +41 (+1,7 %) | ídem |
+| Líneas de código (`ncloc`) | 11 213 | 13 348 | +2135 (+19,0 %) | ídem |
+| Complejidad cognitiva por línea (`cognitive_complexity` / `ncloc`) | 0,2166 (2429 / 11 213) | 0,1850 (2470 / 13 348) | −0,0316 (−14,6 %) | calculado |
+| Tests (`cargo test`) | 107 | 170 (167 lib + 3 integración) | +63 (37 de ellos son `calidad_`) | `salidas/linea_base/02b-cargo-test-reintento.txt` y `salidas/paso-10-controles.txt` |
+| Avisos de `cargo clippy --all-targets` | 2 | 2 (los mismos) | 0 | `salidas/linea_base/04-cargo-clippy.txt` y `salidas/paso-10-controles.txt` |
+| Errores de Valgrind | 0 | 0 (lib y `calidad_integracion`) | 0 | `salidas/linea_base/07-cargo-valgrind-test-lib.txt` y `salidas/paso-10-controles.txt` |
+| Cobertura de líneas local (`cargo llvm-cov --lib`) | 34.99 % | 48.58 % | +13.59 pp | `salidas/linea_base/08-cargo-llvm-cov-lib.txt` y `salidas/paso-10-controles.txt` |
+| Costo total de los 4 hitos (USD) | — (estimado: 65 a 77) | ≈ 72,92 | dentro del rango, 4,08 por debajo del máximo | fila Total de "Costo por hito" |
+| Tiempo total, explore → PR | — (estimado: 10 a 11,5 h) | ≈ 13 h 06 min (13 h 06 min 14 s) | 1 h 36 min (14 %) por encima del máximo | ídem |
+| Líneas agregadas / borradas (`git diff main --shortstat`) | — | 136 archivos, +33 600 / −475 (antes de este commit) | solo `src/` y `tests/` contra `v0.1.0-baseline`: 16 archivos, +3532 / −474 | `git diff main --shortstat` y `salidas/paso-10-controles.txt` |
