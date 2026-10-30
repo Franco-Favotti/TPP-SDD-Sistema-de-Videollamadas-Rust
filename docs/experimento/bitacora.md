@@ -5876,6 +5876,179 @@
 - Commit / PR: `docs: verify del hito 4` (este commit, en
   `feat/calidad-h4-integracion`; sin push).
 
+### 2026-10-29 · Paso 9 · Hito 4, correcciones del code review
+- Pedido: verificar contra el código cuatro hallazgos del `/code-review` de
+  la rama sin tocar nada, y después aplicar los hallazgos como tasks de un
+  grupo 6 de `tasks.md`, de a una. Los hallazgos 4, 6 y 8 se documentan en
+  design.md. Al final: `roomrtc-verify`, valgrind de la lib y de
+  `calidad_integracion`, restaurar `test_credentials.csv`, commit y esta
+  entrada.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando, sin
+  argumentos (corrió en segundo plano):
+  ```
+  /code-review
+  ```
+  ```
+  Primero verificá contra el código, sin tocar nada:
+  - Hallazgo 1: ¿el report_count sin tope existía en la línea base (git show 05315df:src/client/thread.rs)?
+  - Hallazgo 2: ¿leer now antes de los locks lo introdujo el D1, o era igual en la línea base?
+  - Hallazgo 3: ¿hay en src/client/rtcp/ un test del demux de RtcpPacket::from_bytes para RR y SR?
+  - Hallazgo 5: ¿el 4.3 puede pasar aunque el panel no se comporte bien? Explicame cómo.
+
+  Después agregá en tasks.md un grupo 6 "Hallazgos del code review" y aplicalo task por task:
+  - 6.1 (hallazgo 1): tope de 31 bloques en rtcp_rr y rtcp_sr, con un test de soporte de 40 SSRC que verifique que report_count y la longitud son coherentes. Si venía de la línea base, anotalo como defecto heredado corregido.
+  - 6.2 (hallazgo 2): si lo introdujo el D1, que el DLSR se calcule con el tiempo leído después de tomar los locks, como antes. Si ya venía así, solo corregí el comentario "en el mismo instante" y documentalo en design.md.
+  - 6.3 (hallazgo 5): calidad_4_3 evalúa el panel frame a frame mientras avanza la simulación. Comprueba que los reportes de bob mantienen "Buena" antes del corte, que a +4,9 s sigue el nivel y que a +5 s pasa a "Sin datos", mirando la fila "Recepción video" además del nivel combinado.
+  - 6.4 (hallazgo 7): eliminar el literal duplicado si es trivial, sin cambiar los bytes (calidad_2_8 y el test campo por campo tienen que seguir pasando).
+  - 6.5 (hallazgo 3): si no hay test del demux, agregá uno de soporte en rtcp/ (sin Logger o con uno que no escriba archivos).
+  - Hallazgos 4, 6 y 8: documentarlos en design.md (4 y 6 como riesgos aceptados; 8 rechazado como decisión de diseño de D1).
+
+  Al final: roomrtc-verify (cuenta de tests esperada y clippy en la línea base), cargo valgrind test --lib y --test calidad_integracion, restaurá test_credentials.csv, commiteá "fix: hallazgos del code review (hito 4)" y registrá el code review en la bitácora con los 8 hallazgos y qué se hizo con cada uno.
+  ```
+  Spec: `openspec/changes/call-quality-integration/`:
+  - `tasks.md`: grupo nuevo "6. Hallazgos del code review" (6.1 a 6.7).
+    La 6.6 son los hallazgos 4, 6 y 8 y la 6.7 es la verificación.
+  - `design.md`: D5 reescribe el criterio del 4.3, y la sección nueva
+    "Hallazgos del code review" trata los 8 hallazgos con la numeración
+    del reporte.
+- Resultado:
+  - **Verificación previa, sin tocar nada.**
+    - Hallazgo 1: el `report_count` sin tope ya estaba en `05315df`
+      (`report_count: report_blocks.len() as u8`, líneas 430 y 447) y en
+      `v0.1.0-baseline` (líneas 410 y 427). Es un defecto heredado.
+    - Hallazgo 2: no lo introdujo D1. En `05315df`, `let now =
+      call_start.elapsed();` ya se leía antes del lock de `peer_state`.
+      Viene del Hito 2 (`28b3a0e`, `git log -S`). En `v0.1.0-baseline` el
+      DLSR salía de `Instant::now()` dentro de `compute_dlsr`, después de
+      los dos locks.
+    - Hallazgo 3: no había test. Los de `RtcpPacket::from_bytes` en
+      `packet.rs` están comentados desde la línea base, y cada parser
+      (`rr.rs`, `sr.rs`, `bye.rs`, `pli.rs`) se probaba por su cuenta.
+    - Hallazgo 5: sí, podía pasar. `QualityPanel::level` es `&self` y no
+      cambia el estado, así que consultarlo al final daba el mismo valor
+      que en el frame, pero el test solo miraba el nivel combinado.
+      `ultimo` (unos 4,0 s) es un evento de "Recepción video" de alice, y
+      la fila "Envío video" ya vencía hacia los 8,025 s. Si los RR de bob
+      se hubieran ignorado (Envío en "Sin datos"), "Recepción video" sola
+      sostenía el "Buena" y el test pasaba igual. Tampoco comprobaba que
+      no llegaran eventos entre `ultimo` y los 13 s.
+  - **Los 8 hallazgos.**
+
+    | # | Hallazgo | Qué se hizo |
+    |---|---|---|
+    | 1 | `rtcp_rr` y `rtcp_sr` ponen `report_count: blocks.len() as u8` sin tope; con 32 o más SSRC remotos el RR/SR sale mal formado (`thread.rs:631`) | Task 6.1, defecto heredado corregido: `MAX_REPORT_BLOCKS` (31) y `truncate` en las dos funciones. Test de soporte `rtcp_rr_y_rtcp_sr_con_40_ssrc_arman_31_bloques`: con 40 SSRC, en el RR y en el SR `report_count` = bloques = 31, el byte 0 lleva 31, `length` = bytes / 4 − 1 y `from_bytes` lee 31 bloques. Sin el `truncate`, falla con `left: 40, right: 31`. Que `remote_stats` crezca sin límite quedó como riesgo aceptado en design.md |
+    | 2 | `now` (para el DLSR) se lee antes de los locks, así que el RTT del par suma la espera (`thread.rs:397`) | Task 6.2: venía del Hito 2, así que solo se corrigió el comentario ("El DLSR no: sale de `now`, leído antes de los dos locks, así que no cuenta su espera") y se documentó en design.md, con el origen y que la espera no se midió |
+    | 3 | El test de integración no pasa por `RtcpPacket::from_bytes` (`tests/calidad_integracion.rs:712`) | Task 6.5: `Logger::sin_archivo()` en `src/logger.rs`, solo con `#[cfg(test)]` (descarta mensajes, no crea `logs/`), y test de soporte `from_bytes_despacha_rr_y_sr_por_tipo` en `packet.rs`. `logs/` siguió con 874 archivos después de correrlo. El arnés sigue con los parsers por tipo |
+    | 4 | `RemoteRtcpStats::new` toma `Instant::now()` en el test (`tests/calidad_integracion.rs:705`) | Task 6.6, riesgo aceptado: `update_remote_rtcp_stats` usa solo `arrival.duration_since(first_arrival)`, así que el jitter depende del reloj simulado |
+    | 5 | 4.3 consulta el pasado y solo el nivel combinado (`tests/calidad_integracion.rs:833`) | Task 6.3: antes del corte, "Envío video" y "Recepción video" de alice en "Buena". Después avanza a 6 s, comprueba que la última muestra es de "Recepción video" y luego llama a `paso()` frame a frame hasta `ultimo + 5 s`: sin eventos nuevos, nivel y fila en "Buena" antes de `+ 5 s` y en "Sin datos" en `+ 5 s`. D5 actualizado |
+    | 6 | `rtcp_rr` clona los bloques aunque el SR se descarte (`thread.rs:636`) | Task 6.6, riesgo aceptado: a lo sumo 31 bloques por peer y por segundo; evitarlo cambia la firma de D1 |
+    | 7 | Literal de `RtcpHeader` duplicado en `rtcp_rr` y `rtcp_sr` (`thread.rs:628`) | Task 6.4: helper `report_header(packet_type, &blocks)`. `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base` y `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo` pasan sin editarse |
+    | 8 | `RtcpOutput` y `rtcp_outputs` agregan un enum y un `Vec` por peer (`thread.rs:672`) | Task 6.6, rechazado: es la decisión de D1 (orden eventos → RR → SR testeable y reutilizado por el arnés) |
+
+  - **Verificación (`roomrtc-verify`, task 6.7).** Hito 4, base `HEAD`
+    `72fde85` más los cambios sin commitear. Salida:
+    `docs/experimento/salidas/paso-9-hito4-code-review.txt`.
+    - `cargo test` → exit 0, lib `167 passed; 0 failed; 0 ignored`
+      (165 + 2 de soporte), `calidad_integracion` `3 passed`.
+    - `cargo clippy --all-targets` → exit 0, solo los 2 avisos de la línea
+      base (`video_jitter_buffer.rs:268:24` y `ice/agent.rs:103:9`).
+    - `cargo fmt --all -- --check` → exit 0.
+    - Los 107 tests de la línea base siguen (`comm` vacío); sin `#[ignore]`
+      nuevos ni tests en `--ignored`. Las 4 líneas con `assert` quitadas
+      son de `calidad_4_3`, reescrito en la 6.3 con aserciones más
+      estrictas. Ningún test existente cambió.
+    - `cargo test calidad_ -- --list` → 37 nombres, 0 fuera del patrón.
+    - `openspec validate call-quality-integration --strict` → valid.
+  - **Valgrind.**
+    - `cargo valgrind test --test calidad_integracion` → exit 0,
+      `3 passed`, sin reportes.
+    - `cargo valgrind test --lib` falló en las tres primeras corridas en el
+      repo por timeouts de `recv_timeout` en tests que no tocó el diff:
+      `test_opus_encoder_thread` y `test_server_listener` en la primera
+      (`165 passed; 2 failed`, 39,84 s), y `test_server_listener` en la
+      segunda y la tercera (`166 passed; 1 failed`, unos 40 s). Los dos
+      tests solos bajo valgrind pasan (`2 passed`, 11,09 s).
+    - Para aislar la causa, Claude corrió el mismo comando en un `git
+      worktree` del scratchpad. Con `HEAD` limpio: `165 passed` (27,00 s),
+      y con los `logs/` del repo copiados, `165 passed` (28,90 s). Con el
+      diff del grupo 6 aplicado: `167 passed` dos veces (30,88 s y
+      24,80 s). La segunda corrida terminó con exit 127 por `leaked 304 B
+      in 1 block`: es el TLS del hilo de `Logger::new` que crea un test
+      existente (`stun.rs:142`) y que sigue vivo al terminar el proceso.
+      Apareció en 1 de las 8 corridas y `Logger::sin_archivo` no crea
+      hilos. El worktree se borró.
+    - Corrida final en el repo → exit 0,
+      `167 passed; 0 failed ... finished in 33.71s`, sin reportes de
+      errores ni de fugas. El load average a 5 minutos al empezar era
+      3,24 (`uptime`).
+  - `test_credentials.csv` quedó modificado por los tests y se restauró con
+    `git restore test_credentials.csv`.
+  - La verificación 4.2 ("`git diff -- src/client/rtcp/` vacío") deja de
+    valer: el test de la 6.5 está en `packet.rs`. Se anotó en la task 6.5.
+    El formato en el cable no cambió y los tests existentes del módulo no
+    se editaron.
+- Intervenciones:
+  - El usuario pidió verificar los hallazgos 1, 2, 3 y 5 antes de tocar
+    nada, definió las tasks 6.1 a 6.5 con sus condiciones (en la 6.1 y la
+    6.2 según el origen del defecto) y clasificó los hallazgos 4, 6 y 8.
+  - Por su cuenta, Claude:
+    - agregó la 6.6 (hallazgos 4, 6 y 8) y la 6.7 (verificación);
+    - agregó `Logger::sin_archivo()` en `src/logger.rs`, un archivo de
+      `src/` que el pedido no nombraba, y lo anotó en la 6.5;
+    - comprobó que el test de la 6.1 falla sin el `truncate`;
+    - investigó los timeouts de valgrind con un worktree.
+- Commit / PR: `65c50a6` `fix: hallazgos del code review (hito 4)`. Esta
+  entrada queda sin commitear. Sin push ni PR.
+
+### 2026-10-29 · Paso 9 (aclaración) · Hito 4, alcance y valgrind tras el code review
+- Pedido: actualizar la task 4.2 y su evidencia según lo que agregó el grupo
+  6, y anotar las fallas intermitentes de `cargo valgrind test --lib`.
+  Aclara las entradas "Hito 4, verificar (tasks 4.1 a 4.3)" y "Hito 4,
+  correcciones del code review", que no se editan.
+- Prompt o spec:
+  ```
+  1. Confirmá que Logger::sin_archivo() está bajo #[cfg(test)].
+  2. Actualizá la task 4.2 (y su evidencia en la bitácora) para que diga: en src/client/rtcp/ solo se agregó un test (demux, 6.5); sin cambios en el código de producción ni en el formato en el cable; src/logger.rs suma un helper solo para tests.
+  3. Anotá en la bitácora que cargo valgrind test --lib tuvo fallas intermitentes en tests que ya existían (test_server_listener, test_opus_encoder_thread por timeout y una fuga de 304 B en stun.rs:142) y que pasó en la cuarta corrida (167 tests, sin errores).
+  4. Commiteá "docs: ajustes de alcance tras el code review (hito 4)".
+  5. /opsx:archive call-quality-integration. Después openspec validate --specs --strict y openspec list (sin changes activos; 4 changes en archive/). Commiteá "docs: archiva call-quality-integration".
+  6. Usá la skill roomrtc-bitacora para cerrar el Hito 4. Registrá el Hito 5 como "Trabajo futuro (propuesto, no planificado)", con los objetivos a y b. Commiteá "docs: bitácora del hito 4" y mostrame git status.
+  ```
+  Spec: `openspec/changes/call-quality-integration/tasks.md`, task 4.2.
+- Resultado:
+  - `Logger::sin_archivo()` está bajo `#[cfg(test)]` (`src/logger.rs:89-90`).
+  - **Task 4.2, evidencia actualizada.** La entrada "Hito 4, verificar
+    (tasks 4.1 a 4.3)" decía `src/client/rtcp/` → vacío y solo
+    `src/client/thread.rs`. Después del grupo 6,
+    `git diff --stat 05315df HEAD -- src .github` da:
+    - `src/client/rtcp/packet.rs` +63: solo líneas agregadas, todas dentro
+      de `mod packet_tests` (el hunk empieza en la línea 392 y el módulo en
+      la 329). Es el test del demux de la 6.5. Sin cambios en el código de
+      producción ni en el formato en el cable.
+    - `src/logger.rs` +7: el helper `Logger::sin_archivo()`, solo para
+      tests.
+    - `src/client/thread.rs` +390 / −47: el único archivo de producción que
+      cambia.
+    - `git diff --stat v0.1.0-baseline HEAD -- src/server/` → vacío.
+    - La task 4.2 de `tasks.md` dice ahora lo mismo y anota que se revisó
+      después del code review.
+  - **Valgrind.** `cargo valgrind test --lib` tuvo fallas intermitentes en
+    tests que ya existían y que el diff no toca:
+    - Timeouts de `recv_timeout`: `test_server_listener` (corridas 1, 2 y
+      3) y `test_opus_encoder_thread` (corrida 1).
+    - Una fuga de 304 B (`leaked 304 B in 1 block`, TLS del hilo de
+      `Logger::new` creado en `stun.rs:142`), en 1 de las 8 corridas, en
+      el worktree con el diff aplicado.
+    - Pasó en la cuarta corrida en el repo: `167 passed; 0 failed`, exit 0,
+      sin errores ni fugas. Detalle y salidas:
+      `docs/experimento/salidas/paso-9-hito4-code-review.txt`.
+- Intervenciones: el usuario definió el texto de la 4.2 y pidió anotar las
+  fallas intermitentes. Por la regla de la bitácora, Claude no editó la
+  evidencia de la entrada original: la aclaró en esta.
+- Commit / PR: `docs: ajustes de alcance tras el code review (hito 4)`
+  (este commit; incluye también la entrada "Hito 4, correcciones del code
+  review").
+
 ## Mediciones
 
 ### Línea base local (paso 2)

@@ -48,8 +48,10 @@
   - `cargo test calidad_ -- --list` da 37 nombres (14 + 9 + 11 + 3) que coinciden con `calidad_[0-9]+_[0-9]+_[a-z0-9_]+`.
 - [x] 4.2 Verificar el alcance:
   - `git diff --stat v0.1.0-baseline -- src/server/` sale vacío.
-  - Los archivos de `src/` modificados son solo `src/client/thread.rs`, y `.github/workflows/calidad.yml` no cambia.
-  - `git diff -- src/client/rtcp/` sale vacío en la rama.
+  - El código de producción de `src/` que cambia es solo `src/client/thread.rs`, y `.github/workflows/calidad.yml` no cambia.
+  - En `src/client/rtcp/` solo se agregó un test (el del demux, task 6.5), dentro de `mod packet_tests`: sin cambios en el código de producción ni en el formato en el cable.
+  - `src/logger.rs` suma un helper solo para tests (`Logger::sin_archivo()`, bajo `#[cfg(test)]`, task 6.5).
+  - Revisado después del code review (grupo 6): antes decía que los archivos de `src/` modificados eran solo `thread.rs` y que `git diff -- src/client/rtcp/` salía vacío. `git diff --stat 05315df HEAD -- src .github` → `packet.rs` +63, `thread.rs` +390 / −47 y `logger.rs` +7; en `packet.rs` y `logger.rs`, solo líneas agregadas.
 - [x] 4.3 Verificar que `cargo valgrind test --lib` y `cargo valgrind test --test calidad_integracion` terminan sin errores ni fugas, y que `openspec validate call-quality-integration --strict` pasa.
 
 ## 5. Prueba manual (Hito 4)
