@@ -18,18 +18,18 @@
 
 ## 2. Implementación
 
-- [ ] 2.1 Implementar `rtcp_rr`, `rtcp_sr` y `rtcp_outputs` según D1, con los mismos campos que arma hoy `rtcp_sender_thread` (`thread.rs:426-456`). Agregar en el módulo de tests de `thread.rs` los tests de soporte, sin el prefijo `calidad_`:
+- [x] 2.1 Implementar `rtcp_rr`, `rtcp_sr` y `rtcp_outputs` según D1, con los mismos campos que arma hoy `rtcp_sender_thread` (`thread.rs:426-456`). Agregar en el módulo de tests de `thread.rs` los tests de soporte, sin el prefijo `calidad_`:
   - `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo`: con entradas fijas (un peer con una entrada en `remote_stats` con valores dados, `local_ssrc` 1111, `LocalRtcpStats` con `packets_sent`, `bytes_sent` y `last_rtp_timestamp` dados, `now` y NTP dados), compara con un `RrPacket` y un `SrPacket` esperados, armados a mano como los arma hoy el hilo: `version`, `padding`, `length`, `report_count`, `ssrc`, `ntp_timestamp`, `rtp_timestamp`, `packet_count`, `octet_count` y cada campo de cada bloque, y además los bytes de `to_bytes`.
   - `rtcp_sr_solo_envio_arma_sr_con_report_count_0` (escenario "Solo envío, sin recepción" de `rtcp-statistics`): sin entradas en `remote_stats`, `rtcp_rr` no arma RR y `rtcp_sr` arma un SR con `report_count` 0.
   - `rtcp_sr_sin_envio_no_arma_sr`: con `packets_sent` 0, `rtcp_sr` devuelve `None`.
   - `rtcp_rr_devuelve_los_eventos_de_recepcion`: con RTP nuevo de bob, un `CallQuality` de sentido recepción.
   - `rtcp_outputs_ordena_eventos_rr_y_sr`: dos eventos, un RR y un SR salen como `Event`, `Event`, `Packet(Rr)`, `Packet(Sr)`; sin RR, los eventos y después el SR.
   - Verificar que pasan los 5 con `cargo test --lib -- rtcp_rr_ rtcp_sr_ rtcp_outputs_`.
-- [ ] 2.2 Hacer que `rtcp_sender_thread` use las tres funciones según D1: con el lock de `peer_state`, `rtcp_rr` por cada peer activo, y se suelta; `continue` sin peers; con el lock de `local_stats`, `rtcp_sr(.., &stats, now_ntp())` por peer y el envío de `rtcp_outputs` en orden. Verificar:
+- [x] 2.2 Hacer que `rtcp_sender_thread` use las tres funciones según D1: con el lock de `peer_state`, `rtcp_rr` por cada peer activo, y se suelta; `continue` sin peers; con el lock de `local_stats`, `rtcp_sr(.., &stats, now_ntp())` por peer y el envío de `rtcp_outputs` en orden. Verificar:
   - `cargo build` termina con exit 0.
   - `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base` y los tests de `src/client/rtcp/` pasan sin editarse (`git diff -- src/client/rtcp/` vacío).
   - En el diff: el orden de los locks es el de hoy (`peer_state` y después `local_stats`), nunca hay dos tomados a la vez, el filtro `is_active` y el `continue` sin peers siguen, y `now_ntp()` se llama con el lock de `local_stats` tomado.
-- [ ] 2.3 Borrar `.claude/fase-roja` y verificar que pasan `calidad_4_1`, `calidad_4_2` y `calidad_4_3` (`cargo test --test calidad_integracion`), y que `cargo test` da 165 pasan en la lib (160 + 5 de 2.1) y 3 en `calidad_integracion`, con 0 fallos.
+- [x] 2.3 Borrar `.claude/fase-roja` y verificar que pasan `calidad_4_1`, `calidad_4_2` y `calidad_4_3` (`cargo test --test calidad_integracion`), y que `cargo test` da 165 pasan en la lib (160 + 5 de 2.1) y 3 en `calidad_integracion`, con 0 fallos.
 
 ## 3. Documentación
 

@@ -5287,6 +5287,131 @@
 - Commit / PR: `test: tests de integración del hito 4 (en rojo)` (este
   commit, en `feat/calidad-h4-integracion`; sin push).
 
+### 2026-10-29 · Paso 9 · Hito 4, implementar (tasks 2.1 a 2.3)
+- Pedido: implementar `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`, hacer que
+  `rtcp_sender_thread` las use respetando D1, escribir los 5 tests de
+  soporte de la 2.1 y borrar `.claude/fase-roja` cuando pasen los 3
+  `calidad_4_` y los 165 de la lib.
+- Prompt o spec: dos prompts, en orden.
+  ```
+  Seguí con /opsx:apply call-quality-integration, grupo 2 (implementación):
+  - Implementá rtcp_rr, rtcp_sr y rtcp_outputs, y hacé que rtcp_sender_thread las use respetando D1: primero peer_state y se suelta; después local_stats con el clon y now_ntp() juntos; nunca dos locks a la vez.
+  - Escribí los 5 tests de soporte de la 2.1, incluido el que compara campo por campo y en bytes contra los paquetes armados a mano y el que fija el orden eventos → RR → SR.
+  - Después de cada task corré cargo test --test calidad_integracion y cargo test, y tildalas en tasks.md.
+  - Cuando pasen los 3 calidad_4_ y los 165 de la lib: rm .claude/fase-roja (task 2.3).
+  - En la 2.2, mostrame el diff de rtcp_sender_thread y confirmá que no cambian el orden de los locks, el filtro is_active ni el continue.
+  - calidad_2_8 y los tests de rtcp/ tienen que pasar sin modificarlos.
+  Después pará y mostrame el resultado.
+  ```
+  ```
+  1. Confirmá que borraste .claude/fase-roja (task 2.3). Si sigue, borralo: ya pasan los 3 calidad_4_ y los 165 de la lib.
+  2. Registrá en la bitácora la etapa implementar: el diff de rtcp_sender_thread y lo que confirmaste (locks, NTP con contadores, is_active, orden de envío), now_ntp() por peer, el comentario corregido, el aviso de clippy y que los calidad_4_ pasaron en la 2.1 porque prueban las funciones puras.
+  3. Restaurá test_credentials.csv y commiteá: git add src openspec docs && git commit -m "feat: armado puro de RTCP y tests de integración (hito 4)"
+  4. Seguí con el grupo 3 (documentación):
+     - README: sección "Indicador de calidad de la llamada" (estados, colores, umbrales, detalle al hacer clic, claves quality_* de client.config con sus valores por defecto, cómo probarlo).
+     - docs/calidad_llamada.md: de dónde sale cada métrica, sentidos, histéresis, "Sin datos", redondeo del 10 % (25 → 9,77 % → "Regular"), limitación de loopback, solo video en la integración y diagrama del flujo.
+     - docs/Interfaz_UI.md: el párrafo del indicador.
+     - 3.5: "Hitos 1 a 4" en los Criterios globales.
+     Tildá las tasks, commiteá "docs: documentación del indicador de calidad (hito 4)" y mostrame git log --oneline -4.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (tasks 2.1 a 2.3,
+  design.md D1).
+- Resultado:
+  - **2.1**: `rtcp_rr` llama `reception_report` y arma el `RtcpPacket::Rr`
+    si hay bloques; `rtcp_sr` arma el `RtcpPacket::Sr` si
+    `packets_sent > 0`; `rtcp_outputs` devuelve los eventos, después el RR
+    y después el SR. Los campos son los que armaba el hilo (`version` 2,
+    `padding` false, `length` 0, `report_count` = bloques). Tests de
+    soporte en `thread.rs` (`cargo test --lib -- rtcp_rr_ rtcp_sr_ rtcp_outputs_`
+    → `5 passed; 0 failed`):
+    - `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo`: bob con 100
+      esperados y 90 recibidos, SR recibido a los 10 s y armado a los
+      11,5 s; compara cabecera, `ssrc`, `ntp_timestamp`, `rtp_timestamp`,
+      `packet_count`, `octet_count` y cada campo del bloque
+      (`fraction_lost` 25, `dlsr` 98 304) con un `RrPacket` y un `SrPacket`
+      escritos a mano como los armaba el hilo, y además los bytes de
+      `to_bytes()`.
+    - `rtcp_sr_solo_envio_arma_sr_con_report_count_0`,
+      `rtcp_sr_sin_envio_no_arma_sr` y
+      `rtcp_rr_devuelve_los_eventos_de_recepcion`.
+    - `rtcp_outputs_ordena_eventos_rr_y_sr`: con RR,
+      `Event, Event, Packet(Rr), Packet(Sr)`; sin RR, `Event, Packet(Sr)`.
+  - **Los `calidad_4_` pasaron en la 2.1, antes de tocar el hilo**:
+    `cargo test --test calidad_integracion` → `3 passed; 0 failed` con
+    solo la 2.1 hecha. El arnés llama a las funciones puras directamente,
+    así que los tests de integración prueban esas funciones y no el hilo.
+    El hilo lo cubren los tests de soporte (contenido y orden) y la
+    revisión del diff.
+  - **2.2**: diff de `rtcp_sender_thread` (resumido en el bucle del final):
+    ```diff
+    -        let reports: Vec<(SocketAddr, Vec<ReceptionReportBlock>, Vec<EngineEvent>)> = {
+    +        // El RR no depende de las estadísticas locales: se arma con el lock de `peer_state`.
+    +        let reports: Vec<_> = {
+                 let mut state = secure_lock(&peer_state);
+                 state.peers.values_mut()
+                     .filter(|p| p.is_active)
+                     .map(|peer| {
+    -                    let (blocks, events) = reception_report(peer, now);
+    -                    (peer.remote_addr, blocks, events)
+    +                    let (blocks, rr, events) = rtcp_rr(peer, local_ssrc, now);
+    +                    (peer.remote_addr, blocks, rr, events)
+                     })
+                     .collect()
+             };
+             if reports.is_empty() { continue; }
+    +        // El SR toma los contadores y el NTP con el mismo lock, en el mismo instante (RFC 3550).
+             let stats = secure_lock(&local_stats);
+    -        for (remote_addr, report_blocks, events) in reports {
+    -            ... eventos; RrPacket { .. } si hay bloques; SrPacket { ntp_timestamp: now_ntp(), .. } si packets_sent > 0
+    +        for (remote_addr, blocks, rr, events) in reports {
+    +            let sr = rtcp_sr(local_ssrc, blocks, &stats, now_ntp());
+    +            // Los eventos, después el RR y después el SR.
+    +            for output in rtcp_outputs(events, rr, sr) {
+    +                match output {
+    +                    RtcpOutput::Event(event) => { let _ = event_tx.send(event); }
+    +                    RtcpOutput::Packet(packet) => { let _ = sender_tx.send((remote_addr, NetworkPacket::Rtcp(packet))); }
+    +                }
+    +            }
+             }
+    ```
+    Lo que se confirmó con el diff:
+    - **Locks**: el orden es el de antes, `peer_state` (se suelta al
+      cerrar el bloque `let reports = { … }`) y después `local_stats`.
+      Nunca hay dos tomados a la vez.
+    - **NTP con contadores**: `rtcp_sr` lee `stats` y `now_ntp()` con el
+      lock de `local_stats` tomado, como antes: el NTP y los contadores del
+      SR son del mismo instante.
+    - **`is_active` y `continue`**: las mismas líneas, sin cambios.
+    - **Orden de envío** por peer: eventos, RR y SR, como antes, y con el
+      lock de `local_stats` tomado durante los envíos, como antes.
+    - **`now_ntp()` por peer**: se sigue llamando una vez por peer, pero
+      ahora también cuando no se envía SR (antes, solo dentro del
+      `if packets_sent > 0`). Es una lectura del reloj sin efectos.
+    - **Comentario corregido**: el comentario viejo "Los eventos salen
+      después de soltar el lock, como en rtcp_handler_thread" no era
+      cierto (salían con `local_stats` tomado). Se reemplazó por el que
+      describe el orden.
+    - `cargo build` → `Finished`, sin avisos.
+      `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base` → ok y
+      `cargo test --lib -- calidad_2_8 client::rtcp` → `12 passed`, sin
+      editarlos. `git diff --stat -- src/client/rtcp/` vacío.
+  - **Aviso de clippy**: con la 2.2, `cargo clippy --all-targets` dio uno
+    nuevo, `unnecessary closure used with bool::then`
+    (`unnecessary_lazy_evaluations`) en `rtcp_sr`, que usaba
+    `(local.packets_sent > 0).then(|| …)`. Se pasó a un `if` con
+    `return None`, sin `#[allow]`. Después, solo los 2 avisos de la línea
+    base. `cargo fmt --all -- --check` → exit 0.
+  - **2.3**: `.claude/fase-roja` borrado (`ls` → "No existe el archivo o
+    el directorio"). `cargo test` → lib `165 passed; 0 failed`,
+    `calidad_integracion` `3 passed; 0 failed`.
+  - `test_credentials.csv` apareció modificado por los tests y se restauró
+    con `git checkout`.
+  - Progreso del change: 8 de 25 tasks.
+- Intervenciones: ninguna. El usuario acotó la etapa al grupo 2 y pidió
+  ver el diff del hilo.
+- Commit / PR: `feat: armado puro de RTCP y tests de integración (hito 4)`
+  (este commit, en `feat/calidad-h4-integracion`; sin push).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
