@@ -6158,6 +6158,84 @@
   - La fila "Hito 4" de "Costo por hito" (sesiones, tiempo, costo, tokens y
     líneas +/−, que salen del PR).
 
+### 2026-10-30 · Paso 9 · Hito 4, PR #8 y mediciones
+- Pedido: abrir el PR del Hito 4, leer de la API de SonarCloud el Quality
+  Gate y las métricas del PR, y medir el costo del hito (explore → PR) con
+  ccusage, para completar la columna "Hito 4" de la tabla de Sonar y la fila
+  "Hito 4" de "Costo por hito".
+- Prompt o spec: tres prompts, en orden. El tercero se mandó dos veces,
+  igual:
+  ```
+  Creá el PR con gh pr create --base feat/indicador_calidad. En la descripción incluí "Limitaciones conocidas" (jitter inflado por advance_timestamp: con la red limpia el indicador muestra "Mala" en la app real; recepción de video congelada sin cámara; las dos quedan como trabajo futuro, Hito 5) y "Defecto heredado corregido" (report_count sin tope). Corré gh pr checks --watch y decime el número y el createdAt.
+  ```
+  ```
+  Leé de la API de SonarCloud el Quality Gate y las métricas del PR #<n> (mismas métricas que en el Hito 3) y guardá el JSON en docs/experimento/salidas/paso-9-hito4-sonar-pr.json. Completá la columna Hito 4.
+  Medí el Hito 4: inicio 2026-10-29 20:21:47 (explore), fin = createdAt del PR. Costo y tokens con ccusage, prorrateados al tramo, con IDs de sesión. Completá la fila "Hito 4" de "Costo por hito" y commiteá "docs: mediciones del hito 4".
+  ```
+- Resultado:
+  - **PR #8**: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/8,
+    de `feat/calidad-h4-integracion` a `feat/indicador_calidad`, `OPEN`.
+    - Claude no pudo hacer el push (permiso denegado). El usuario publicó la
+      rama y creó el PR.
+    - `createdAt` 2026-10-30T03:05:23Z (00:05:23 hora local): es el fin del
+      hito con el criterio explore → PR.
+    - `gh pr view 8`: +3349 / −48, 14 commits, 20 archivos.
+    - `gh pr checks 8`: `SonarCloud Code Analysis` pass, `check` pass
+      (2m25s) y `sonarcloud` pass (2m37s).
+    - La descripción del PR no tiene las secciones "Limitaciones conocidas"
+      ni "Defecto heredado corregido" (tiene 658 caracteres). La que preparó
+      Claude no se cargó.
+  - **SonarCloud** (`docs/experimento/salidas/paso-9-hito4-sonar-pr.json`,
+    con la estructura del de Hito 3 y las mismas 10 métricas, más el Quality
+    Gate):
+    - El proyecto es privado: sin token, la API responde `Project doesn't
+      exist`. `SONAR_TOKEN` no estaba definida en el shell de Claude. El
+      usuario corrió los dos `curl` con su token y guardó las respuestas en
+      el scratchpad de la sesión, y Claude armó el JSON a partir de ellas.
+      `grep -c "token\|squ_\|sqp_"` sobre el archivo da 0.
+    - Quality Gate `OK`, con sus 6 condiciones en OK: los ratings de
+      reliability, security y maintainability en código nuevo en 1 (A),
+      `new_coverage` 94.4 (error si < 80), `new_duplicated_lines_density`
+      0.0 (error si > 3) y hotspots revisados al 100.0.
+    - Overall (solo los archivos del PR): issues de reliability, security y
+      maintainability en 0 / 0 / 0, hotspots 0, cobertura 49.0 %,
+      duplicación 1.8 %, `ncloc` 1702.
+    - Código nuevo: `new_violations` 0, `new_coverage` 94.370…,
+      `new_duplicated_lines_density` 0.0.
+    - Se completaron 18 celdas de la columna "Hito 4". En cada fila cambió
+      solo esa celda (comparado celda por celda en el diff). Las filas sin
+      dato en la API (deuda técnica, complejidad cognitiva, ratings overall,
+      líneas nuevas, deuda nueva y hotspots nuevos) quedan vacías, como en
+      el Hito 3. Esta vez se cargaron también las filas "Líneas de código" y
+      "QG: …", porque la respuesta trae esos datos.
+  - **Costo** (`docs/experimento/salidas/paso-9-hito4-ccusage-session.txt`):
+    - Tramo: 2026-10-29 20:21:47 a 2026-10-30 00:05:23, **3 h 43 min 36 s**.
+    - Sesiones: `3fc8772d` (en el tramo de 20:21:49 a 23:03:06; la sesión
+      empezó a las 20:01:40) y `228c841a` (de 23:04:59 a 23:57:07; la sesión
+      sigue). `228c841a` incluye el subagente del `/code-review`
+      (`subagents/agent-ab9df884462deffca.jsonl`).
+    - `npx ccusage@latest session --since 20261029` → `3fc8772d` 47 688 597
+      tokens, $17.51; `228c841a` 13 441 957 tokens, $6.17 (medido a las
+      00:10, con la sesión abierta).
+    - Tokens del tramo: los sumó un script del scratchpad (`tramo.py`) a
+      partir de los `.jsonl`, deduplicados por `message.id` + `requestId`.
+      Sumada sobre la sesión entera, la cuenta coincide exactamente con
+      ccusage en las dos. Resultado: 504 / 295 437 / 621 001 / 56 417 472,
+      total 57 334 414 (96,62 % de `3fc8772d` y 83,75 % de `228c841a`).
+    - Costo: **≈ 22,08 USD** (16,92 + 5,16), prorrateado por tokens sobre el
+      costo de ccusage de cada sesión. Quedan afuera ≈ 0,59 de `3fc8772d`
+      antes del explore y ≈ 1,00 de `228c841a` después del PR.
+    - Comparado con los hitos anteriores: Hito 1 2 h 27 min y ≈ 12,61 USD;
+      Hito 2 3 h 19 min y ≈ 19,86; Hito 3 3 h 37 min y ≈ 18,37; Hito 4
+      3 h 44 min y ≈ 22,08.
+  - Esto completa los pendientes de la entrada "Hito 4, cierre del hito"
+    (PR, SonarQube y "Costo por hito"), que no se edita. Queda pendiente el
+    merge del PR #8.
+- Intervenciones: el usuario publicó la rama, creó el PR (Claude no tenía
+  permiso para hacer el push) y corrió los `curl` de Sonar con su token.
+- Commit / PR: `docs: mediciones del hito 4` (este commit). PR #8 abierto;
+  el commit se pushea después a la misma rama.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -6176,31 +6254,31 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
-| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
-| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
-| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
-| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
+| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
+| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
+| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
 | Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | |
-| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | | |
-| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | 49.0 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall: solo archivos del PR) | |
+| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 1.8 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
 | Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | |
-| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | | |
-| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | | |
-| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | | |
+| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | 1702 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, `ncloc`, overall: solo archivos del PR) | |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | OK (aprobado), PR #8 (API de Sonar) | |
+| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | 0 (PR #8; suma de 0 / 0 / 0 de `software_quality_*_issues`) | |
 | Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
-| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | 0 (PR #7, `new_violations`) | | |
+| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | 0 (PR #7, `new_violations`) | 0 (PR #8, `new_violations`) | |
 | Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | 0 / 0 / 0 (PR #5, informado por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): es el código nuevo; el total es 0 / 0 / 4) | | | |
-| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | | |
-| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | | |
+| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | 94.4 % (PR #8, `new_coverage` 94.370…) | |
+| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | 0.0 % (PR #8, `new_duplicated_lines_density`) | |
 | Código nuevo: líneas nuevas | no registrado | 550 | | | | |
 | Código nuevo: deuda nueva | no registrado | 0 min (`new_technical_debt` 0) | | | | |
 | Código nuevo: hotspots nuevos | no registrado | 0 | 0 (PR #5, informado por el usuario) | | | |
-| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
-| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
-| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
-| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | | |
-| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | | |
-| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | | |
+| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
+| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
+| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
+| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | OK · 94.4 (PR #8) | |
+| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | OK · 0.0 (PR #8) | |
+| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | OK · 100.0 (PR #8) | |
 
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Input | Output | Cache write | Cache read | Total tokens | Modelo | Líneas +/- |
@@ -6208,7 +6286,7 @@
 | Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | tramo del hito en `949db29a`: 1 h 34 min 48 s (23:31:55 a 01:06:43) · en `8fe1408a`: 48 min 4 s (01:09:07 a 01:57:11) (paso 6, aclaración del 2026-10-28) · antes: sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 2 h 27 min (23:31:55 a 01:58:26, de `/opsx:explore` a la creación del PR #3) (paso 6, aclaración del 2026-10-28) · antes: 1 h 50 min (23:25 a 01:15; informado por el usuario) | ≈ 12,61 (ccusage, tramo 23:31:55 a 01:58:26: 6,88 + 5,73, estimación prorrateada por tokens con error de hasta 0,12) · referencia: sesiones completas 15,08 según ccusage (7,46 + 7,62) (paso 6, aclaración del 2026-10-28) · antes: 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | tramo 23:31:55 a 01:58:26, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 6, aclaración del 2026-10-28) · antes: sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | 338 | 175 084 | 435 525 | 28 697 226 | 29 308 173 | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
 | Hito 2 (paso 7) | 2: `0c101b00` y `7edc576d` | tramo del hito en `0c101b00`: 2 h 19 min 49 s (08:37:19 a 10:57:08; la sesión va de 08:26:30 a 10:57:14) · en `7edc576d`: 56 min 16 s (10:58:32 a 11:54:48; la sesión sigue hasta las 13:26:23) | 3 h 19 min (08:37:19 a 11:56:09, de `/opsx:explore` a la creación del PR #5; antes 2 h 40 min, de 08:20 a 11:00) (paso 7, aclaración del 2026-10-28) | ≈ 19,86 (ccusage, tramo 08:37:19 a 11:56:09: 12,42 + 7,44, estimación prorrateada por tokens con error de hasta 0,12; antes 16) · referencia: sesiones completas 21,94 según ccusage y ≈ 24 según `/usage` (paso 7, aclaración del 2026-10-28) | tramo 08:37:19 a 11:56:09, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 7, aclaración del 2026-10-28) | 442 | 270 761 | 627 323 | 48 304 479 | 49 203 005 | claude-opus-5-5 | +3828 / −357 (PR #5, `gh pr view 5`) |
 | Hito 3 (paso 8) | 2: `a4e9fd82` y `b2473da9` | tramo del hito en `a4e9fd82`: 1 h 56 min 50 s (21:25:29 a 23:22:19; la sesión va de 21:06:43 a 23:22:20) · en `b2473da9`: 1 h 38 min 26 s (23:24:17 a 01:02:43; la sesión sigue hasta las 01:08:27) | 3 h 37 min (21:25:29 a 01:02:46, de `/opsx:explore` a la creación del PR #7) | ≈ 18,37 (ccusage, tramo 21:25:29 a 01:02:46: 12,12 + 6,25, estimación prorrateada por tokens) · referencia: sesiones completas 19,36 según ccusage (12,94 + 6,42) (`salidas/paso-8-hito3-ccusage-session.txt`) | tramo 21:25:29 a 01:02:46, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) | 416 | 234 441 | 722 244 | 40 163 665 | 41 120 766 | claude-opus-5-5 | +4026 / −160 (PR #7, `gh pr view 7`) |
-| Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 4 (paso 9) | 2: `3fc8772d` y `228c841a` | tramo del hito en `3fc8772d`: 2 h 41 min 17 s (20:21:49 a 23:03:06; la sesión va de 20:01:40 a 23:03:08) · en `228c841a`: 52 min 8 s (23:04:59 a 23:57:07; la sesión sigue después del PR) | 3 h 43 min 36 s (2026-10-29 20:21:47 a 2026-10-30 00:05:23, de `/opsx:explore` a la creación del PR #8) | ≈ 22,08 (ccusage, tramo 20:21:47 a 00:05:23: 16,92 + 5,16, estimación prorrateada por tokens) · referencia: sesiones completas 23,67 según ccusage (17,51 + 6,17; la de `228c841a` medida a las 00:10, con la sesión abierta) (`salidas/paso-9-hito4-ccusage-session.txt`) | tramo 20:21:47 a 00:05:23, sumado de los `.jsonl` de las dos sesiones y del subagente del `/code-review` (con la sesión entera coincide con ccusage) | 504 | 295 437 | 621 001 | 56 417 472 | 57 334 414 | claude-opus-5-5 | +3349 / −48 (PR #8, `gh pr view 8`) |
 
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |

@@ -1,0 +1,136 @@
+{
+  "pullRequest": "8",
+  "fecha": "2026-10-30",
+  "quality_gate": {
+    "projectStatus": {
+      "status": "OK",
+      "conditions": [
+        {
+          "status": "OK",
+          "metricKey": "new_reliability_rating",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "1",
+          "actualValue": "1"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_security_rating",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "1",
+          "actualValue": "1"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_maintainability_rating",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "1",
+          "actualValue": "1"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_coverage",
+          "comparator": "LT",
+          "periodIndex": 1,
+          "errorThreshold": "80",
+          "actualValue": "94.4"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_duplicated_lines_density",
+          "comparator": "GT",
+          "periodIndex": 1,
+          "errorThreshold": "3",
+          "actualValue": "0.0"
+        },
+        {
+          "status": "OK",
+          "metricKey": "new_security_hotspots_reviewed",
+          "comparator": "LT",
+          "periodIndex": 1,
+          "errorThreshold": "100",
+          "actualValue": "100.0"
+        }
+      ],
+      "periods": [],
+      "ignoredConditions": false
+    }
+  },
+  "measures": {
+    "component": {
+      "id": "AaGKxxLfjSQI2Hz88gU0",
+      "key": "Franco-Favotti_TPP-SDD-Sistema-de-Videollamadas-Rust",
+      "name": "RoomRTC",
+      "qualifier": "TRK",
+      "measures": [
+        {
+          "metric": "coverage",
+          "value": "49.0",
+          "bestValue": false
+        },
+        {
+          "metric": "duplicated_lines_density",
+          "value": "1.8",
+          "bestValue": false
+        },
+        {
+          "metric": "software_quality_reliability_issues",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "new_violations",
+          "periods": [
+            {
+              "index": 1,
+              "value": "0",
+              "bestValue": true
+            }
+          ]
+        },
+        {
+          "metric": "new_coverage",
+          "periods": [
+            {
+              "index": 1,
+              "value": "94.37086092715232",
+              "bestValue": false
+            }
+          ]
+        },
+        {
+          "metric": "ncloc",
+          "value": "1702"
+        },
+        {
+          "metric": "software_quality_security_issues",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "software_quality_maintainability_issues",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "security_hotspots",
+          "value": "0",
+          "bestValue": true
+        },
+        {
+          "metric": "new_duplicated_lines_density",
+          "periods": [
+            {
+              "index": 1,
+              "value": "0.0",
+              "bestValue": true
+            }
+          ]
+        }
+      ],
+      "pullRequest": "8"
+    }
+  }
+}
