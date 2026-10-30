@@ -5820,6 +5820,62 @@
 - Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
   commit). El `/opsx:verify` va en la entrada siguiente.
 
+### 2026-10-29 · Paso 9 · Hito 4, verificar: /opsx:verify
+- Pedido: volver a correr `/opsx:verify call-quality-integration` después
+  de cerrar el grupo 4, y registrar el resultado.
+- Prompt o spec: el punto 3 del primer prompt de la entrada "Hito 4,
+  prueba manual con valores (VirtualBox), investigación y limitaciones",
+  y este:
+  ```
+  Registrá en la bitácora la etapa verificar (0 CRITICAL, 2 WARNING que son las limitaciones del Hito 5 propuesto como trabajo futuro, 1 SUGGESTION) y commiteá "docs: verify del hito 4". Restaurá test_credentials.csv si hace falta.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (proposal, delta de
+  `call-quality`, design D1 a D6 y tasks).
+- Resultado:
+  - **Antes** (primer `/opsx:verify`, entre la prueba manual y el grupo
+    4): 3 CRITICAL (tasks 4.1, 4.2 y 4.3 sin tildar), 1 WARNING (5.2 y 5.3
+    tildadas sin los valores que piden) y 2 SUGGESTION (el arnés repite la
+    creación de `remote_stats`; el RTT "del doble del delay" sin medir).
+    No se registró en su momento. El WARNING y la segunda SUGGESTION se
+    resolvieron en la entrada "Hito 4, prueba manual con valores
+    (VirtualBox)…", y los CRITICAL, en "Hito 4, verificar (tasks 4.1 a
+    4.3)".
+  - **Ahora** (segundo `/opsx:verify`):
+    - Completitud: 25 de 25 tasks (`openspec instructions apply` →
+      `state: all_done`). Un requisito ADDED ("Calidad de punta a punta
+      entre dos clientes") con implementación.
+    - Corrección: los 3 escenarios con test en verde (`calidad_4_1` a
+      `calidad_4_3`). El arnés parsea con `SrPacket::from_bytes` y
+      `RrPacket::from_bytes`, los mismos parsers a los que delega
+      `RtcpPacket::from_bytes` en producción (`packet.rs:130-131`).
+    - Coherencia: se siguen D1 a D6.
+    - Evidencia: `git diff --stat f0d5638 HEAD -- src tests` vacío (el
+      código no cambió desde el primer verify), más las salidas de 4.1 a
+      4.3 (`paso-9-hito4-verificacion.txt` y `paso-9-hito4-valgrind.txt`).
+      `openspec validate call-quality-integration --strict` → valid.
+  - **Resultado: 0 CRITICAL, 2 WARNING y 1 SUGGESTION.** "Listo para
+    archivar, con las mejoras indicadas."
+    - WARNING 1: con la red limpia el indicador no llega a "Buena" en la
+      app real (tasks 5.1 y 5.4 "no cumplido"), por el defecto de
+      `advance_timestamp`. Es el objetivo a del Hito 5 propuesto, como
+      trabajo futuro.
+    - WARNING 2: la Recepción video del cliente sin cámara se congela
+      (bloque de RR fijo en 0,0 % / 345 ms) y la causa no se identificó.
+      Es el objetivo b del Hito 5 propuesto, como trabajo futuro.
+    - Los dos están documentados como limitaciones en
+      `docs/calidad_llamada.md` y en la entrada "Cambio de plan: Hito 5
+      propuesto". No son defectos del código de este change.
+    - SUGGESTION 1: el arnés repite la creación de la entrada en
+      `remote_stats` del hilo de video (`tests/calidad_integracion.rs`,
+      `entregar`). Es un riesgo aceptado en el design; revisarlo si el
+      Hito 5 toca `video_threads.rs:243-256`.
+  - El orden quedó como pedía el follow-up: `/opsx:verify` antes del
+    archive. Siguen `roomrtc-verify`, `/opsx:archive`, el PR y SonarQube.
+- Intervenciones: el usuario clasificó los 2 WARNING como limitaciones
+  del Hito 5 propuesto, como trabajo futuro.
+- Commit / PR: `docs: verify del hito 4` (este commit, en
+  `feat/calidad-h4-integracion`; sin push).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
