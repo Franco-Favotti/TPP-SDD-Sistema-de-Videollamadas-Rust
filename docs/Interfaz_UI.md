@@ -139,6 +139,12 @@ Permite controlar el encendido/apagado de la cámara y cerrar el programa.
 - Actualiza las **texturas remotas** con frames recibidos.  
 - Opción “Cerrar programa” que detiene todos los hilos y cierra la interfaz.
 
+### Indicador de calidad
+
+En la fila del título, a la derecha, un botón muestra el estado de la llamada con color y texto: "Buena" (verde), "Regular" (amarillo), "Mala" (rojo) o "Sin datos" (gris). Al pulsarlo se abre o se cierra la ventana "Calidad de la llamada", anclada abajo a la izquierda, sin redimensionar y con altura máxima, para no tapar la fila de controles. Tiene una fila por sentido y medio (Envío video, Envío audio, Recepción video, Recepción audio) con su estado, "Pérdida 10,2 %", "Jitter 45 ms" y "RTT 250 ms" ("RTT —" sin dato). Reemplazó a la antigua ventana de estadísticas RTCP crudas.
+
+El estado vive en `QualityPanel` (`ui/quality_panel.rs`), separado del dibujo: `process_engine_events` vacía el canal de eventos de la llamada con `drain_engine_events` en cada frame, y `show_header` y `show_detail` dibujan el indicador y el detalle. Cada llamada tiene su propio panel. El origen de cada métrica está en [`calidad_llamada.md`](calidad_llamada.md).
+
 ### Uso de `CameraController`
 
 ```rust

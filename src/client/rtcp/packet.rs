@@ -392,6 +392,69 @@ mod packet_tests {
         assert_eq!(bloques[0].dlsr, 0);
     }
 
+    /// El demux que usa `rtcp_handler_thread`: un RR y un SR del cable vuelven como su variante.
+    #[test]
+    fn from_bytes_despacha_rr_y_sr_por_tipo() {
+        use crate::client::rtcp::sr::{RtcpSenderInfo, SrPacket};
+
+        let logger = Logger::sin_archivo();
+        let bloque = ReceptionReportBlock {
+            ssrc: 1111,
+            fraction_lost: 26,
+            cumulative_lost: 10,
+            highest_seq: 199,
+            jitter: 4050,
+            lsr: 0x0001_0000,
+            dlsr: 0x0000_8000,
+        };
+        let cabecera = |packet_type| RtcpHeader {
+            version: 2,
+            padding: false,
+            report_count: 1,
+            packet_type,
+            length: 0,
+        };
+        let rr = RtcpPacket::Rr(RrPacket {
+            header: cabecera(RtcpPacketType::Rr),
+            ssrc: 2222,
+            reports: vec![bloque.clone()],
+        });
+        let sr = RtcpPacket::Sr(SrPacket {
+            header: cabecera(RtcpPacketType::Sr),
+            ssrc: 2222,
+            sender_info: RtcpSenderInfo {
+                ntp_timestamp: 0xAAAA_BBBB_CCCC_DDDD,
+                rtp_timestamp: 123_456,
+                packet_count: 500,
+                octet_count: 64_000,
+            },
+            reports: vec![bloque],
+        });
+
+        let RtcpPacket::Rr(rr) = RtcpPacket::from_bytes(&rr.to_bytes(), &logger) else {
+            panic!("un RR del cable tiene que volver como RtcpPacket::Rr");
+        };
+        assert_eq!(rr.header.packet_type, RtcpPacketType::Rr);
+        assert_eq!(rr.header.report_count, 1);
+        assert_eq!(rr.ssrc, 2222);
+        assert_eq!(rr.reports.len(), 1);
+        assert_eq!(rr.reports[0].ssrc, 1111);
+        assert_eq!(rr.reports[0].fraction_lost, 26);
+        assert_eq!(rr.reports[0].jitter, 4050);
+        assert_eq!(rr.reports[0].lsr, 0x0001_0000);
+        assert_eq!(rr.reports[0].dlsr, 0x0000_8000);
+
+        let RtcpPacket::Sr(sr) = RtcpPacket::from_bytes(&sr.to_bytes(), &logger) else {
+            panic!("un SR del cable tiene que volver como RtcpPacket::Sr");
+        };
+        assert_eq!(sr.header.packet_type, RtcpPacketType::Sr);
+        assert_eq!(sr.ssrc, 2222);
+        assert_eq!(sr.sender_info.ntp_timestamp, 0xAAAA_BBBB_CCCC_DDDD);
+        assert_eq!(sr.sender_info.packet_count, 500);
+        assert_eq!(sr.reports.len(), 1);
+        assert_eq!(sr.reports[0].ssrc, 1111);
+    }
+
     /// Bytes de `v0.1.0-baseline` para el RR de `rr_tests` y el SR de `sr_tests`, obtenidos en un
     /// `git worktree` (ver `docs/experimento/salidas/paso-7-hito2-bytes-linea-base.txt`).
     #[test]

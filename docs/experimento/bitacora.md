@@ -4871,6 +4871,1371 @@
 - Commit / PR: `docs: verify y valgrind final del hito 3`. El push lo hace
   el usuario. El PR sigue pendiente (paso 8.10).
 
+### 2026-10-29 · Paso 8 (aclaración) · Merge del PR #7 y costo del Hito 3
+- Pedido: registrar el merge del PR #7 (Hito 3) y su costo con el criterio
+  explore → PR, medido con ccusage.
+- Prompt o spec:
+  ```
+  Registrá en la bitácora el merge y el costo del Hito 3 (tramo explore → PR, con ccusage) y abrí el Hito 4
+  ```
+- Resultado:
+  - **PR #7**: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/7,
+    de `feat/calidad-h3-ui` a `feat/indicador_calidad`, `state` MERGED
+    (`gh pr view 7`).
+    - Creado: `createdAt` 2026-10-29T04:02:46Z (01:02:46 hora local). Es
+      el fin del hito con el criterio explore → PR.
+    - Mergeado por `Franco-Favotti`: `mergedAt` 2026-10-29T04:22:52Z
+      (01:22:52 hora local), merge `05315df`
+      (`Merge pull request #7 from Franco-Favotti/feat/calidad-h3-ui`).
+    - 13 commits, de `bbe0bae docs: apertura del hito 3` a
+      `d09401c docs: mediciones del hito 3`. +4215 / −172 líneas.
+  - Esto completa el "Commit / PR" pendiente de las entradas del Hito 3
+    ("Hito 3, cierre del hito" y "Hito 3, verify (después del archive)"),
+    que no se editan.
+  - **Costo del Hito 3.** La fila "Hito 3 (paso 8)" de "Costo por hito" y
+    la columna "Hito 3" de "SonarQube Cloud" se cargaron en el commit
+    `d09401c docs: mediciones del hito 3` (01:18:15), sin una entrada que
+    lo explicara. Esta entrada la suple y no cambia la fila:
+    - Tramo: 2026-10-28 21:25:29 (`/opsx:explore`, sesión `a4e9fd82`) a
+      2026-10-29 01:02:46 (creación del PR #7): **3 h 37 min**.
+    - Sesiones: `a4e9fd82` (tramo 21:25:29 a 23:22:19) y `b2473da9`
+      (23:24:17 a 01:02:43).
+    - Costo: **≈ 18,37 USD** (12,12 + 6,25), prorrateado por tokens sobre
+      el costo de ccusage de cada sesión (12,94 y 6,42). Quedan afuera
+      ≈ 0,82 de `a4e9fd82` antes del explore y ≈ 0,17 de `b2473da9`
+      después del PR. Salida de la medición:
+      `docs/experimento/salidas/paso-8-hito3-ccusage-session.txt`.
+    - Tokens del tramo: 416 / 234 441 / 722 244 / 40 163 665, total
+      41 120 766.
+    - **Recontrol en esta sesión**: `npx ccusage@latest session --since 20261028`
+      da los mismos valores para las dos sesiones del hito
+      (`a4e9fd8…` 306 / 182,550 / 351,490 / 32,404,263, $12.94;
+      `b2473da…` 168 / 63,916 / 428,860 / 9,828,251, $6.42). Salida:
+      `docs/experimento/salidas/paso-8-hito3-ccusage-recheck.txt`.
+  - **Diferencia en "Líneas +/−"**: la fila dice +4026 / −160, y hoy
+    `gh pr view 7` da +4215 / −172. La diferencia son los 189 / 12 de
+    `d09401c` (`git show --stat`: 189 insertions, 12 deletions), que se
+    pusheó al PR después de medir. La fila no se cambia; el valor del PR
+    completo es el de esta entrada.
+  - Comparado con los hitos anteriores (fila de cada uno en "Costo por
+    hito"): Hito 1 2 h 27 min y ≈ 12,61 USD; Hito 2 3 h 19 min y ≈ 19,86
+    USD; Hito 3 3 h 37 min y ≈ 18,37 USD.
+- Intervenciones: ninguna.
+- Commit / PR: `docs: merge y costo del hito 3` (este commit, en
+  `feat/calidad-h4-integracion`; sin push).
+
+### 2026-10-29 · Paso 9 · Apertura del Hito 4 (integración y prueba manual)
+- Pedido: abrir el Hito 4 de `docs/feature/test_aceptacion_calidad.md`
+  (dos clientes reales con el servidor local, perfiles de
+  `test_network.sh`, corte de red, fin de llamada, ubicación del detalle,
+  valgrind y SonarQube final de `0.2.0-call-quality`).
+- Prompt o spec: el mismo prompt de la entrada anterior y este, que corrige
+  lo de OpenSpec y pide verificar el clon nuevo:
+  ```
+  1. En la entrada de apertura del Hito 4, corregí lo de OpenSpec: el Hito 4 tiene su change, call-quality-integration (Paso 9), con tests de integración en tests/calidad_integracion.rs (calidad_4_1 a 4_3, en memoria y con reloj inyectado), la documentación del indicador en el README y docs/, y la prueba manual con W1, S3 y "volver a la lista de usuarios" del Hito 3. Sigue el mismo ciclo que los hitos anteriores.
+
+  2. Como el repo se volvió a clonar, verificá y anotá en la entrada:
+     - que la ruta del clon sea la misma que antes (ccusage agrupa las sesiones por ruta);
+     - que .claude/settings.json y .claude/hooks/check.sh estén y funcionen;
+     - gh repo set-default (si no está configurado, decime y lo hago yo);
+     - mkdir -p logs.
+
+  3. Commiteá en dos partes, igual que en los hitos anteriores:
+     - "docs: merge y costo del hito 3" (la entrada 1 y paso-8-hito3-ccusage-recheck.txt);
+     - "docs: apertura del hito 4" (la entrada 2).
+     Mostrame git log --oneline -3 y git status.
+  ```
+- Resultado:
+  - Rama `feat/calidad-h4-integracion`, creada desde `05315df` (merge del
+    PR #7). Según el reflog, el repo se clonó de nuevo a las 19:58:19
+    (`clone: from github.com:Franco-Favotti/...`), y la rama se creó a las
+    20:01:21 (`checkout: moving from feat/indicador_calidad to feat/calidad-h4-integracion`).
+    No tiene commits propios y no está publicada
+    (`git ls-remote --heads origin feat/calidad-h4-integracion` sale
+    vacío).
+  - Punto de partida: `git status` limpio, Hitos 1 a 3 mergeados en
+    `feat/indicador_calidad`. `openspec/changes/` sin changes activos.
+  - Inicio del Hito 4: pendiente. Con el criterio explore → PR, es la hora
+    del primer paso de trabajo del hito.
+  - **Change de OpenSpec: `call-quality-integration`** (paso 9), con el
+    mismo ciclo que los hitos anteriores (explore, propose, revisión,
+    tests en rojo, implementación, code review, verify, archive y PR).
+    Todavía no existe: `openspec/changes/` solo tiene `archive/`. Su
+    alcance, informado por el usuario:
+    - Tests de integración en `tests/calidad_integracion.rs`,
+      `calidad_4_1` a `calidad_4_3`, en memoria y con reloj inyectado
+      (regla 4 de `CLAUDE.md`). El directorio `tests/` todavía no existe.
+    - Documentación del indicador en el README y en `docs/`.
+    - Prueba manual, que incluye lo que pasa del Hito 3 (abajo).
+  - **Pasan del Hito 3** a la prueba manual:
+    - W1 del verify: efectos del BYE del par (cerrar la llamada, detener
+      la cámara y el estado "Peer … finalizó la llamada").
+    - S3 del verify: el detalle anclado abajo a la izquierda no llega a la
+      fila de controles, ni al achicar la ventana.
+    - Vuelta a la lista de usuarios al terminar por "Finalizar llamada" o
+      por BYE, y controles funcionando como antes.
+  - **Sugerencias abiertas** (no son del Hito 4 salvo que se decida otra
+    cosa): S1 (brazo de recepción de audio de `slot_index` sin cubrir) y
+    S2 (`EngineEvent::RtcpStats` sin consumidor).
+  - **Verificación del clon nuevo:**
+    - Ruta: `pwd` da `/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust`,
+      igual al `cwd` de la sesión `a4e9fd82` del Hito 3. Las sesiones
+      siguen en la misma carpeta de proyectos
+      (`~/.claude/projects/-home-franco-Escritorio-TPP-TPP-SDD-Sistema-de-Videollamadas-Rust/`,
+      con `a4e9fd82`, `b2473da9` y la actual `3fc8772d`), y
+      `ccusage session` las lista juntas.
+    - `.claude/settings.json` y `.claude/hooks/check.sh` vienen en el clon
+      (están en `git ls-files`). `settings.json` es JSON válido (`jq .`) y
+      `check.sh` es ejecutable. El hook Stop corrió al terminar el turno
+      anterior: creó `logs/` y los logs de los tests a las 20:14. A mano,
+      `echo '{"stop_hook_active":false}' | CLAUDE_PROJECT_DIR=$PWD .claude/hooks/check.sh`
+      → exit 0 (tests y clippy en verde). La corrida modificó
+      `test_credentials.csv` y se restauró con `git checkout`.
+    - `gh repo set-default`: no está configurado. `gh repo set-default --view`
+      no imprime nada y no hay `remote.*.gh-resolved` en `git config`. Lo
+      configura el usuario.
+    - `mkdir -p logs`: hecho. `logs/` ya existía, creado por el hook.
+- Intervenciones: el usuario corrigió lo de OpenSpec. Claude había escrito
+  que el Hito 4 no tenía change ni tests `calidad_4_*`, y el hito tiene su
+  change, `call-quality-integration`. También pidió verificar el clon
+  nuevo y va a configurar `gh repo set-default`.
+- Commit / PR: `docs: apertura del hito 4` (este commit, en
+  `feat/calidad-h4-integracion`; sin push).
+
+### 2026-10-29 · Paso 9 · Explore del Hito 4 (test de integración en memoria y documentación)
+- Pedido: explorar un test de integración en `tests/` con alice y bob
+  intercambiando SR y RR en memoria (red limpia, pérdida, reportes
+  cortados) y qué documentar del indicador en el README y en `docs/`.
+- Prompt o spec: dos prompts, en orden. El primero es el del explore y el
+  segundo, el de las decisiones (incluye el pedido de esta entrada y el
+  `/opsx:propose` que sigue).
+  ```
+  /opsx:explore Hito 4: integración. Proponé un test de integración en tests/
+  con dos lados (alice y bob) que intercambian SR y RR en memoria durante varios
+  ciclos simulados, usando la función pura del Hito 2 y el reloj inyectado, sin
+  sockets ni hilos. Tiene que cubrir: red limpia → Buena; pérdida simulada del
+  10 % → Mala; reportes cortados → Sin datos a los 5 s. Ojo: un test en tests/
+  solo ve la API pública del crate, así que lo que hoy sea #[cfg(test)] no le
+  sirve. Proponé también qué agregar al README y a docs/ para explicar el
+  indicador y sus estados.
+  ```
+  ```
+  Decisiones: A2 + C1, B1, pasar por bytes con RrPacket/SrPacket sin Logger, agregar los criterios 4.1 a 4.3 y la documentación tal como la propusiste. No toques calidad.yml.
+
+  Registrá en la bitácora la etapa explorar con la hora exacta del primer mensaje de la sesión 3fc8772d (sacala del .jsonl) como inicio del Hito 4.
+
+  Después:
+  /opsx:propose call-quality-integration
+  - Refactor sin cambio de comportamiento: extraer de rtcp_sender_thread una función pura rtcp_reports(peer, local_ssrc, local, now, ntp) -> (Vec<RtcpPacket>, Vec<EngineEvent>); el hilo la llama con now_ntp(). Test de unidad de rtcp_reports dentro de la lib (C1). calidad_2_8 y los tests de rtcp/ tienen que seguir pasando sin cambios.
+  - tests/calidad_integracion.rs con alice y bob en memoria, reloj simulado, SR y RR pasados por to_bytes/from_bytes, eventos por drain_engine_events hasta QualityPanel:
+    - calidad_4_1_red_limpia_llega_a_buena (retardo 25 ms, RTT ≈ 50 ms)
+    - calidad_4_2_perdida_simulada_lleva_a_mala (12,5 %)
+    - calidad_4_3_reportes_cortados_sin_datos_a_los_5_s
+  - Criterios 4.1 a 4.3 en docs/feature/test_aceptacion_calidad.md (Given/When/Then), además de la prueba manual existente, que suma W1, S3 y la vuelta a la lista de usuarios.
+  - Documentación: sección en el README, docs/calidad_llamada.md (incluido el redondeo del 10 % y la limitación de loopback) y un párrafo en docs/Interfaz_UI.md.
+  - Cada requisito del delta por debajo de 500 caracteres. Los tests de soporte llevan el prefijo calidad_4_ o se implementan antes de la fase roja, para que el hook no bloquee.
+  ```
+- Resultado:
+  - **Inicio del Hito 4: 2026-10-29 20:21:47**, sesión `3fc8772d`. Sale
+    del `.jsonl` de la sesión: el mensaje con
+    `<command-name>/opsx:explore</command-name>` tiene `"timestamp":
+    "2026-10-29T23:21:47.992Z"` (−03:00).
+    - El primer mensaje de la sesión es anterior: el `/clear` y el pedido
+      "Registrá en la bitácora el merge y el costo del Hito 3 …", a las
+      20:01:40 / 20:01:52 (`2026-10-29T23:01:40.001Z` y
+      `2026-10-29T23:01:52.528Z`). Ese tramo registró el Hito 3 y abrió el
+      Hito 4, como el de `949db29a` antes del explore del Hito 1, así que
+      con el criterio explore → PR queda fuera del hito. Se usa la hora
+      del explore.
+  - **API pública** (lo que ve un test en `tests/`, crate `room_rtc`):
+    `process_rtcp`, `RtcpContext`, `LocalSsrcs`, `reception_report`
+    (`thread.rs`), `PeerInfo::new`, `RemoteRtcpStats::new`,
+    `update_remote_rtcp_stats`, los paquetes RTCP con campos `pub`,
+    `QualityPanel` y `drain_engine_events`. Lo único `#[cfg(test)]` que
+    haría falta, `insert_dummy_peer`, lo reemplaza `PeerInfo::new`.
+  - **Hallazgos y decisiones del usuario:**
+    - A: el armado de SR y RR está inline en `rtcp_sender_thread` y usa
+      `now_ntp()` (`SystemTime`). Decisión **A2**: extraer
+      `rtcp_reports(peer, local_ssrc, local, now, ntp)` pura; el hilo la
+      llama con `now_ntp()`.
+    - B: 10 % justo da `fraction_lost` 25 → 9,77 % → "Regular" (R3 y
+      1.13). Decisión **B1**: simular 12,5 % (1 de cada 8, `fraction_lost`
+      32). El redondeo se documenta.
+    - C: `calidad.yml` corre `cargo llvm-cov --lib` y
+      `cargo valgrind test --lib`, que no incluyen `tests/`. Decisión
+      **C1**: test de unidad de `rtcp_reports` en la lib. `calidad.yml` no
+      se toca.
+    - Paso por bytes con `RrPacket`/`SrPacket::to_bytes`/`from_bytes`, que
+      no piden `Logger` (`RtcpPacket::from_bytes` sí, y escribe en
+      `logs/`).
+    - Test: `update_remote_rtcp_stats` recibe un `Instant`; el test lo
+      calcula como `stats.first_arrival + offset`, sin `Instant::now` en
+      el código del test (regla 4).
+    - Documentación: sección en el README, `docs/calidad_llamada.md` nuevo
+      y un párrafo en `docs/Interfaz_UI.md`. Criterios 4.1 a 4.3 en
+      `docs/feature/test_aceptacion_calidad.md`.
+- Intervenciones: el usuario eligió A2 + C1, B1 y el paso por bytes, y
+  pidió no tocar `calidad.yml`.
+- Commit / PR: pendiente.
+
+### 2026-10-29 · Paso 9 · Hito 4, proponer: change call-quality-integration
+- Pedido: crear el change `call-quality-integration` con proposal, specs,
+  design y tasks, con las decisiones del explore.
+- Prompt o spec: el segundo prompt de la entrada anterior (el de las
+  decisiones), que termina con `/opsx:propose call-quality-integration` y
+  su alcance. Spec: `openspec/changes/call-quality-integration/`, tal como
+  quedó en esta etapa:
+  - `proposal.md`: refactor de `rtcp_sender_thread` con una función pura
+    `rtcp_reports(peer, local_ssrc, local, now, ntp)`, el test de
+    integración `tests/calidad_integracion.rs`, los criterios 4.1 a 4.3 y
+    la documentación. Capacidades modificadas: `call-quality` y
+    `rtcp-statistics`.
+  - `specs/call-quality/spec.md`: ADDED "Calidad de punta a punta entre dos
+    clientes" con los escenarios `calidad_4_1_red_limpia_llega_a_buena`,
+    `calidad_4_2_perdida_simulada_lleva_a_mala` y
+    `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s`.
+  - `specs/rtcp-statistics/spec.md`: MODIFIED "Envío periódico de RR y SR",
+    con la frase "El armado SHALL recibir el tiempo desde el inicio de la
+    llamada y el NTP del SR como parámetros".
+  - `design.md`: D1 (`rtcp_reports`; el hilo clonaba `LocalRtcpStats`
+    antes de tomar `peer_state`), D2 (fase roja con un stub), D3 (arnés con
+    reloj simulado en pasos de 5 ms y cola de paquetes), D4 (pérdida de
+    12,5 %), D5 (qué afirma cada test) y D6 (documentación).
+  - `tasks.md`: 15 tasks en 4 grupos (fase roja, implementación,
+    documentación y verificación). La prueba manual quedó como bullets de
+    "Workflow follow-up", sin checkbox.
+- Resultado:
+  - `openspec new change call-quality-integration` creó el change, y
+    `openspec validate call-quality-integration --strict` →
+    `Change 'call-quality-integration' is valid`.
+  - Decisiones de Claude en esta etapa, informadas al usuario:
+    - Stub de la función en la fase roja (D2): con el refactor primero, los
+      tres tests pasarían de entrada, porque lo demás ya existe de los
+      Hitos 1 a 3.
+    - Ningún escenario nuevo para la función pura: necesitaría un test
+      `calidad_` por un criterio no pedido.
+    - Solo video en el test de integración.
+    - `cargo valgrind test --test calidad_integracion` en local (task 4.3),
+      porque CI corre valgrind con `--lib`.
+  - Inicio del hito: el de la entrada del explore (20:21:47). Esta etapa
+    usó la sesión `3fc8772d`.
+- Intervenciones: ninguna en esta etapa. Las correcciones llegaron en la
+  revisión (entrada siguiente).
+- Commit / PR: `docs: propuesta call-quality-integration` (con el change
+  ya revisado).
+
+### 2026-10-29 · Paso 9 · Hito 4, revisar: revisión del change y /opsx:update
+- Pedido: revisar el change contra `CLAUDE.md`, `docs/feature/` y las specs
+  actuales sin corregir, y después aplicar las correcciones con
+  `/opsx:update`.
+- Prompt o spec: tres prompts, en orden.
+  ```
+  Revisá el change call-quality-integration contra CLAUDE.md, docs/feature/ y las specs actuales. Listá sin corregir:
+  1. Puntos del Hito 4 de test_aceptacion_calidad.md (4.1 a 4.3 y la prueba manual con W1, S3 y la vuelta a la lista de usuarios) que no queden cubiertos por un test o por la prueba manual.
+  2. Tests que usen red, hilos, Instant::now o tiempo real.
+  3. Cambios de comportamiento escondidos en el refactor de rtcp_sender_thread: ¿salen los mismos paquetes, en el mismo orden y con el mismo contenido? ¿calidad_2_8 lo verifica?
+  4. D1: comparado con el código actual, ¿cambia el orden en que se toman los locks? ¿Puede el clon de LocalRtcpStats mandar datos más viejos que antes? ¿Hay riesgo de deadlock nuevo?
+  5. Tareas que toquen src/server/, el formato de RTCP en el cable o calidad.yml.
+  6. Que el requisito MODIFIED "Envío periódico de RR y SR" describa comportamiento y no detalles de implementación, y que todos los requisitos del delta queden por debajo de 500 caracteres.
+  7. Que la limitación "solo video en la integración" y el redondeo del 10 % estén en las tareas de documentación.
+  ```
+  ```
+  /opsx:update call-quality-integration
+  Aplicá estas correcciones de la revisión:
+
+  1. D1: mantené el orden actual del hilo. Primero peer_state (reception reports y RR) y se suelta. Después local_stats, con el clon y now_ntp() en el mismo momento, para que el NTP y los contadores del SR correspondan al mismo instante (RFC 3550). Nunca dos locks a la vez. Si rtcp_reports no lo permite con una sola firma, separala en dos funciones puras (una para el RR y otra para el SR) y actualizá D1, las tasks y los tests de soporte.
+  2. Tests de soporte del refactor: uno con entradas fijas que compare todos los campos del RR y del SR (packet_count, octet_count, rtp_timestamp, versión, padding, length, report_count y cada bloque) o sus bytes contra un paquete esperado armado a mano como lo arma hoy el hilo. Otro que verifique el orden eventos → RR → SR. El filtro is_active queda en el hilo y se revisa en el diff.
+  3. calidad_4_1: además del nivel a los 5 s, que verifique que llega a "Buena" antes de t = 5 s.
+  4. calidad_4_2: que verifique la fila "Envío video" de alice y la fila "Recepción video" de bob, no solo el nivel combinado. Y que al volver la red limpia vuelva a "Buena" al tercer reporte. Ajustá el criterio 4.2 en test_aceptacion_calidad.md y su scenario.
+  5. Prueba manual: un grupo de tasks con checkbox para cada perfil de red (clean, 4g-bad, extreme, clean), cerrar un cliente sin colgar, nueva llamada, W1, S3 y la vuelta a la lista de usuarios. Que el verify las controle antes del archive.
+  6. Agregá una task que cambie "Hitos 1 a 3" por "Hitos 1 a 4" en los Criterios globales de test_aceptacion_calidad.md.
+  7. Sacá el MODIFIED de "Envío periódico de RR y SR": el comportamiento no cambia.
+  8. Sumá "solo video en la integración: los slots de audio quedan en Sin datos" a la task 3.2 y a D6.
+  9. El comentario del arnés no tiene que contener el texto Instant::now(), para que el grep de la 1.4 no lo marque.
+
+  Después corré openspec validate call-quality-integration --strict, contá los caracteres de cada requisito del delta (todos por debajo de 500) y decime la cuenta esperada de tests al terminar.
+  ```
+  ```
+  Registrá en la bitácora las etapas proponer y revisar con los hallazgos de la revisión y cómo se resolvió cada uno (D1 separado en rtcp_rr / rtcp_sr / rtcp_outputs para mantener el orden de locks y la correspondencia NTP/contadores del SR; MODIFIED eliminado; 4.1 y 4.2 reforzados; prueba manual como tasks con checkbox).
+
+  Restaurá test_credentials.csv si aparece modificado y commiteá en dos partes:
+  1. git add openspec && git commit -m "docs: propuesta call-quality-integration"
+  2. git add docs/experimento && git commit -m "docs: bitácora explore, propuesta y revisión del hito 4"
+  Mostrame git log --oneline -3 y git status.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` después del
+  `/opsx:update`.
+- Resultado:
+  - **Hallazgos de la revisión y cómo se resolvió cada uno:**
+
+    | # | Hallazgo | Resolución |
+    |---|---|---|
+    | 1 | 4.2 comparaba solo el nivel combinado, no la fila de cada sentido | El escenario y D5 miran la fila "Envío video" de alice y la fila "Recepción video" de bob (`view().rows`), y suman la vuelta a "Buena" al tercer reporte "Buena" seguido con la red limpia. La task 1.3 escribe así el criterio 4.2 |
+    | 1 | La prueba manual estaba en "Workflow follow-up", sin checkbox: `/opsx:verify` no la controlaba | Grupo 5 de tasks (5.1 a 5.9): `clean`, `4g-bad`, `extreme`, vuelta a `clean`, cliente cerrado sin colgar, llamada nueva, W1, S3 y vuelta a la lista de usuarios. El follow-up exige el verify antes del archive con el grupo 5 tildado |
+    | 1 | "Buena en menos de 5 s" solo en la prueba manual | 4.1 afirma que los dos llegan a "Buena" antes de t = 5 s (`primera_buena`) y siguen a los 5 s |
+    | 1 | La recuperación con histéresis no tenía test de integración | Cubierta por 4.2 (ver arriba) |
+    | 1 | Los Criterios globales decían "Hitos 1 a 3" | Task 3.5: pasa a "Hitos 1 a 4" |
+    | 2 | Ningún test usa red, hilos ni tiempo real; `PeerInfo::new` y `RemoteRtcpStats::new` usan el reloj dentro de la lib. El comentario del arnés podía copiar la llamada al reloj y hacer saltar el grep | D3 y la task 1.4: el comentario no copia la llamada, y el grep cubre los comentarios |
+    | 3 | `calidad_2_8` serializa paquetes escritos a mano y no ejercita el armado del hilo; los tests de soporte no comparaban `packet_count`, `octet_count`, `rtp_timestamp`, la cabecera ni los bloques; el orden eventos → RR → SR quedaba en el hilo | Task 2.1: `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo` compara campo por campo y en bytes con paquetes armados a mano como hoy, y `rtcp_outputs_ordena_eventos_rr_y_sr` fija el orden. `is_active` y el `continue` sin peers se revisan en el diff (task 2.2) |
+    | 4 | D1 invertía el orden de los locks (`local_stats` antes que `peer_state`) y el SR podía salir con contadores anteriores a su NTP (RFC 3550). Sin riesgo de deadlock nuevo: `rtp_sender_thread` toma solo `local_stats` | **D1 separado en `rtcp_rr` / `rtcp_sr` / `rtcp_outputs`**: `rtcp_rr` con el lock de `peer_state`; después `rtcp_sr` con el lock de `local_stats` y `now_ntp()` en el mismo momento, como hoy. Mismo orden de locks, nunca dos a la vez, y el NTP y los contadores del SR corresponden al mismo instante. `rtcp_outputs` (decisión de Claude) existe para poder testear el orden |
+    | 5 | Ninguna task toca `src/server/`, el formato en el cable ni `calidad.yml` | Sin cambios |
+    | 6 | El MODIFIED "Envío periódico de RR y SR" describía una firma, no un comportamiento, y tenía 569 caracteres (el del spec principal tiene 429): `--strict` no lo mide en MODIFIED, pero después del archive `openspec validate --specs --strict` habría fallado | **MODIFIED eliminado**: se borró `specs/rtcp-statistics/spec.md`. El proposal dice que `rtcp-statistics` no cambia |
+    | 7 | La limitación "solo video en la integración" estaba solo en Non-Goals | Agregada a D6 y a la task 3.2, junto al redondeo del 10 % y la limitación de loopback |
+
+  - Una corrección de Claude al aplicar el update: la task 2.1 decía
+    `cargo test rtcp_rr_ rtcp_sr_ rtcp_outputs_`, que `cargo` no acepta
+    (un solo filtro antes de `--`); quedó
+    `cargo test --lib -- rtcp_rr_ rtcp_sr_ rtcp_outputs_`.
+  - `openspec validate call-quality-integration --strict` →
+    `Change 'call-quality-integration' is valid`. Un solo requisito en el
+    delta: "Calidad de punta a punta entre dos clientes", 396 caracteres.
+  - `tasks.md`: 25 tasks en 5 grupos (fase roja, implementación,
+    documentación, verificación y prueba manual).
+  - Tests esperados al terminar: 165 en la lib (160 + 5 de soporte de la
+    task 2.1) y 3 en `tests/calidad_integracion.rs`, 168 en total;
+    `cargo test calidad_ -- --list` → 37 nombres (14 + 9 + 11 + 3).
+- Intervenciones: el usuario pidió la revisión, fijó cada corrección
+  (orden de locks y correspondencia NTP/contadores, tests de soporte del
+  refactor, 4.1 y 4.2 reforzados, prueba manual con checkbox, "Hitos 1 a
+  4", sacar el MODIFIED, "solo video" en la documentación y el comentario
+  del arnés) y el reparto en dos commits.
+- Commit / PR: `docs: propuesta call-quality-integration` (el change) y
+  `docs: bitácora explore, propuesta y revisión del hito 4` (esta entrada,
+  la de proponer y la del explore). En `feat/calidad-h4-integracion`, sin
+  push.
+
+### 2026-10-29 · Paso 9 · Hito 4, tests en rojo (tasks 1.1 a 1.5)
+- Pedido: hacer solo el grupo 1 del change (fase roja): los stubs de
+  `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`, `tests/calidad_integracion.rs`
+  con `calidad_4_1` a `calidad_4_3`, los criterios 4.1 a 4.3 en
+  `test_aceptacion_calidad.md` y el grep de la task 1.4, con los 160 tests
+  de la lib en verde.
+- Prompt o spec: dos prompts, en orden.
+  ```
+  /opsx:apply call-quality-integration
+  Hacé solo el grupo 1 (fase roja): los stubs de rtcp_rr, rtcp_sr y rtcp_outputs que devuelven vectores vacíos, tests/calidad_integracion.rs con calidad_4_1 a calidad_4_3, el criterio 4.1 a 4.3 en test_aceptacion_calidad.md (task 1.3) y el grep de la 1.4. Los 160 tests de la lib tienen que seguir en verde. Corré cargo test --test calidad_integracion y mostrame cuáles fallan y por qué. Después pará.
+  ```
+  ```
+  Registrá en la bitácora la etapa tests en rojo (los 3 fallos, por qué fallan y los tres ajustes que hiciste). Restaurá test_credentials.csv si hace falta y commiteá:
+  git add src tests openspec docs && git commit -m "test: tests de integración del hito 4 (en rojo)"
+  Mostrame git log --oneline -3.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (tasks 1.1 a 1.5,
+  design.md D2, D3 y D5).
+- Resultado:
+  - **1.1**: `.claude/fase-roja` creado. `git check-ignore -v` →
+    `.gitignore:27:.claude/fase-roja`. Queda hasta la task 2.3.
+  - **1.2**: en `src/client/thread.rs`, después de `reception_report`, los
+    stubs `rtcp_rr` (`(Vec::new(), None, Vec::new())`), `rtcp_sr` (`None`),
+    el enum `RtcpOutput { Event, Packet }` y `rtcp_outputs`
+    (`Vec::new()`), con los parámetros con `_`. `rtcp_sender_thread` sin
+    cambios. `cargo test --lib` → `160 passed; 0 failed`.
+  - **1.3**: en el Hito 4 de `docs/feature/test_aceptacion_calidad.md`, un
+    Background (alice y bob en memoria, solo video, SSRC 1111 y 2222, RTP
+    cada 20 ms, reportes cada 1 s por bytes, retardo de 25 ms, reloj
+    simulado en pasos de 5 ms, umbrales de producción), la tabla de 4.1 a
+    4.3 (cada criterio nombra su test; `grep -c "calidad_4_[123]_"` → 3),
+    una nota sobre el 12,5 % en vez del 10 % y el título "**Prueba manual**"
+    antes de la lista existente, que no cambió.
+  - **1.4**: `tests/calidad_integracion.rs`, el primer archivo de `tests/`.
+    Arnés de D3: `Lado` (mapa de peers, `LocalRtcpStats`, `QualityPanel`,
+    canal propio, `primera_buena`, `ultimo_evento`, la última muestra de
+    envío y las muestras por fila con `classify`), `Red` (retardo,
+    descarte 1 de n, corte), la cola de paquetes en vuelo, `ntp`/`compacto`
+    y `Llamada::avanzar_hasta` en pasos de 5 ms. Los reportes se arman con
+    `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`, viajan como bytes y se parsean
+    con `SrPacket::from_bytes` / `RrPacket::from_bytes`; los eventos llegan
+    al panel por `drain_engine_events`. Grep de la regla 4 sobre el archivo
+    (comentarios incluidos) → sin coincidencias.
+  - **1.5**: salida en
+    `docs/experimento/salidas/paso-9-hito4-fase-roja.txt`.
+    - `cargo test --test calidad_integracion -- --list` → 3 tests.
+    - `cargo test --test calidad_integracion` →
+      `test result: FAILED. 0 passed; 3 failed` (exit 101). Los tres fallan
+      en su aserción de nivel, ninguno por un panic del arnés:
+
+      | Test | Aserción | Obtenido | Esperado |
+      |---|---|---|---|
+      | `calidad_4_1_red_limpia_llega_a_buena` | `alice.panel.level(5 s)` ("alice a los 5 s") | `SinDatos` | `Buena` |
+      | `calidad_4_2_perdida_simulada_lleva_a_mala` | fila "Envío video" de alice a los 5 s | `"Sin datos"` | `"Mala"` |
+      | `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s` | condición previa `alice.panel.level(3 s)`, antes del corte | `SinDatos` | `Buena` |
+
+    - **Por qué fallan**: con los stubs, `rtcp_rr`, `rtcp_sr` y
+      `rtcp_outputs` no devuelven nada, así que ningún lado manda SR ni RR
+      ni emite eventos de recepción, y los paneles se quedan en "Sin
+      datos". El RTP sí viaja y llena `remote_stats`, pero el nivel solo
+      cambia con los reportes.
+    - `cargo test -- --skip calidad_4_` → lib `160 passed; 0 failed`;
+      `calidad_integracion` `3 filtered out`.
+  - `cargo fmt --all -- --check` → exit 0. `cargo clippy --all-targets` →
+    solo los 2 avisos de la línea base (`for_kv_map`, `unnecessary_sort_by`).
+  - **Ajustes hechos en la etapa:**
+    1. `RtcpOutput` quedó sin `#[derive(Debug)]`: el primer
+       `cargo test --lib` falló con
+       ``error[E0277]: `rtc_engine::EngineEvent` doesn't implement `std::fmt::Debug` ``,
+       y agregarlo exigía tocar `rtc_engine.rs`, que no está en el plan.
+    2. Un comentario del arnés decía "se parsea sin `Logger`" y el grep de
+       la task 1.4 lo marcaba (línea 329); se reescribió sin esa palabra.
+    3. `cargo clippy --all-targets` dio 3 avisos nuevos en el test
+       (`manual implementation of .is_multiple_of()` ×2 y
+       ``using `clone` on type `QualitySample` which implements the `Copy` trait``):
+       se pasó a `is_multiple_of` y se quitó el `.clone()`. Después, solo
+       los 2 de la línea base.
+  - `test_credentials.csv` apareció modificado por los tests y se restauró
+    con `git checkout`.
+- Intervenciones: ninguna. El usuario acotó la etapa al grupo 1.
+- Commit / PR: `test: tests de integración del hito 4 (en rojo)` (este
+  commit, en `feat/calidad-h4-integracion`; sin push).
+
+### 2026-10-29 · Paso 9 · Hito 4, implementar (tasks 2.1 a 2.3)
+- Pedido: implementar `rtcp_rr`, `rtcp_sr` y `rtcp_outputs`, hacer que
+  `rtcp_sender_thread` las use respetando D1, escribir los 5 tests de
+  soporte de la 2.1 y borrar `.claude/fase-roja` cuando pasen los 3
+  `calidad_4_` y los 165 de la lib.
+- Prompt o spec: dos prompts, en orden.
+  ```
+  Seguí con /opsx:apply call-quality-integration, grupo 2 (implementación):
+  - Implementá rtcp_rr, rtcp_sr y rtcp_outputs, y hacé que rtcp_sender_thread las use respetando D1: primero peer_state y se suelta; después local_stats con el clon y now_ntp() juntos; nunca dos locks a la vez.
+  - Escribí los 5 tests de soporte de la 2.1, incluido el que compara campo por campo y en bytes contra los paquetes armados a mano y el que fija el orden eventos → RR → SR.
+  - Después de cada task corré cargo test --test calidad_integracion y cargo test, y tildalas en tasks.md.
+  - Cuando pasen los 3 calidad_4_ y los 165 de la lib: rm .claude/fase-roja (task 2.3).
+  - En la 2.2, mostrame el diff de rtcp_sender_thread y confirmá que no cambian el orden de los locks, el filtro is_active ni el continue.
+  - calidad_2_8 y los tests de rtcp/ tienen que pasar sin modificarlos.
+  Después pará y mostrame el resultado.
+  ```
+  ```
+  1. Confirmá que borraste .claude/fase-roja (task 2.3). Si sigue, borralo: ya pasan los 3 calidad_4_ y los 165 de la lib.
+  2. Registrá en la bitácora la etapa implementar: el diff de rtcp_sender_thread y lo que confirmaste (locks, NTP con contadores, is_active, orden de envío), now_ntp() por peer, el comentario corregido, el aviso de clippy y que los calidad_4_ pasaron en la 2.1 porque prueban las funciones puras.
+  3. Restaurá test_credentials.csv y commiteá: git add src openspec docs && git commit -m "feat: armado puro de RTCP y tests de integración (hito 4)"
+  4. Seguí con el grupo 3 (documentación):
+     - README: sección "Indicador de calidad de la llamada" (estados, colores, umbrales, detalle al hacer clic, claves quality_* de client.config con sus valores por defecto, cómo probarlo).
+     - docs/calidad_llamada.md: de dónde sale cada métrica, sentidos, histéresis, "Sin datos", redondeo del 10 % (25 → 9,77 % → "Regular"), limitación de loopback, solo video en la integración y diagrama del flujo.
+     - docs/Interfaz_UI.md: el párrafo del indicador.
+     - 3.5: "Hitos 1 a 4" en los Criterios globales.
+     Tildá las tasks, commiteá "docs: documentación del indicador de calidad (hito 4)" y mostrame git log --oneline -4.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (tasks 2.1 a 2.3,
+  design.md D1).
+- Resultado:
+  - **2.1**: `rtcp_rr` llama `reception_report` y arma el `RtcpPacket::Rr`
+    si hay bloques; `rtcp_sr` arma el `RtcpPacket::Sr` si
+    `packets_sent > 0`; `rtcp_outputs` devuelve los eventos, después el RR
+    y después el SR. Los campos son los que armaba el hilo (`version` 2,
+    `padding` false, `length` 0, `report_count` = bloques). Tests de
+    soporte en `thread.rs` (`cargo test --lib -- rtcp_rr_ rtcp_sr_ rtcp_outputs_`
+    → `5 passed; 0 failed`):
+    - `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo`: bob con 100
+      esperados y 90 recibidos, SR recibido a los 10 s y armado a los
+      11,5 s; compara cabecera, `ssrc`, `ntp_timestamp`, `rtp_timestamp`,
+      `packet_count`, `octet_count` y cada campo del bloque
+      (`fraction_lost` 25, `dlsr` 98 304) con un `RrPacket` y un `SrPacket`
+      escritos a mano como los armaba el hilo, y además los bytes de
+      `to_bytes()`.
+    - `rtcp_sr_solo_envio_arma_sr_con_report_count_0`,
+      `rtcp_sr_sin_envio_no_arma_sr` y
+      `rtcp_rr_devuelve_los_eventos_de_recepcion`.
+    - `rtcp_outputs_ordena_eventos_rr_y_sr`: con RR,
+      `Event, Event, Packet(Rr), Packet(Sr)`; sin RR, `Event, Packet(Sr)`.
+  - **Los `calidad_4_` pasaron en la 2.1, antes de tocar el hilo**:
+    `cargo test --test calidad_integracion` → `3 passed; 0 failed` con
+    solo la 2.1 hecha. El arnés llama a las funciones puras directamente,
+    así que los tests de integración prueban esas funciones y no el hilo.
+    El hilo lo cubren los tests de soporte (contenido y orden) y la
+    revisión del diff.
+  - **2.2**: diff de `rtcp_sender_thread` (resumido en el bucle del final):
+    ```diff
+    -        let reports: Vec<(SocketAddr, Vec<ReceptionReportBlock>, Vec<EngineEvent>)> = {
+    +        // El RR no depende de las estadísticas locales: se arma con el lock de `peer_state`.
+    +        let reports: Vec<_> = {
+                 let mut state = secure_lock(&peer_state);
+                 state.peers.values_mut()
+                     .filter(|p| p.is_active)
+                     .map(|peer| {
+    -                    let (blocks, events) = reception_report(peer, now);
+    -                    (peer.remote_addr, blocks, events)
+    +                    let (blocks, rr, events) = rtcp_rr(peer, local_ssrc, now);
+    +                    (peer.remote_addr, blocks, rr, events)
+                     })
+                     .collect()
+             };
+             if reports.is_empty() { continue; }
+    +        // El SR toma los contadores y el NTP con el mismo lock, en el mismo instante (RFC 3550).
+             let stats = secure_lock(&local_stats);
+    -        for (remote_addr, report_blocks, events) in reports {
+    -            ... eventos; RrPacket { .. } si hay bloques; SrPacket { ntp_timestamp: now_ntp(), .. } si packets_sent > 0
+    +        for (remote_addr, blocks, rr, events) in reports {
+    +            let sr = rtcp_sr(local_ssrc, blocks, &stats, now_ntp());
+    +            // Los eventos, después el RR y después el SR.
+    +            for output in rtcp_outputs(events, rr, sr) {
+    +                match output {
+    +                    RtcpOutput::Event(event) => { let _ = event_tx.send(event); }
+    +                    RtcpOutput::Packet(packet) => { let _ = sender_tx.send((remote_addr, NetworkPacket::Rtcp(packet))); }
+    +                }
+    +            }
+             }
+    ```
+    Lo que se confirmó con el diff:
+    - **Locks**: el orden es el de antes, `peer_state` (se suelta al
+      cerrar el bloque `let reports = { … }`) y después `local_stats`.
+      Nunca hay dos tomados a la vez.
+    - **NTP con contadores**: `rtcp_sr` lee `stats` y `now_ntp()` con el
+      lock de `local_stats` tomado, como antes: el NTP y los contadores del
+      SR son del mismo instante.
+    - **`is_active` y `continue`**: las mismas líneas, sin cambios.
+    - **Orden de envío** por peer: eventos, RR y SR, como antes, y con el
+      lock de `local_stats` tomado durante los envíos, como antes.
+    - **`now_ntp()` por peer**: se sigue llamando una vez por peer, pero
+      ahora también cuando no se envía SR (antes, solo dentro del
+      `if packets_sent > 0`). Es una lectura del reloj sin efectos.
+    - **Comentario corregido**: el comentario viejo "Los eventos salen
+      después de soltar el lock, como en rtcp_handler_thread" no era
+      cierto (salían con `local_stats` tomado). Se reemplazó por el que
+      describe el orden.
+    - `cargo build` → `Finished`, sin avisos.
+      `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base` → ok y
+      `cargo test --lib -- calidad_2_8 client::rtcp` → `12 passed`, sin
+      editarlos. `git diff --stat -- src/client/rtcp/` vacío.
+  - **Aviso de clippy**: con la 2.2, `cargo clippy --all-targets` dio uno
+    nuevo, `unnecessary closure used with bool::then`
+    (`unnecessary_lazy_evaluations`) en `rtcp_sr`, que usaba
+    `(local.packets_sent > 0).then(|| …)`. Se pasó a un `if` con
+    `return None`, sin `#[allow]`. Después, solo los 2 avisos de la línea
+    base. `cargo fmt --all -- --check` → exit 0.
+  - **2.3**: `.claude/fase-roja` borrado (`ls` → "No existe el archivo o
+    el directorio"). `cargo test` → lib `165 passed; 0 failed`,
+    `calidad_integracion` `3 passed; 0 failed`.
+  - `test_credentials.csv` apareció modificado por los tests y se restauró
+    con `git checkout`.
+  - Progreso del change: 8 de 25 tasks.
+- Intervenciones: ninguna. El usuario acotó la etapa al grupo 2 y pidió
+  ver el diff del hilo.
+- Commit / PR: `feat: armado puro de RTCP y tests de integración (hito 4)`
+  (este commit, en `feat/calidad-h4-integracion`; sin push).
+
+### 2026-10-29 · Paso 9 · Hito 4, documentación (tasks 3.1 a 3.5)
+- Pedido: el punto 4 del segundo prompt de la entrada anterior: sección
+  del README, `docs/calidad_llamada.md`, el párrafo de
+  `docs/Interfaz_UI.md` y "Hitos 1 a 4" en los Criterios globales, con las
+  tasks tildadas y el commit.
+- Prompt o spec: el segundo prompt de la entrada anterior (punto 4). Esta
+  entrada la disparó un mensaje en el que el usuario pegó, sin instrucción
+  adicional, el resumen que Claude había dado de la etapa; Claude lo tomó
+  como pedido de resolver el primer pendiente de ese resumen (esta
+  entrada). Ese mensaje, textual:
+  ```
+  El único renglón que cambió es "Hitos 1 a 3", que pasa a "Hitos 1 a 4"; lo demás son agregados. Tildo las tasks 3.1 a 3.5 y commiteo.
+
+    Ran 1 shell command
+
+  Hice los cuatro puntos: el grupo 3 quedó completo, con 13 de 25 tasks tildadas, en dos commits y sin push.
+
+  1277275 docs: documentación del indicador de calidad (hito 4)
+  31e42db feat: armado puro de RTCP y tests de integración (hito 4)
+  f8092cd test: tests de integración del hito 4 (en rojo)
+  84bf0f8 docs: bitácora explore, propuesta y revisión del hito 4
+
+  1. .claude/fase-roja. Ya estaba borrado desde la task 2.3; lo confirmé con ls.
+
+  2. Bitácora. Agregué la entrada Paso 9 · Hito 4, implementar (tasks 2.1 a 2.3), con los dos prompts textuales y todo lo que pediste:
+  - El diff de rtcp_sender_thread y lo que confirmé: los locks, el NTP leído junto con los contadores, el filtro is_active, el continue y el orden de envío.
+  - Que now_ntp() ahora se llama una vez por cada peer.
+  - El comentario corregido.
+  - El aviso unnecessary_lazy_evaluations, que resolví con un if en lugar de #[allow].
+  - Que los calidad_4_ pasaron ya en la 2.1, porque prueban las funciones puras y no el hilo.
+
+  3. Commit 31e42db. test_credentials.csv no tenía cambios.
+
+  4. Documentación (commit 1277275):
+  - 3.1, README. Sección "Indicador de calidad de la llamada": tabla de estados con colores y umbrales, la combinación como el peor nivel, la histéresis, el detalle al hacer clic, una tabla con las 8 claves quality_* y su valor por defecto, qué pasa si una clave es inválida y cómo probarlo. Corrí cargo test calidad_ tal como está escrito: 34 tests en la lib y 3 de integración.
+  - 3.2, docs/calidad_llamada.md (nuevo). Tiene:
+    - el diagrama del flujo;
+    - los sentidos de envío y recepción, y por qué el RTT solo existe en el de envío;
+    - de dónde sale cada métrica;
+    - el redondeo del 10 % (25 → 9,77 % → "Regular");
+    - la histéresis y "Sin datos";
+    - las limitaciones: loopback, integración solo con video, el test prueba el armado puro y no el hilo, y el RTT depende del video;
+    - una tabla de valores observados, en "pendiente" hasta la prueba manual.
+
+    Comprobé con grep que cada función o archivo que menciona existe.
+  - 3.3, docs/Interfaz_UI.md. Agregué la subsección "Indicador de calidad" dentro de video_screen.rs. El archivo no hablaba de la ventana de estadísticas crudas, así que no había nada que sacar.
+  - 3.4. La prueba manual ya incluía S3 y la vuelta a la lista de usuarios. Agregué W1 como ítem propio y una nota de dónde viene cada uno. Los ítems que ya estaban no cambiaron.
+  - 3.5. "Hitos 1 a 3" pasó a "Hitos 1 a 4". Según el diff, es la única línea del documento que se modificó.
+
+  Una corrección mía en calidad_llamada.md. Mi primer borrador decía que sin cámara no sale el SR, y eso es falso: packets_sent también cuenta los paquetes de audio (thread.rs:224). Lo que pasa realmente es esto:
+  - El SR viaja con el SSRC de video.
+  - El par solo guarda el LSR si ya tiene estadísticas de ese SSRC (thread.rs:495).
+  - Por eso, sin video, el RTT de envío queda sin dato, y las filas de audio siempre muestran "RTT —".
+
+  Lo dejé corregido así.
+
+  Pendiente: la entrada de la bitácora para esta etapa de documentación, que no está escrita. Después siguen el grupo 4 (verificación: reglas de CLAUDE.md, alcance, valgrind de la lib y de calidad_integracion, y validate) y el grupo 5, la prueba manual, que hacés vos.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (tasks 3.1 a 3.5,
+  design.md D6).
+- Resultado (commit `1277275`, 21:18:52; `git show --stat`: 5 archivos,
+  148 inserciones y 6 borrados):
+  - **3.1, `README.md`** (+42): sección "Indicador de calidad de la
+    llamada", entre "Como usar" y "Como testear". Tabla de los 4 estados
+    con color y condición; el peor de envío y recepción, video y audio; la
+    histéresis; el detalle "Calidad de la llamada" al hacer clic; tabla de
+    las 8 claves `quality_*` con su valor por defecto (los de
+    `config/client.config` y las constantes `QUALITY_*`); qué pasa con una
+    clave inválida (se loguea y se usan todos los valores por defecto,
+    `from_config_or_default`); cómo probarlo (`cargo test calidad_` y los
+    perfiles de `test_network.sh`, con su pérdida y delay leídos del
+    script). Verificación: `cargo test calidad_` como está escrito → lib
+    `34 passed`, `calidad_integracion` `3 passed`.
+  - **3.2, `docs/calidad_llamada.md`** (nuevo, 91 líneas): diagrama ASCII
+    del flujo; tabla de los dos sentidos (el RTT solo en envío); tabla de
+    las métricas (pérdida por intervalo, jitter con el reloj de cada
+    medio, RTT con LSR y DLSR) y la validación de la muestra; el redondeo
+    del 10 % (`fraction_lost` 25 → 9,77 % → "Regular", "Mala" desde 26 =
+    10,16 %); clasificación, histéresis, "Sin datos" y nivel de la llamada;
+    limitaciones (loopback en los dos sentidos, integración solo con
+    video, el test prueba el armado puro y no el hilo, el RTT depende del
+    video); tabla de valores observados en "pendiente" hasta las tasks 5.1
+    a 5.4. Verificación: `grep -rn "fn <nombre>\b" src` encuentra cada una
+    de las 19 funciones citadas y `pub struct` cada uno de los 3 tipos;
+    los archivos citados existen.
+  - **Corrección de Claude en 3.2**: el primer borrador decía que sin
+    cámara no sale el SR. Es falso: `rtp_sender_thread` suma a
+    `packets_sent` también los paquetes de audio (`thread.rs:224`). Lo
+    correcto: el SR sale con el SSRC de video y el par solo guarda su LSR
+    si ya tiene estadísticas de ese SSRC (`thread.rs:495`), así que sin
+    video el RTT de envío queda sin dato, y las filas de audio siempre
+    muestran "RTT —". Quedó así en el documento.
+  - **3.3, `docs/Interfaz_UI.md`** (+6): subsección "Indicador de calidad"
+    en `video_screen.rs`. El archivo no mencionaba la ventana de
+    estadísticas crudas; `grep -i "estadísticas"` solo encuentra el
+    párrafo nuevo, que la menciona como reemplazada.
+  - **3.4, `docs/feature/test_aceptacion_calidad.md`**: la prueba manual
+    ya tenía S3 (el detalle y los controles) y la vuelta a la lista de
+    usuarios; se agregó W1 como ítem ("Cuando el par cuelga (llega su
+    `BYE`), la llamada se cierra, se detiene la cámara y el estado dice
+    'Peer … finalizó la llamada'") y una nota sobre el origen de W1, S3 y
+    la vuelta a la lista.
+  - **3.5**: "Todos los tests de los Hitos 1 a 3 pasan" → "… Hitos 1 a 4
+    …". `git diff` del archivo: esa es la única línea borrada.
+  - Progreso del change: 13 de 25 tasks.
+- Intervenciones: ninguna en la etapa. El usuario pidió la documentación
+  en el mismo prompt que el registro de la implementación.
+- Commit / PR: `1277275` (la documentación). Esta entrada: pendiente,
+  sin commitear.
+
+### 2026-10-29 · Paso 9 · Hito 4, prueba manual (tasks 5.1 a 5.9)
+- Pedido: completar la tabla "Prueba manual (paso 9)", tildar las tasks
+  5.1 a 5.9 que salieron como se esperaba (y anotar las que no), completar
+  los valores observados y las limitaciones de `docs/calidad_llamada.md`
+  y commitear.
+- Prompt o spec: dos prompts, en orden. Entre los dos, Claude no encontró
+  resultados de la prueba manual en la sesión ni en
+  `docs/experimento/salidas/` y se los pidió al usuario, task por task.
+  ```
+  Usá la skill roomrtc-bitacora para completar la tabla "Prueba manual (paso 9)". Tildá las tasks 5.1 a 5.9 de las que salieron como se esperaba (y anotá las que no), completá la tabla de valores observados de docs/calidad_llamada.md y las limitaciones. Restaurá test_credentials.csv y commiteá "docs: prueba manual del hito 4".
+  ```
+  ```
+  respecto a las preguntas de la tabla, indicar que todo ocurrió de la manera esperada. Respecto a si corrí los dos clientes en la misma maquina, es correcto
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (grupo 5 de
+  `tasks.md`, prueba manual de `docs/feature/test_aceptacion_calidad.md`).
+- Resultado:
+  - **Resultados, informados por el usuario**: las 9 tasks salieron como
+    se esperaba, con dos clientes y el servidor en la misma máquina.
+    Ninguna falló. Detalle en la tabla "Prueba manual (paso 9)".
+  - **Evidencia de los logs** (`logs/`, que no está versionado), de dos
+    llamadas entre las 21:37 y las 21:47 (00:37 a 00:47 UTC):
+    - Primera llamada: `logs/4_client.txt` → `[RTCP] BYE recibido desde
+      192.168.0.15:33608` y `[VideoScreen] Recibido BYE de 659712311`
+      (00:40:12).
+    - Segunda llamada: `logs/5_client.txt` → `[RTCP] Enviando Bye a:
+      192.168.0.15:37859` (00:47:03); `logs/6_client.txt` →
+      `[RTCP] BYE recibido`, `[VideoScreen] Recibido BYE de 2210347253` y
+      `[THREAD] thread camara finalizado` (00:47:03 a 00:47:04). Respalda
+      W1 (task 5.7). El nivel del indicador, los valores del detalle, el
+      texto del estado y la vuelta a la lista no se loguean: para eso solo
+      está lo informado por el usuario.
+  - **Interfaz**: los clientes se conectaron por `192.168.0.15` (IP de la
+    LAN), no por `127.0.0.1`. `ip route get 192.168.0.15` →
+    `local 192.168.0.15 dev lo src 192.168.0.15`: el tráfico entre los dos
+    clientes pasó por `lo`, así que `netem` sobre `lo`
+    (`test_network.sh`, `INTERFACE="lo"`) se aplicó en los dos sentidos y
+    a los dos clientes.
+  - **Tasks 5.1 a 5.9 tildadas**: progreso del change 22 de 25 (quedan
+    4.1 a 4.3). Salvedad: 5.2 y 5.3 piden anotar pérdida, jitter y RTT
+    del detalle, y la tabla de 5.1 a 5.4 también, y esos valores no se
+    registraron. Se tildaron porque el comportamiento fue el esperado,
+    según el pedido del usuario. Los valores quedan como "no registrados"
+    y `/opsx:verify` puede señalarlo.
+  - **`docs/calidad_llamada.md`**: la tabla de valores observados tiene
+    los niveles y "no registrado" en pérdida, jitter y RTT. La limitación
+    de loopback suma que vale aunque los clientes usen la IP de la LAN
+    (con la salida de `ip route get`) y que la prueba en una máquina no
+    distingue envío de recepción. Queda para una prueba en dos máquinas.
+  - `test_credentials.csv` apareció **borrado** (no modificado) después de
+    la prueba manual y se restauró con `git checkout`. `credentials.csv`,
+    creado por los clientes, está ignorado (`.gitignore:21`) y no se tocó.
+- Intervenciones: el usuario informó los resultados de la prueba manual,
+  que hizo a mano, y que los dos clientes corrían en la misma máquina.
+  No informó los valores del detalle, cuál cliente era A y cuál B, ni si
+  en la 5.5 cortó la red o mató el proceso.
+- Commit / PR: `docs: prueba manual del hito 4` (este commit, con la
+  entrada de documentación anterior; en `feat/calidad-h4-integracion`,
+  sin push).
+
+### 2026-10-29 · Paso 9 (aclaración) · Hito 4, prueba manual con valores (VirtualBox), investigación y limitaciones
+- Pedido: cargar los valores de la prueba manual repetida en VirtualBox,
+  investigar en solo lectura el jitter inflado, la "Sin datos" de
+  Recepción video del cliente A y la cámara de A, y con las conclusiones
+  confirmadas registrar resultados, tasks y limitaciones. Esta entrada
+  corrige la entrada anterior ("Hito 4, prueba manual (tasks 5.1 a
+  5.9)"), que daba 5.1 y 5.4 por cumplidas.
+- Prompt o spec: tres prompts, en orden.
+  ```
+  Valores de la prueba manual repetida (VirtualBox; no se repite la prueba).
+
+  4g-bad
+  - Cliente A: Envío video Sin datos | Envío audio Mala, pérdida 5,5 %, jitter 4770 ms, RTT — | Recepción video Sin datos | Recepción audio Mala, 8,2 %, 5498 ms, RTT —
+  - Cliente B: Envío video Mala, 0,0 %, 345 ms, RTT 375 ms | Envío audio Mala, 2,3 %, 3994 ms, RTT — | Recepción video Sin datos | Recepción audio Mala, 0,0 %, 3386 ms, RTT —
+  extreme
+  - A: Envío video Sin datos | Envío audio Mala, 18,4 %, 3273 ms, — | Recepción video Sin datos | Recepción audio Mala, 25,4 %, 4413 ms, —
+  - B: Envío video Mala, 0,0 %, 345 ms, RTT 424 ms | Envío audio Mala, 16,8 %, 3775 ms, — | Recepción video Sin datos | Recepción audio Mala, 18,0 %, 4540 ms, —
+  clean
+  - A: Envío video Sin datos | Envío audio Mala, 0,0 %, 946 ms, — | Recepción video Sin datos | Recepción audio Mala, 0,0 %, 946 ms, —
+  - B: Envío video Mala, 0,0 %, 345 ms, RTT 2 ms | Envío audio Mala, 0,0 %, 948 ms, — | Recepción video Sin datos | Recepción audio Mala, 0,0 %, 947 ms, —
+
+  Hacé lo siguiente, sin repetir la prueba manual:
+
+  1. Investigación (solo lectura, sin tocar código todavía):
+     a. Jitter: explicá desde el código por qué con la red limpia el jitter da unos 345 ms en video y unos 946 ms en audio. Confirmá o descartá que sea el defecto de advance_timestamp (timestamps ~90 veces de más) y estimá cuánto aporta la VM.
+     b. Recepción video de A en "Sin datos": B manda video y A lo reporta en su RR (B ve su Envío video con datos), pero el panel de A no muestra la recepción de video. Rastreá el camino del evento de recepción de video en la app real (video_threads.rs → remote_stats → reception_report → CallQuality → QualityPanel) y comparalo con el arnés. Decime si es un error de lo implementado en los hitos 2 a 4, o una consecuencia del entorno (por ejemplo, que A no tenga cámara).
+     c. Confirmá que el cliente A no envía video porque no pudo abrir la cámara (hay una sola webcam en la VM).
+     Mostrame las conclusiones antes de cambiar nada.
+
+  2. Registro (después de que confirme las conclusiones):
+     - Cargá los valores tal cual en la tabla "Prueba manual (paso 9)" y en docs/calidad_llamada.md, con la nota de que se midieron en VirtualBox.
+     - Tasks del grupo 5: tildá las que se ejecutaron, cada una con su resultado real. Pasos 1 y 4 (clean → "Buena"): no cumplidos por el jitter inflado. Si el texto de las tasks pide que se cumplan, corregilo con /opsx:update para que pida ejecutar y registrar el resultado.
+     - Limitaciones en docs/calidad_llamada.md:
+       - jitter inflado por advance_timestamp, por lo que el indicador muestra "Mala" aun con la red limpia;
+       - RTT mayor al esperado por la VM (375 ms contra unos 240 ms con 4g-bad);
+       - una sola cámara para dos clientes en la misma VM;
+       - RTT de audio siempre "—", por diseño.
+       Corregí la frase del RTT con los valores medidos.
+     - En la bitácora, una entrada "Cambio de plan: Hito 5 propuesto": corregir advance_timestamp (fuera del alcance de esta feature, porque cambia el RTP en el cable, R13), con la evidencia de esta prueba. No se implementa ahora.
+     - Si 1b resulta ser un error de lo implementado, decímelo antes de decidir si se corrige en esta rama (con su test) o va también al Hito 5.
+
+  3. Después: tildá 4.1, 4.2, corré valgrind (4.3), restaurá test_credentials.csv, commiteá "docs: prueba manual del hito 4 y limitaciones" y volvé a correr /opsx:verify call-quality-integration.
+  ```
+  ```
+  1. Cámara OFF en B: no la apreté.
+  2. De acuerdo: 1b no se corrige en esta rama. Va al Hito 5, junto con advance_timestamp, como "diagnosticar por qué el receptor deja de contar el RTP de video del par". Incluí la evidencia (bloque de video congelado en 0,0 % / 345 ms mientras el audio sí cambia, stop_camera en el log de B, frames negros que se siguen enviando) y la instrumentación propuesta (log por segundo de packets_received y highest_seq por SSRC remoto, o un test que reproduzca "Cámara OFF" del par).
+  3. RTT: redactalo como propusiste. Es una sola muestra por perfil, y la diferencia se atribuye a la VM y al jitter de netem.
+
+  Ahora seguí con el punto 2 (registro) y el 3 (tildar 4.1 y 4.2, valgrind 4.3, commit y /opsx:verify) del mensaje anterior. En la entrada "Cambio de plan: Hito 5 propuesto", dejá dos objetivos:
+   a) corregir advance_timestamp (video ×90, audio ×48; cambia el RTP que viaja por la red, por eso queda fuera de esta feature);
+   b) diagnosticar el congelamiento de la recepción de video.
+  Para cada uno: la evidencia, el impacto en el indicador (con la red limpia muestra "Mala") y cómo se verificaría.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (grupo 5 de
+  `tasks.md`, revisado con `/opsx:update`).
+- Resultado:
+  - **Investigación (1a, jitter)**: confirmado el defecto de
+    `advance_timestamp`. `RtpSession::advance_timestamp(duration_ms)`
+    (`src/client/packets/rtp.rs:222`) calcula
+    `clock_rate × duration_ms / 1000`, pero recibe ticks:
+    - Video: `advance_timestamp(cfg.rtp_timestamp_step())`
+      (`video_threads.rs:206`), con `rtp_timestamp_step()` = 90 000 / 30 =
+      3000 (`camera.rs:49`). Avanza 270 000 por frame en lugar de 3000
+      (×90).
+    - Audio: `advance_timestamp(FRAME_SAMPLES)` (`audio_threads.rs:222`,
+      `FRAME_SAMPLES = 960`). Avanza 46 080 por paquete en lugar de 960
+      (×48).
+    - Con RFC 3550 A.8 (`packet.rs:172-184`), en audio `|D| ≈ 45 120` es
+      constante y J tiende a unos **940 ms**; se midieron 946 a 948 ms con
+      `clean`, así que la VM aporta unos **6 a 8 ms**. En video J vale
+      unos `267 000 / k` (k = paquetes por frame); 345 ms son 31 050 ticks
+      y corresponden a k ≈ 8,6. La parte de la VM no se puede separar.
+  - **Investigación (1c, cámara)**: confirmado. `logs/5_client.txt`
+    (cliente A), 00:42:06 UTC: `No se pudo abrir cámara Index(0) en
+    fallback: OpenStreamError("Device or resource busy (os error 16)")`
+    y `[CAMERA ERROR] no se pudo abrir ninguna camara`.
+    `logs/6_client.txt` (cliente B): `Cámara Index(0) abierta con formato
+    MJPEG` en el mismo segundo.
+  - **Investigación (1b, Recepción video de A)**: no es un error de lo
+    implementado en los Hitos 2 a 4, pero la causa no se identificó.
+    - El bloque de video que A manda en sus RR está congelado: el Envío
+      video de B da 0,0 % / 345 ms en `clean`, `4g-bad` y `extreme`,
+      mientras su Envío audio da 2,3 % y 16,8 % de pérdida por la misma
+      red. El RTT sí cambia (2, 375 y 424 ms) porque el LSR lo actualiza
+      el SR de B.
+    - Con `packets_received` sin cambios, `reception_report` no emite
+      eventos de recepción (criterio 2.5) y la fila pasa a "Sin datos";
+      el RR repite el bloque. Las funciones de los hitos y el panel hacen
+      lo que dice la spec. El arnés no lo reproduce porque ahí cada
+      paquete entregado suma.
+    - El camino de la app (`video_threads.rs:243-256`) actualiza
+      `remote_stats` antes del SRTP con cada paquete. A tiene un solo peer
+      y ningún error de SRTP de video, y registró 88 `[JITTER] Decoder
+      lleno, frame descartado` hasta las 00:47:03, así que siguió
+      recibiendo video. En `6_client` aparece `[CAMERA] apagada`
+      (`stop_camera`) a las 00:42:12, y con la cámara apagada el loop
+      sigue mandando frames negros (`camera.rs:346-351`). El usuario
+      informó que no apretó "Cámara OFF". El código no muestra por qué
+      esos paquetes no suman.
+    - El usuario decidió no corregirlo en esta rama: va al Hito 5 (entrada
+      siguiente).
+  - **Tasks del grupo 5** (`/opsx:update`): el encabezado y las tasks
+    pedían que el resultado se cumpliera. Ahora piden ejecutar y registrar
+    el resultado real, con lo esperado como referencia, y cada una lleva
+    su "Resultado:". 5.1 y 5.4 quedan **no cumplidas** ("Mala" con
+    `clean`, por el jitter). 5.2 y 5.3 se cumplen ("Mala"). 5.5 a 5.9 se
+    cumplen según el informe anterior del usuario. Se agregó el contexto
+    de la ejecución (VirtualBox, una webcam, A sin cámara) y los dos
+    hallazgos para el Hito 5. `openspec validate call-quality-integration --strict`
+    → valid.
+  - **Tabla "Prueba manual (paso 9)"**: 3 filas nuevas (`4g-bad`,
+    `extreme` y `clean`, repetidas en VirtualBox), con los valores tal
+    cual. La de `clean` aclara que corrige las filas de `clean` y vuelta a
+    `clean` de la entrada anterior. Las filas anteriores no se tocaron.
+  - **`docs/calidad_llamada.md`**:
+    - La tabla de valores observados ahora tiene los valores tal cual, por
+      perfil, cliente y fila del detalle, con la nota de que se midieron
+      en VirtualBox.
+    - Limitaciones nuevas: jitter inflado por `advance_timestamp` ("Mala"
+      con la red limpia), una sola cámara para dos clientes en la VM, RTT
+      de audio siempre "—" por diseño, y el congelamiento de la recepción
+      de video.
+    - La frase del RTT ahora dice que se esperaban unos 240 y 400 ms y que
+      se midieron 375 ms (`4g-bad`), 424 ms (`extreme`) y 2 ms (`clean`),
+      con una sola muestra por perfil, y atribuye la diferencia a la VM y
+      al jitter de `netem` (40 y 50 ms, distribución normal, en cada
+      sentido).
+- Intervenciones: el usuario aportó los valores medidos, confirmó que no
+  apretó "Cámara OFF", decidió llevar 1b al Hito 5 y aprobó la redacción
+  del RTT. La entrada anterior registraba 5.1 a 5.4 como cumplidas según
+  un informe que resultó inexacto para `clean`; esta la corrige.
+- Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
+  commit; en `feat/calidad-h4-integracion`, sin push).
+
+### 2026-10-29 · Paso 9 (aclaración) · Cambio de plan: Hito 5 propuesto
+- Pedido: proponer un Hito 5 con dos objetivos que surgieron de la prueba
+  manual, con evidencia, impacto en el indicador y forma de verificarlos.
+  No se implementa ahora.
+- Prompt o spec: los dos prompts de la entrada anterior (punto 2 del
+  primero y el segundo). Todavía no hay change de OpenSpec para el Hito 5.
+- Resultado:
+  - **Objetivo a: corregir `advance_timestamp`.**
+    - Qué: `RtpSession::advance_timestamp(duration_ms)` recibe ticks en
+      lugar de milisegundos, así que el timestamp RTP avanza ×90 en video
+      (270 000 por frame en lugar de 3000) y ×48 en audio (46 080 por
+      paquete en lugar de 960).
+    - Por qué queda fuera de esta feature: cambia los timestamps del RTP
+      que viaja por la red, y R13 y la regla 3 de `CLAUDE.md` prohíben
+      tocar el formato en el cable. Necesita su propio change.
+    - Evidencia: con `clean` en VirtualBox, el jitter fue de 946 a 948 ms
+      en audio (lo predicho por el defecto: unos 940 ms) y de 345 ms en
+      video. Con `4g-bad` y `extreme`, de 3273 a 5498 ms en audio. Cálculo
+      en la entrada anterior (1a).
+    - Impacto en el indicador: con la red limpia muestra **"Mala"**, porque
+      el jitter de audio supera el umbral de "Mala" (100 ms). Nunca puede
+      llegar a "Buena" mientras haya audio, y las tasks 5.1 y 5.4 quedan no
+      cumplidas.
+    - Cómo se verificaría:
+      - Un test de unidad del avance por paquete o frame: 3000 en video a
+        30 fps y 960 en audio.
+      - Un test de integración que pase timestamps reales por
+        `update_remote_rtcp_stats` con llegadas regulares y espere un
+        jitter cercano a 0.
+      - Repetir la task 5.1: con `clean`, el indicador llega a "Buena" en
+        menos de 5 s y el jitter de audio queda en pocos ms.
+      - Revisar el impacto en el jitter buffer y en la sincronización, que
+        hoy funcionan con los timestamps inflados.
+  - **Objetivo b: diagnosticar por qué el receptor deja de contar el RTP
+    de video del par.**
+    - Evidencia (prueba en VirtualBox, entrada anterior, 1b):
+      - El bloque de video que el cliente A manda en sus RR quedó
+        congelado en 0,0 % / 345 ms en `clean`, `4g-bad` y `extreme`,
+        mientras el audio, por la misma red, reflejaba la pérdida (2,3 %,
+        16,8 %).
+      - En `logs/6_client.txt` (B) aparece `[CAMERA] apagada`
+        (`stop_camera`) a las 00:42:12 UTC, 6 s después de abrir la cámara,
+        sin que el usuario apretara "Cámara OFF".
+      - Con la cámara apagada, el loop sigue mandando frames negros
+        (`camera.rs:346-351`), y A siguió recibiendo video (88 `Decoder
+        lleno` hasta las 00:47:03).
+      - El código (`video_threads.rs:243-256`) suma cada paquete en
+        `remote_stats` antes del SRTP; no se encontró por qué esos no
+        sumaron.
+    - Impacto en el indicador: la Recepción video del receptor queda en
+      "Sin datos" y el Envío video del emisor muestra valores congelados
+      (pérdida 0,0 % aunque haya pérdida). Con la red limpia el indicador
+      ya muestra "Mala" por el objetivo a, y este defecto además oculta la
+      pérdida de video.
+    - Instrumentación propuesta: un log por segundo de `packets_received`
+      y `highest_seq` por SSRC remoto, o un test que reproduzca "Cámara
+      OFF" del par (frames negros) y verifique que `reception_report` sigue
+      emitiendo eventos de Recepción video.
+    - Cómo se verificaría: con la instrumentación, repetir la llamada en la
+      VM y ver si los contadores de video del par avanzan después de
+      `stop_camera`. Si la causa está en el código, un test que falle antes
+      de la corrección y pase después, y la Recepción video del receptor
+      con datos durante toda la llamada.
+  - El Hito 4 se cierra con estos dos objetivos documentados como
+    limitaciones en `docs/calidad_llamada.md`.
+- Intervenciones: el usuario definió los dos objetivos, la evidencia y la
+  instrumentación a incluir, y decidió que 1b no se corrige en esta rama.
+- Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
+  commit).
+
+### 2026-10-29 · Paso 9 · Hito 4, verificar (tasks 4.1 a 4.3)
+- Pedido: tildar 4.1 y 4.2, correr valgrind (4.3), commitear y volver a
+  correr `/opsx:verify call-quality-integration`.
+- Prompt o spec: el punto 3 del primer prompt de la entrada "Hito 4,
+  prueba manual con valores (VirtualBox), investigación y limitaciones".
+- Resultado:
+  - **4.1 y 4.2** (salida: `docs/experimento/salidas/paso-9-hito4-verificacion.txt`):
+    - `cargo fmt --all -- --check` → exit 0.
+    - `cargo clippy --all-targets` → solo `unnecessary_sort_by` y
+      `for_kv_map` (los 2 de la línea base).
+    - `cargo clippy --lib --bins -- -D clippy::unwrap_used -D clippy::expect_used`
+      → exit 0.
+    - `Result<_, String>` o `Box<dyn` nuevos desde `05315df`: ninguno.
+    - `cargo test calidad_ -- --list` → 37 nombres, 0 fuera del patrón
+      (14 `calidad_1_`, 9 `calidad_2_`, 11 `calidad_3_` y 3 `calidad_4_`).
+    - `git diff --stat v0.1.0-baseline -- src/server/` → vacío.
+      `git diff --stat 05315df HEAD -- src .github` → solo
+      `src/client/thread.rs` (+287 / −47). `src/client/rtcp/` → vacío.
+    - `cargo test` → lib `165 passed`, `calidad_integracion` `3 passed`.
+  - **4.3** (salida: `docs/experimento/salidas/paso-9-hito4-valgrind.txt`):
+    - `cargo valgrind test --lib` →
+      `test result: ok. 165 passed; 0 failed; ... finished in 21.14s`,
+      exit 0, sin reportes de errores ni de fugas.
+    - `cargo valgrind test --test calidad_integracion` →
+      `test result: ok. 3 passed; 0 failed; ... finished in 0.97s`, exit 0,
+      sin reportes.
+    - `openspec validate call-quality-integration --strict` → valid.
+  - Progreso del change: **25 de 25** (`state: all_done`).
+  - `test_credentials.csv` apareció modificado por los tests y se restauró
+    con `git checkout`.
+- Intervenciones: ninguna.
+- Commit / PR: `docs: prueba manual del hito 4 y limitaciones` (este
+  commit). El `/opsx:verify` va en la entrada siguiente.
+
+### 2026-10-29 · Paso 9 · Hito 4, verificar: /opsx:verify
+- Pedido: volver a correr `/opsx:verify call-quality-integration` después
+  de cerrar el grupo 4, y registrar el resultado.
+- Prompt o spec: el punto 3 del primer prompt de la entrada "Hito 4,
+  prueba manual con valores (VirtualBox), investigación y limitaciones",
+  y este:
+  ```
+  Registrá en la bitácora la etapa verificar (0 CRITICAL, 2 WARNING que son las limitaciones del Hito 5 propuesto como trabajo futuro, 1 SUGGESTION) y commiteá "docs: verify del hito 4". Restaurá test_credentials.csv si hace falta.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (proposal, delta de
+  `call-quality`, design D1 a D6 y tasks).
+- Resultado:
+  - **Antes** (primer `/opsx:verify`, entre la prueba manual y el grupo
+    4): 3 CRITICAL (tasks 4.1, 4.2 y 4.3 sin tildar), 1 WARNING (5.2 y 5.3
+    tildadas sin los valores que piden) y 2 SUGGESTION (el arnés repite la
+    creación de `remote_stats`; el RTT "del doble del delay" sin medir).
+    No se registró en su momento. El WARNING y la segunda SUGGESTION se
+    resolvieron en la entrada "Hito 4, prueba manual con valores
+    (VirtualBox)…", y los CRITICAL, en "Hito 4, verificar (tasks 4.1 a
+    4.3)".
+  - **Ahora** (segundo `/opsx:verify`):
+    - Completitud: 25 de 25 tasks (`openspec instructions apply` →
+      `state: all_done`). Un requisito ADDED ("Calidad de punta a punta
+      entre dos clientes") con implementación.
+    - Corrección: los 3 escenarios con test en verde (`calidad_4_1` a
+      `calidad_4_3`). El arnés parsea con `SrPacket::from_bytes` y
+      `RrPacket::from_bytes`, los mismos parsers a los que delega
+      `RtcpPacket::from_bytes` en producción (`packet.rs:130-131`).
+    - Coherencia: se siguen D1 a D6.
+    - Evidencia: `git diff --stat f0d5638 HEAD -- src tests` vacío (el
+      código no cambió desde el primer verify), más las salidas de 4.1 a
+      4.3 (`paso-9-hito4-verificacion.txt` y `paso-9-hito4-valgrind.txt`).
+      `openspec validate call-quality-integration --strict` → valid.
+  - **Resultado: 0 CRITICAL, 2 WARNING y 1 SUGGESTION.** "Listo para
+    archivar, con las mejoras indicadas."
+    - WARNING 1: con la red limpia el indicador no llega a "Buena" en la
+      app real (tasks 5.1 y 5.4 "no cumplido"), por el defecto de
+      `advance_timestamp`. Es el objetivo a del Hito 5 propuesto, como
+      trabajo futuro.
+    - WARNING 2: la Recepción video del cliente sin cámara se congela
+      (bloque de RR fijo en 0,0 % / 345 ms) y la causa no se identificó.
+      Es el objetivo b del Hito 5 propuesto, como trabajo futuro.
+    - Los dos están documentados como limitaciones en
+      `docs/calidad_llamada.md` y en la entrada "Cambio de plan: Hito 5
+      propuesto". No son defectos del código de este change.
+    - SUGGESTION 1: el arnés repite la creación de la entrada en
+      `remote_stats` del hilo de video (`tests/calidad_integracion.rs`,
+      `entregar`). Es un riesgo aceptado en el design; revisarlo si el
+      Hito 5 toca `video_threads.rs:243-256`.
+  - El orden quedó como pedía el follow-up: `/opsx:verify` antes del
+    archive. Siguen `roomrtc-verify`, `/opsx:archive`, el PR y SonarQube.
+- Intervenciones: el usuario clasificó los 2 WARNING como limitaciones
+  del Hito 5 propuesto, como trabajo futuro.
+- Commit / PR: `docs: verify del hito 4` (este commit, en
+  `feat/calidad-h4-integracion`; sin push).
+
+### 2026-10-29 · Paso 9 · Hito 4, correcciones del code review
+- Pedido: verificar contra el código cuatro hallazgos del `/code-review` de
+  la rama sin tocar nada, y después aplicar los hallazgos como tasks de un
+  grupo 6 de `tasks.md`, de a una. Los hallazgos 4, 6 y 8 se documentan en
+  design.md. Al final: `roomrtc-verify`, valgrind de la lib y de
+  `calidad_integracion`, restaurar `test_credentials.csv`, commit y esta
+  entrada.
+- Prompt o spec: dos prompts, en orden. El primero fue el comando, sin
+  argumentos (corrió en segundo plano):
+  ```
+  /code-review
+  ```
+  ```
+  Primero verificá contra el código, sin tocar nada:
+  - Hallazgo 1: ¿el report_count sin tope existía en la línea base (git show 05315df:src/client/thread.rs)?
+  - Hallazgo 2: ¿leer now antes de los locks lo introdujo el D1, o era igual en la línea base?
+  - Hallazgo 3: ¿hay en src/client/rtcp/ un test del demux de RtcpPacket::from_bytes para RR y SR?
+  - Hallazgo 5: ¿el 4.3 puede pasar aunque el panel no se comporte bien? Explicame cómo.
+
+  Después agregá en tasks.md un grupo 6 "Hallazgos del code review" y aplicalo task por task:
+  - 6.1 (hallazgo 1): tope de 31 bloques en rtcp_rr y rtcp_sr, con un test de soporte de 40 SSRC que verifique que report_count y la longitud son coherentes. Si venía de la línea base, anotalo como defecto heredado corregido.
+  - 6.2 (hallazgo 2): si lo introdujo el D1, que el DLSR se calcule con el tiempo leído después de tomar los locks, como antes. Si ya venía así, solo corregí el comentario "en el mismo instante" y documentalo en design.md.
+  - 6.3 (hallazgo 5): calidad_4_3 evalúa el panel frame a frame mientras avanza la simulación. Comprueba que los reportes de bob mantienen "Buena" antes del corte, que a +4,9 s sigue el nivel y que a +5 s pasa a "Sin datos", mirando la fila "Recepción video" además del nivel combinado.
+  - 6.4 (hallazgo 7): eliminar el literal duplicado si es trivial, sin cambiar los bytes (calidad_2_8 y el test campo por campo tienen que seguir pasando).
+  - 6.5 (hallazgo 3): si no hay test del demux, agregá uno de soporte en rtcp/ (sin Logger o con uno que no escriba archivos).
+  - Hallazgos 4, 6 y 8: documentarlos en design.md (4 y 6 como riesgos aceptados; 8 rechazado como decisión de diseño de D1).
+
+  Al final: roomrtc-verify (cuenta de tests esperada y clippy en la línea base), cargo valgrind test --lib y --test calidad_integracion, restaurá test_credentials.csv, commiteá "fix: hallazgos del code review (hito 4)" y registrá el code review en la bitácora con los 8 hallazgos y qué se hizo con cada uno.
+  ```
+  Spec: `openspec/changes/call-quality-integration/`:
+  - `tasks.md`: grupo nuevo "6. Hallazgos del code review" (6.1 a 6.7).
+    La 6.6 son los hallazgos 4, 6 y 8 y la 6.7 es la verificación.
+  - `design.md`: D5 reescribe el criterio del 4.3, y la sección nueva
+    "Hallazgos del code review" trata los 8 hallazgos con la numeración
+    del reporte.
+- Resultado:
+  - **Verificación previa, sin tocar nada.**
+    - Hallazgo 1: el `report_count` sin tope ya estaba en `05315df`
+      (`report_count: report_blocks.len() as u8`, líneas 430 y 447) y en
+      `v0.1.0-baseline` (líneas 410 y 427). Es un defecto heredado.
+    - Hallazgo 2: no lo introdujo D1. En `05315df`, `let now =
+      call_start.elapsed();` ya se leía antes del lock de `peer_state`.
+      Viene del Hito 2 (`28b3a0e`, `git log -S`). En `v0.1.0-baseline` el
+      DLSR salía de `Instant::now()` dentro de `compute_dlsr`, después de
+      los dos locks.
+    - Hallazgo 3: no había test. Los de `RtcpPacket::from_bytes` en
+      `packet.rs` están comentados desde la línea base, y cada parser
+      (`rr.rs`, `sr.rs`, `bye.rs`, `pli.rs`) se probaba por su cuenta.
+    - Hallazgo 5: sí, podía pasar. `QualityPanel::level` es `&self` y no
+      cambia el estado, así que consultarlo al final daba el mismo valor
+      que en el frame, pero el test solo miraba el nivel combinado.
+      `ultimo` (unos 4,0 s) es un evento de "Recepción video" de alice, y
+      la fila "Envío video" ya vencía hacia los 8,025 s. Si los RR de bob
+      se hubieran ignorado (Envío en "Sin datos"), "Recepción video" sola
+      sostenía el "Buena" y el test pasaba igual. Tampoco comprobaba que
+      no llegaran eventos entre `ultimo` y los 13 s.
+  - **Los 8 hallazgos.**
+
+    | # | Hallazgo | Qué se hizo |
+    |---|---|---|
+    | 1 | `rtcp_rr` y `rtcp_sr` ponen `report_count: blocks.len() as u8` sin tope; con 32 o más SSRC remotos el RR/SR sale mal formado (`thread.rs:631`) | Task 6.1, defecto heredado corregido: `MAX_REPORT_BLOCKS` (31) y `truncate` en las dos funciones. Test de soporte `rtcp_rr_y_rtcp_sr_con_40_ssrc_arman_31_bloques`: con 40 SSRC, en el RR y en el SR `report_count` = bloques = 31, el byte 0 lleva 31, `length` = bytes / 4 − 1 y `from_bytes` lee 31 bloques. Sin el `truncate`, falla con `left: 40, right: 31`. Que `remote_stats` crezca sin límite quedó como riesgo aceptado en design.md |
+    | 2 | `now` (para el DLSR) se lee antes de los locks, así que el RTT del par suma la espera (`thread.rs:397`) | Task 6.2: venía del Hito 2, así que solo se corrigió el comentario ("El DLSR no: sale de `now`, leído antes de los dos locks, así que no cuenta su espera") y se documentó en design.md, con el origen y que la espera no se midió |
+    | 3 | El test de integración no pasa por `RtcpPacket::from_bytes` (`tests/calidad_integracion.rs:712`) | Task 6.5: `Logger::sin_archivo()` en `src/logger.rs`, solo con `#[cfg(test)]` (descarta mensajes, no crea `logs/`), y test de soporte `from_bytes_despacha_rr_y_sr_por_tipo` en `packet.rs`. `logs/` siguió con 874 archivos después de correrlo. El arnés sigue con los parsers por tipo |
+    | 4 | `RemoteRtcpStats::new` toma `Instant::now()` en el test (`tests/calidad_integracion.rs:705`) | Task 6.6, riesgo aceptado: `update_remote_rtcp_stats` usa solo `arrival.duration_since(first_arrival)`, así que el jitter depende del reloj simulado |
+    | 5 | 4.3 consulta el pasado y solo el nivel combinado (`tests/calidad_integracion.rs:833`) | Task 6.3: antes del corte, "Envío video" y "Recepción video" de alice en "Buena". Después avanza a 6 s, comprueba que la última muestra es de "Recepción video" y luego llama a `paso()` frame a frame hasta `ultimo + 5 s`: sin eventos nuevos, nivel y fila en "Buena" antes de `+ 5 s` y en "Sin datos" en `+ 5 s`. D5 actualizado |
+    | 6 | `rtcp_rr` clona los bloques aunque el SR se descarte (`thread.rs:636`) | Task 6.6, riesgo aceptado: a lo sumo 31 bloques por peer y por segundo; evitarlo cambia la firma de D1 |
+    | 7 | Literal de `RtcpHeader` duplicado en `rtcp_rr` y `rtcp_sr` (`thread.rs:628`) | Task 6.4: helper `report_header(packet_type, &blocks)`. `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base` y `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo` pasan sin editarse |
+    | 8 | `RtcpOutput` y `rtcp_outputs` agregan un enum y un `Vec` por peer (`thread.rs:672`) | Task 6.6, rechazado: es la decisión de D1 (orden eventos → RR → SR testeable y reutilizado por el arnés) |
+
+  - **Verificación (`roomrtc-verify`, task 6.7).** Hito 4, base `HEAD`
+    `72fde85` más los cambios sin commitear. Salida:
+    `docs/experimento/salidas/paso-9-hito4-code-review.txt`.
+    - `cargo test` → exit 0, lib `167 passed; 0 failed; 0 ignored`
+      (165 + 2 de soporte), `calidad_integracion` `3 passed`.
+    - `cargo clippy --all-targets` → exit 0, solo los 2 avisos de la línea
+      base (`video_jitter_buffer.rs:268:24` y `ice/agent.rs:103:9`).
+    - `cargo fmt --all -- --check` → exit 0.
+    - Los 107 tests de la línea base siguen (`comm` vacío); sin `#[ignore]`
+      nuevos ni tests en `--ignored`. Las 4 líneas con `assert` quitadas
+      son de `calidad_4_3`, reescrito en la 6.3 con aserciones más
+      estrictas. Ningún test existente cambió.
+    - `cargo test calidad_ -- --list` → 37 nombres, 0 fuera del patrón.
+    - `openspec validate call-quality-integration --strict` → valid.
+  - **Valgrind.**
+    - `cargo valgrind test --test calidad_integracion` → exit 0,
+      `3 passed`, sin reportes.
+    - `cargo valgrind test --lib` falló en las tres primeras corridas en el
+      repo por timeouts de `recv_timeout` en tests que no tocó el diff:
+      `test_opus_encoder_thread` y `test_server_listener` en la primera
+      (`165 passed; 2 failed`, 39,84 s), y `test_server_listener` en la
+      segunda y la tercera (`166 passed; 1 failed`, unos 40 s). Los dos
+      tests solos bajo valgrind pasan (`2 passed`, 11,09 s).
+    - Para aislar la causa, Claude corrió el mismo comando en un `git
+      worktree` del scratchpad. Con `HEAD` limpio: `165 passed` (27,00 s),
+      y con los `logs/` del repo copiados, `165 passed` (28,90 s). Con el
+      diff del grupo 6 aplicado: `167 passed` dos veces (30,88 s y
+      24,80 s). La segunda corrida terminó con exit 127 por `leaked 304 B
+      in 1 block`: es el TLS del hilo de `Logger::new` que crea un test
+      existente (`stun.rs:142`) y que sigue vivo al terminar el proceso.
+      Apareció en 1 de las 8 corridas y `Logger::sin_archivo` no crea
+      hilos. El worktree se borró.
+    - Corrida final en el repo → exit 0,
+      `167 passed; 0 failed ... finished in 33.71s`, sin reportes de
+      errores ni de fugas. El load average a 5 minutos al empezar era
+      3,24 (`uptime`).
+  - `test_credentials.csv` quedó modificado por los tests y se restauró con
+    `git restore test_credentials.csv`.
+  - La verificación 4.2 ("`git diff -- src/client/rtcp/` vacío") deja de
+    valer: el test de la 6.5 está en `packet.rs`. Se anotó en la task 6.5.
+    El formato en el cable no cambió y los tests existentes del módulo no
+    se editaron.
+- Intervenciones:
+  - El usuario pidió verificar los hallazgos 1, 2, 3 y 5 antes de tocar
+    nada, definió las tasks 6.1 a 6.5 con sus condiciones (en la 6.1 y la
+    6.2 según el origen del defecto) y clasificó los hallazgos 4, 6 y 8.
+  - Por su cuenta, Claude:
+    - agregó la 6.6 (hallazgos 4, 6 y 8) y la 6.7 (verificación);
+    - agregó `Logger::sin_archivo()` en `src/logger.rs`, un archivo de
+      `src/` que el pedido no nombraba, y lo anotó en la 6.5;
+    - comprobó que el test de la 6.1 falla sin el `truncate`;
+    - investigó los timeouts de valgrind con un worktree.
+- Commit / PR: `65c50a6` `fix: hallazgos del code review (hito 4)`. Esta
+  entrada queda sin commitear. Sin push ni PR.
+
+### 2026-10-29 · Paso 9 (aclaración) · Hito 4, alcance y valgrind tras el code review
+- Pedido: actualizar la task 4.2 y su evidencia según lo que agregó el grupo
+  6, y anotar las fallas intermitentes de `cargo valgrind test --lib`.
+  Aclara las entradas "Hito 4, verificar (tasks 4.1 a 4.3)" y "Hito 4,
+  correcciones del code review", que no se editan.
+- Prompt o spec:
+  ```
+  1. Confirmá que Logger::sin_archivo() está bajo #[cfg(test)].
+  2. Actualizá la task 4.2 (y su evidencia en la bitácora) para que diga: en src/client/rtcp/ solo se agregó un test (demux, 6.5); sin cambios en el código de producción ni en el formato en el cable; src/logger.rs suma un helper solo para tests.
+  3. Anotá en la bitácora que cargo valgrind test --lib tuvo fallas intermitentes en tests que ya existían (test_server_listener, test_opus_encoder_thread por timeout y una fuga de 304 B en stun.rs:142) y que pasó en la cuarta corrida (167 tests, sin errores).
+  4. Commiteá "docs: ajustes de alcance tras el code review (hito 4)".
+  5. /opsx:archive call-quality-integration. Después openspec validate --specs --strict y openspec list (sin changes activos; 4 changes en archive/). Commiteá "docs: archiva call-quality-integration".
+  6. Usá la skill roomrtc-bitacora para cerrar el Hito 4. Registrá el Hito 5 como "Trabajo futuro (propuesto, no planificado)", con los objetivos a y b. Commiteá "docs: bitácora del hito 4" y mostrame git status.
+  ```
+  Spec: `openspec/changes/call-quality-integration/tasks.md`, task 4.2.
+- Resultado:
+  - `Logger::sin_archivo()` está bajo `#[cfg(test)]` (`src/logger.rs:89-90`).
+  - **Task 4.2, evidencia actualizada.** La entrada "Hito 4, verificar
+    (tasks 4.1 a 4.3)" decía `src/client/rtcp/` → vacío y solo
+    `src/client/thread.rs`. Después del grupo 6,
+    `git diff --stat 05315df HEAD -- src .github` da:
+    - `src/client/rtcp/packet.rs` +63: solo líneas agregadas, todas dentro
+      de `mod packet_tests` (el hunk empieza en la línea 392 y el módulo en
+      la 329). Es el test del demux de la 6.5. Sin cambios en el código de
+      producción ni en el formato en el cable.
+    - `src/logger.rs` +7: el helper `Logger::sin_archivo()`, solo para
+      tests.
+    - `src/client/thread.rs` +390 / −47: el único archivo de producción que
+      cambia.
+    - `git diff --stat v0.1.0-baseline HEAD -- src/server/` → vacío.
+    - La task 4.2 de `tasks.md` dice ahora lo mismo y anota que se revisó
+      después del code review.
+  - **Valgrind.** `cargo valgrind test --lib` tuvo fallas intermitentes en
+    tests que ya existían y que el diff no toca:
+    - Timeouts de `recv_timeout`: `test_server_listener` (corridas 1, 2 y
+      3) y `test_opus_encoder_thread` (corrida 1).
+    - Una fuga de 304 B (`leaked 304 B in 1 block`, TLS del hilo de
+      `Logger::new` creado en `stun.rs:142`), en 1 de las 8 corridas, en
+      el worktree con el diff aplicado.
+    - Pasó en la cuarta corrida en el repo: `167 passed; 0 failed`, exit 0,
+      sin errores ni fugas. Detalle y salidas:
+      `docs/experimento/salidas/paso-9-hito4-code-review.txt`.
+- Intervenciones: el usuario definió el texto de la 4.2 y pidió anotar las
+  fallas intermitentes. Por la regla de la bitácora, Claude no editó la
+  evidencia de la entrada original: la aclaró en esta.
+- Commit / PR: `docs: ajustes de alcance tras el code review (hito 4)`
+  (este commit; incluye también la entrada "Hito 4, correcciones del code
+  review").
+
+### 2026-10-29 · Paso 9 · Hito 4, cierre del hito
+- Pedido: archivar `call-quality-integration`, validar las specs
+  principales, cerrar el Hito 4 en la bitácora con todas sus etapas y
+  registrar el Hito 5 como trabajo futuro.
+- Prompt o spec: los puntos 5 y 6 del prompt de la entrada anterior
+  ("Hito 4, alcance y valgrind tras el code review"). Spec:
+  `openspec/changes/archive/2026-10-29-call-quality-integration/`
+  (archivada, con las 32 tasks tildadas), sincronizada en
+  `openspec/specs/call-quality/spec.md`: un requisito ADDED, "Calidad de
+  punta a punta entre dos clientes" (los dos clientes intercambian RTP, SR
+  y RR cada 1 s; el indicador combina envío, con RTT, y recepción; los
+  reportes se serializan y se parsean; el reloj se inyecta), con los
+  escenarios `calidad_4_1` a `calidad_4_3`.
+- Resultado:
+  - **Archive (`/opsx:archive call-quality-integration`).**
+    - `openspec status` → 4 artefactos `done`. `openspec list --json` →
+      `completedTasks: 32`, `totalTasks: 32`.
+    - La delta tenía un solo requisito ADDED, que no estaba en la spec
+      principal. Claude sincronizó sin preguntar (opción recomendada; el
+      Definition of Done pide la spec archivada): agregó el bloque al final
+      de `## Requirements` con `sed`, sin transcribirlo. `diff` contra la
+      delta → idéntico. `git diff --numstat` → +30 / −0. `call-quality`
+      pasa de 20 a 21 requisitos. Sin encabezados de delta; título y
+      `## Purpose` sin cambios.
+    - El change se movió a
+      `openspec/changes/archive/2026-10-29-call-quality-integration/`.
+    - `openspec validate --specs --strict` → `✓ spec/call-quality`,
+      `✓ spec/rtcp-statistics`, `Totals: 2 passed, 0 failed (2 items)`,
+      exit 0. `openspec list` → `No active changes found.` En `archive/`
+      hay 4 changes: `2026-10-26-call-quality-model`,
+      `2026-10-26-call-quality-rtcp`, `2026-10-28-call-quality-ui` y
+      `2026-10-29-call-quality-integration`.
+    - Commit: `9b1cfff docs: archiva call-quality-integration` (23:54:23).
+  - **Etapas del hito y sus commits.** El commit de cada entrada sale de
+    `git log -S "<título>" -- docs/experimento/bitacora.md`, y las horas,
+    de `git log --date=format:%H:%M:%S`. Las entradas originales no se
+    modifican.
+
+    | Etapa (entrada) | Commit del trabajo | Commit de la entrada |
+    |---|---|---|
+    | Apertura del Hito 4 | — (sin código) | `2d5b5a0` (20:21:03) |
+    | Explore | — | `84bf0f8` (20:45:02) |
+    | Proponer | `9ccecb7` (20:45:02) | `84bf0f8` |
+    | Revisar y `/opsx:update` | `9ccecb7` (el change entró revisado) | `84bf0f8` |
+    | Tests en rojo (1.1 a 1.5) | `f8092cd` (20:56:58) | `f8092cd` |
+    | Implementar (2.1 a 2.3) | `31e42db` (21:12:49) | `31e42db` |
+    | Documentación (3.1 a 3.5) | `1277275` (21:18:52) | `f0d5638` (22:17:31) |
+    | Prueba manual (5.1 a 5.9) | `f0d5638` | `f0d5638` |
+    | Prueba manual con valores (VirtualBox) y limitaciones | `1e156e2` (22:57:04) | `1e156e2` |
+    | Cambio de plan: Hito 5 propuesto | — | `1e156e2` |
+    | Verificar (4.1 a 4.3) | `1e156e2` | `1e156e2` |
+    | Verificar: `/opsx:verify` | — | `72fde85` (23:01:09) |
+    | Correcciones del code review (grupo 6) | `65c50a6` (23:47:03) | `2754697` (23:53:14) |
+    | Alcance y valgrind tras el code review | `2754697` | `2754697` |
+    | Archive | `9b1cfff` (23:54:23) | esta entrada |
+    | Cierre del hito | — | `docs: bitácora del hito 4` (este commit) |
+
+  - **Estado final del hito**:
+    - Tests: lib `167 passed; 0 failed` (160 del Hito 3 + 5 de soporte de
+      la 2.1 + 2 de soporte del grupo 6) y `calidad_integracion`
+      `3 passed`.
+    - `cargo test calidad_ -- --list` → 37 nombres (14 + 9 + 11 + 3), todos
+      con el patrón.
+    - Clippy: los 2 avisos de la línea base. `cargo fmt`: exit 0.
+    - `src/server/`: sin cambios desde `v0.1.0-baseline`. Código de
+      producción cambiado en el hito: solo `src/client/thread.rs`.
+      `src/client/rtcp/packet.rs` y `src/logger.rs` suman solo código de
+      tests (task 4.2 revisada). `git diff --shortstat 05315df HEAD` → 20
+      archivos, +3240 / −48.
+    - `cargo valgrind test --lib`: `167 passed`, sin errores ni fugas, en
+      la cuarta corrida después de fallas intermitentes en tests que ya
+      existían (entrada anterior). `cargo valgrind test --test
+      calidad_integracion`: `3 passed`, sin reportes.
+    - Specs: 2 passed. Change archivado y sin changes activos.
+    - Inicio del hito: 20:21:47 (explore, entrada "Hito 4, proponer").
+      Último commit de trabajo: `9b1cfff`, a las 23:54:23.
+  - **Prueba manual**: con la red limpia el indicador no llega a "Buena"
+    en la app real (tasks 5.1 y 5.4 "no cumplido"). Las causas son las dos
+    limitaciones de abajo, documentadas en `docs/calidad_llamada.md`. Los
+    criterios automatizados 4.1 a 4.3 pasan.
+  - **Trabajo futuro (propuesto, no planificado): Hito 5.** No tiene change
+    de OpenSpec, fecha ni prioridad asignadas. Detalle y evidencia en la
+    entrada "Cambio de plan: Hito 5 propuesto".
+    - **Objetivo a: corregir `advance_timestamp`.**
+      `RtpSession::advance_timestamp` recibe ticks en lugar de
+      milisegundos, y el timestamp RTP avanza ×90 en video y ×48 en audio.
+      Por eso el jitter con la red limpia queda en 946 a 948 ms en audio y
+      el indicador muestra "Mala". Cambia el RTP en el cable, así que
+      necesita su propio change (R13 y la regla 3 de `CLAUDE.md`).
+    - **Objetivo b: diagnosticar por qué el receptor deja de contar el
+      RTP de video del par.** En la VM, el bloque de video de los RR del
+      cliente A quedó fijo en 0,0 % / 345 ms en todos los perfiles, y su
+      Recepción video en "Sin datos". La causa no se identificó. Primero
+      instrumentación (contadores por SSRC remoto, o un test con la cámara
+      del par apagada) y después la corrección con su test.
+- Intervenciones: el usuario pidió registrar el Hito 5 como "Trabajo futuro
+  (propuesto, no planificado)" con los objetivos a y b. Claude sincronizó
+  la spec sin preguntar.
+- Commit / PR: `65c50a6` (code review), `2754697` (alcance), `9b1cfff`
+  (archive) y `docs: bitácora del hito 4` (esta entrada). La rama
+  `feat/calidad-h4-integracion` no está publicada
+  (`git ls-remote --heads origin feat/calidad-h4-integracion` sale vacío).
+  El push y el PR hacia `feat/indicador_calidad` siguen pendientes.
+- Pendientes del hito:
+  - Push y PR hacia `feat/indicador_calidad`.
+  - SonarQube Cloud del PR (columna "Hito 4" de la tabla de Sonar).
+  - La fila "Hito 4" de "Costo por hito" (sesiones, tiempo, costo, tokens y
+    líneas +/−, que salen del PR).
+
+### 2026-10-30 · Paso 9 · Hito 4, PR #8 y mediciones
+- Pedido: abrir el PR del Hito 4, leer de la API de SonarCloud el Quality
+  Gate y las métricas del PR, y medir el costo del hito (explore → PR) con
+  ccusage, para completar la columna "Hito 4" de la tabla de Sonar y la fila
+  "Hito 4" de "Costo por hito".
+- Prompt o spec: tres prompts, en orden. El tercero se mandó dos veces,
+  igual:
+  ```
+  Creá el PR con gh pr create --base feat/indicador_calidad. En la descripción incluí "Limitaciones conocidas" (jitter inflado por advance_timestamp: con la red limpia el indicador muestra "Mala" en la app real; recepción de video congelada sin cámara; las dos quedan como trabajo futuro, Hito 5) y "Defecto heredado corregido" (report_count sin tope). Corré gh pr checks --watch y decime el número y el createdAt.
+  ```
+  ```
+  Leé de la API de SonarCloud el Quality Gate y las métricas del PR #<n> (mismas métricas que en el Hito 3) y guardá el JSON en docs/experimento/salidas/paso-9-hito4-sonar-pr.json. Completá la columna Hito 4.
+  Medí el Hito 4: inicio 2026-10-29 20:21:47 (explore), fin = createdAt del PR. Costo y tokens con ccusage, prorrateados al tramo, con IDs de sesión. Completá la fila "Hito 4" de "Costo por hito" y commiteá "docs: mediciones del hito 4".
+  ```
+- Resultado:
+  - **PR #8**: https://github.com/Franco-Favotti/TPP-SDD-Sistema-de-Videollamadas-Rust/pull/8,
+    de `feat/calidad-h4-integracion` a `feat/indicador_calidad`, `OPEN`.
+    - Claude no pudo hacer el push (permiso denegado). El usuario publicó la
+      rama y creó el PR.
+    - `createdAt` 2026-10-30T03:05:23Z (00:05:23 hora local): es el fin del
+      hito con el criterio explore → PR.
+    - `gh pr view 8`: +3349 / −48, 14 commits, 20 archivos.
+    - `gh pr checks 8`: `SonarCloud Code Analysis` pass, `check` pass
+      (2m25s) y `sonarcloud` pass (2m37s).
+    - La descripción del PR no tiene las secciones "Limitaciones conocidas"
+      ni "Defecto heredado corregido" (tiene 658 caracteres). La que preparó
+      Claude no se cargó.
+  - **SonarCloud** (`docs/experimento/salidas/paso-9-hito4-sonar-pr.json`,
+    con la estructura del de Hito 3 y las mismas 10 métricas, más el Quality
+    Gate):
+    - El proyecto es privado: sin token, la API responde `Project doesn't
+      exist`. `SONAR_TOKEN` no estaba definida en el shell de Claude. El
+      usuario corrió los dos `curl` con su token y guardó las respuestas en
+      el scratchpad de la sesión, y Claude armó el JSON a partir de ellas.
+      `grep -c "token\|squ_\|sqp_"` sobre el archivo da 0.
+    - Quality Gate `OK`, con sus 6 condiciones en OK: los ratings de
+      reliability, security y maintainability en código nuevo en 1 (A),
+      `new_coverage` 94.4 (error si < 80), `new_duplicated_lines_density`
+      0.0 (error si > 3) y hotspots revisados al 100.0.
+    - Overall (solo los archivos del PR): issues de reliability, security y
+      maintainability en 0 / 0 / 0, hotspots 0, cobertura 49.0 %,
+      duplicación 1.8 %, `ncloc` 1702.
+    - Código nuevo: `new_violations` 0, `new_coverage` 94.370…,
+      `new_duplicated_lines_density` 0.0.
+    - Se completaron 18 celdas de la columna "Hito 4". En cada fila cambió
+      solo esa celda (comparado celda por celda en el diff). Las filas sin
+      dato en la API (deuda técnica, complejidad cognitiva, ratings overall,
+      líneas nuevas, deuda nueva y hotspots nuevos) quedan vacías, como en
+      el Hito 3. Esta vez se cargaron también las filas "Líneas de código" y
+      "QG: …", porque la respuesta trae esos datos.
+  - **Costo** (`docs/experimento/salidas/paso-9-hito4-ccusage-session.txt`):
+    - Tramo: 2026-10-29 20:21:47 a 2026-10-30 00:05:23, **3 h 43 min 36 s**.
+    - Sesiones: `3fc8772d` (en el tramo de 20:21:49 a 23:03:06; la sesión
+      empezó a las 20:01:40) y `228c841a` (de 23:04:59 a 23:57:07; la sesión
+      sigue). `228c841a` incluye el subagente del `/code-review`
+      (`subagents/agent-ab9df884462deffca.jsonl`).
+    - `npx ccusage@latest session --since 20261029` → `3fc8772d` 47 688 597
+      tokens, $17.51; `228c841a` 13 441 957 tokens, $6.17 (medido a las
+      00:10, con la sesión abierta).
+    - Tokens del tramo: los sumó un script del scratchpad (`tramo.py`) a
+      partir de los `.jsonl`, deduplicados por `message.id` + `requestId`.
+      Sumada sobre la sesión entera, la cuenta coincide exactamente con
+      ccusage en las dos. Resultado: 504 / 295 437 / 621 001 / 56 417 472,
+      total 57 334 414 (96,62 % de `3fc8772d` y 83,75 % de `228c841a`).
+    - Costo: **≈ 22,08 USD** (16,92 + 5,16), prorrateado por tokens sobre el
+      costo de ccusage de cada sesión. Quedan afuera ≈ 0,59 de `3fc8772d`
+      antes del explore y ≈ 1,00 de `228c841a` después del PR.
+    - Comparado con los hitos anteriores: Hito 1 2 h 27 min y ≈ 12,61 USD;
+      Hito 2 3 h 19 min y ≈ 19,86; Hito 3 3 h 37 min y ≈ 18,37; Hito 4
+      3 h 44 min y ≈ 22,08.
+  - Esto completa los pendientes de la entrada "Hito 4, cierre del hito"
+    (PR, SonarQube y "Costo por hito"), que no se edita. Queda pendiente el
+    merge del PR #8.
+- Intervenciones: el usuario publicó la rama, creó el PR (Claude no tenía
+  permiso para hacer el push) y corrió los `curl` de Sonar con su token.
+- Commit / PR: `docs: mediciones del hito 4` (este commit). PR #8 abierto;
+  el commit se pushea después a la misma rama.
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -4889,31 +6254,31 @@
 ### SonarQube Cloud (pasos 3, 6 a 9 y 10)
 | Métrica | 0.1.0-baseline | Hito 1 | Hito 2 | Hito 3 | Hito 4 | 0.2.0 final |
 |---|---|---|---|---|---|---|
-| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
-| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
-| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
-| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Bugs (Reliability issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
+| Vulnerabilidades (Security issues) | 0 | 0 (PR #3, overall) | 0 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
+| Security hotspots | 0 | 0 (PR #3, overall) | 0 (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
+| Code smells (Maintainability issues) | 4 | 0 (PR #3, overall) | 4 (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 0 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
 | Deuda técnica | 20 min | 0 min (PR #3, overall; `sqale_index` 0) | | | | |
-| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | | |
-| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | | |
+| Cobertura | 35.4 % | 37.7 % (PR #3, overall) | 42.2 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 46.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall: solo archivos del PR) | 49.0 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall: solo archivos del PR) | |
+| Duplicación | 2.7 % | 2.6 % (PR #3, overall) | 2.0 % (PR #5, overall; cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 1.9 % (PR #7, API de Sonar; `salidas/paso-8-hito3-sonar-pr.json`, overall) | 1.8 % (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, overall) | |
 | Complejidad cognitiva | 2429 | 49 (PR #3, overall: solo archivos del PR) | | | | |
-| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | | |
-| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | | |
-| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | | |
+| Líneas de código | 11213 | 615 (PR #3, overall: solo archivos del PR) | | | 1702 (PR #8, API de Sonar; `salidas/paso-9-hito4-sonar-pr.json`, `ncloc`, overall: solo archivos del PR) | |
+| Quality Gate (Sonar way) | Not computed (primer análisis, sin código nuevo) | OK (aprobado), PR #3 | Passed (aprobado), PR #5 (informado por el usuario) | OK (aprobado), PR #7 (API de Sonar) | OK (aprobado), PR #8 (API de Sonar) | |
+| Issues totales (overall) | no registrado | 0 (`violations`) | 4 (PR #5; suma de 0 / 0 / 4, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28)) | 0 (PR #7; suma de 0 / 0 / 0 de `software_quality_*_issues`) | 0 (PR #8; suma de 0 / 0 / 0 de `software_quality_*_issues`) | |
 | Rating de Reliability / Security / Maintainability / Security review (overall) | no registrado | A / A / A / A (1.0 en los cuatro) | | | | |
-| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | 0 (PR #7, `new_violations`) | | |
+| Código nuevo: issues nuevos | no registrado | 0 (`new_violations`) | 0 (PR #5; suma de los 0 / 0 / 0 informados por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): el 0 / 0 / 4 es el total, no el código nuevo) | 0 (PR #7, `new_violations`) | 0 (PR #8, `new_violations`) | |
 | Código nuevo: issues de Reliability / Security / Maintainability | no registrado | no disponible / no disponible / no disponible (la API no devolvió esas métricas; `new_code_smells` tampoco disponible) · deducido: 0 / 0 / 0, porque `new_violations` = 0 (paso 6, aclaración) | 0 / 0 / 0 (PR #5, informado por el usuario; confirmado por el usuario (paso 7, aclaración del 2026-10-28): es el código nuevo; el total es 0 / 0 / 4) | | | |
-| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | | |
-| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | | |
+| Código nuevo: cobertura | no registrado | 99.69 % (`new_coverage` 99.68652…) | 91.1 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 42.2 % que estaba acá es la cobertura overall) | 94.9 % (PR #7, `new_coverage` 94.935…) | 94.4 % (PR #8, `new_coverage` 94.370…) | |
+| Código nuevo: duplicación | no registrado | 0.0 % | 0.5 % (PR #5, cargado a mano desde la interfaz de Sonar (paso 7, aclaración del 2026-10-28); el 2.0 % que estaba acá es la duplicación overall) | 0.0 % (PR #7, `new_duplicated_lines_density`) | 0.0 % (PR #8, `new_duplicated_lines_density`) | |
 | Código nuevo: líneas nuevas | no registrado | 550 | | | | |
 | Código nuevo: deuda nueva | no registrado | 0 min (`new_technical_debt` 0) | | | | |
 | Código nuevo: hotspots nuevos | no registrado | 0 | 0 (PR #5, informado por el usuario) | | | |
-| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
-| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
-| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | | |
-| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | | |
-| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | | |
-| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | | |
+| QG: Reliability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
+| QG: Security rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
+| QG: Maintainability rating en código nuevo (error si > 1) | no registrado | OK · 1 (A) | | | OK · 1 (A) (PR #8) | |
+| QG: cobertura en código nuevo (error si < 80) | no registrado | OK · 99.7 | | | OK · 94.4 (PR #8) | |
+| QG: duplicación en código nuevo (error si > 3) | no registrado | OK · 0.0 | | | OK · 0.0 (PR #8) | |
+| QG: hotspots revisados en código nuevo (error si < 100) | no registrado | OK · 100.0 | | | OK · 100.0 (PR #8) | |
 
 ### Costo por hito (pasos 6 a 9)
 | Hito | Sesiones | Tiempo de sesión | Tiempo total | Costo (USD) | Tokens | Input | Output | Cache write | Cache read | Total tokens | Modelo | Líneas +/- |
@@ -4921,11 +6286,23 @@
 | Hito 1 (paso 6) | 2: `949db29a` (cortada por la VM) y `8fe1408a` | tramo del hito en `949db29a`: 1 h 34 min 48 s (23:31:55 a 01:06:43) · en `8fe1408a`: 48 min 4 s (01:09:07 a 01:57:11) (paso 6, aclaración del 2026-10-28) · antes: sesión 1: 1 h 41 min 37 s (23:25:08 a 01:06:45, según su `.jsonl`; `ccusage session` no informa duración) · sesión 2: 51 min 59 s de reloj (`/usage`) | 2 h 27 min (23:31:55 a 01:58:26, de `/opsx:explore` a la creación del PR #3) (paso 6, aclaración del 2026-10-28) · antes: 1 h 50 min (23:25 a 01:15; informado por el usuario) | ≈ 12,61 (ccusage, tramo 23:31:55 a 01:58:26: 6,88 + 5,73, estimación prorrateada por tokens con error de hasta 0,12) · referencia: sesiones completas 15,08 según ccusage (7,46 + 7,62) (paso 6, aclaración del 2026-10-28) · antes: 13,91 (sesión 1: 7,46 según `ccusage`; sesión 2: 6,45 según `/usage`; `ccusage` da 6,09 para la sesión 2) · oficial: 6,45 de `/usage` para la sesión 2; la sesión 1 solo tiene `ccusage` y es una estimación que puede quedar por debajo (paso 6, cierre del hito) | tramo 23:31:55 a 01:58:26, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 6, aclaración del 2026-10-28) · antes: sesión 1 (`ccusage`): 200 de entrada y 103 522 de salida (más 229 824 de escritura y 17 772 721 de lectura de caché; total 18 106 267) · sesión 2 (`/usage`, Opus): 27,1k de entrada, 76,5k de salida, 13,5M de lectura de caché y 288,4k de escritura de caché | 338 | 175 084 | 435 525 | 28 697 226 | 29 308 173 | claude-opus-5-5 | +3669 / −2 (PR #3, `gh pr list`) |
 | Hito 2 (paso 7) | 2: `0c101b00` y `7edc576d` | tramo del hito en `0c101b00`: 2 h 19 min 49 s (08:37:19 a 10:57:08; la sesión va de 08:26:30 a 10:57:14) · en `7edc576d`: 56 min 16 s (10:58:32 a 11:54:48; la sesión sigue hasta las 13:26:23) | 3 h 19 min (08:37:19 a 11:56:09, de `/opsx:explore` a la creación del PR #5; antes 2 h 40 min, de 08:20 a 11:00) (paso 7, aclaración del 2026-10-28) | ≈ 19,86 (ccusage, tramo 08:37:19 a 11:56:09: 12,42 + 7,44, estimación prorrateada por tokens con error de hasta 0,12; antes 16) · referencia: sesiones completas 21,94 según ccusage y ≈ 24 según `/usage` (paso 7, aclaración del 2026-10-28) | tramo 08:37:19 a 11:56:09, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) (paso 7, aclaración del 2026-10-28) | 442 | 270 761 | 627 323 | 48 304 479 | 49 203 005 | claude-opus-5-5 | +3828 / −357 (PR #5, `gh pr view 5`) |
 | Hito 3 (paso 8) | 2: `a4e9fd82` y `b2473da9` | tramo del hito en `a4e9fd82`: 1 h 56 min 50 s (21:25:29 a 23:22:19; la sesión va de 21:06:43 a 23:22:20) · en `b2473da9`: 1 h 38 min 26 s (23:24:17 a 01:02:43; la sesión sigue hasta las 01:08:27) | 3 h 37 min (21:25:29 a 01:02:46, de `/opsx:explore` a la creación del PR #7) | ≈ 18,37 (ccusage, tramo 21:25:29 a 01:02:46: 12,12 + 6,25, estimación prorrateada por tokens) · referencia: sesiones completas 19,36 según ccusage (12,94 + 6,42) (`salidas/paso-8-hito3-ccusage-session.txt`) | tramo 21:25:29 a 01:02:46, sumado de los `.jsonl` de las dos sesiones (con la sesión entera coincide con ccusage) | 416 | 234 441 | 722 244 | 40 163 665 | 41 120 766 | claude-opus-5-5 | +4026 / −160 (PR #7, `gh pr view 7`) |
-| Hito 4 (paso 9) | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente | pendiente |
+| Hito 4 (paso 9) | 2: `3fc8772d` y `228c841a` | tramo del hito en `3fc8772d`: 2 h 41 min 17 s (20:21:49 a 23:03:06; la sesión va de 20:01:40 a 23:03:08) · en `228c841a`: 52 min 8 s (23:04:59 a 23:57:07; la sesión sigue después del PR) | 3 h 43 min 36 s (2026-10-29 20:21:47 a 2026-10-30 00:05:23, de `/opsx:explore` a la creación del PR #8) | ≈ 22,08 (ccusage, tramo 20:21:47 a 00:05:23: 16,92 + 5,16, estimación prorrateada por tokens) · referencia: sesiones completas 23,67 según ccusage (17,51 + 6,17; la de `228c841a` medida a las 00:10, con la sesión abierta) (`salidas/paso-9-hito4-ccusage-session.txt`) | tramo 20:21:47 a 00:05:23, sumado de los `.jsonl` de las dos sesiones y del subagente del `/code-review` (con la sesión entera coincide con ccusage) | 504 | 295 437 | 621 001 | 56 417 472 | 57 334 414 | claude-opus-5-5 | +3349 / −48 (PR #8, `gh pr view 8`) |
 
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |
 |---|---|---|---|
+| `clean` (task 5.1) | "Buena" en menos de 5 s | "Buena" en menos de 5 s | Como se esperaba (informado por el usuario). Pérdida, jitter y RTT del detalle: no registrados |
+| `4g-bad`, 8 % / 120 ms / 40 ms (task 5.2) | "Regular" o "Mala" | "Regular" o "Mala" | Como se esperaba (informado por el usuario); no se anotó cuál de los dos niveles. Valores del detalle: no registrados |
+| `extreme`, 20 % / 200 ms / 50 ms (task 5.3) | "Mala" | "Mala" | Como se esperaba (informado por el usuario). Valores del detalle: no registrados |
+| vuelta a `clean` (task 5.4) | "Buena" después de 3 reportes | "Buena" después de 3 reportes | Como se esperaba (informado por el usuario) |
+| cliente cerrado sin colgar (task 5.5) | — | "Sin datos" a los 5 s | Como se esperaba (informado por el usuario). No se indicó si se cortó la red o se mató el proceso, ni qué cliente se cerró |
+| llamada nueva (task 5.6) | "Sin datos" al arrancar | "Sin datos" al arrancar | Como se esperaba (informado por el usuario) |
+| BYE del par, W1 (task 5.7) | cuelga | se cierra la llamada, se detiene la cámara, estado "Peer … finalizó la llamada" | Como se esperaba (informado por el usuario). Logs: `logs/5_client.txt` `[RTCP] Enviando Bye` (00:47:03 UTC); `logs/6_client.txt` `[VideoScreen] Recibido BYE de 2210347253` y `thread camara finalizado` (00:47:04 UTC) |
+| detalle y controles, S3 (task 5.8) | el detalle no llega a los controles; controles OK | ídem | Como se esperaba (informado por el usuario), también al achicar la ventana |
+| vuelta a la lista de usuarios (task 5.9) | por "Finalizar llamada" | por BYE del par | Como se esperaba (informado por el usuario) |
+| `4g-bad`, repetida en VirtualBox (task 5.2; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 5,5 %, 4770 ms, RTT — · Recepción video Sin datos · Recepción audio Mala, 8,2 %, 5498 ms, RTT — | Envío video Mala, 0,0 %, 345 ms, RTT 375 ms · Envío audio Mala, 2,3 %, 3994 ms, RTT — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 3386 ms, RTT — | Medido en VirtualBox, una sola webcam (A sin cámara). "Mala": dentro de lo esperado ("Regular" o "Mala") |
+| `extreme`, repetida en VirtualBox (task 5.3; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 18,4 %, 3273 ms, — · Recepción video Sin datos · Recepción audio Mala, 25,4 %, 4413 ms, — | Envío video Mala, 0,0 %, 345 ms, RTT 424 ms · Envío audio Mala, 16,8 %, 3775 ms, — · Recepción video Sin datos · Recepción audio Mala, 18,0 %, 4540 ms, — | Medido en VirtualBox. "Mala": como se esperaba |
+| `clean`, repetida en VirtualBox (tasks 5.1 y 5.4; aclaración del 2026-10-29) | Envío video Sin datos · Envío audio Mala, 0,0 %, 946 ms, — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 946 ms, — | Envío video Mala, 0,0 %, 345 ms, RTT 2 ms · Envío audio Mala, 0,0 %, 948 ms, — · Recepción video Sin datos · Recepción audio Mala, 0,0 %, 947 ms, — | Medido en VirtualBox. **No cumplido**: "Mala" en vez de "Buena", por el jitter inflado por `advance_timestamp`. Corrige las filas de `clean` y de vuelta a `clean` de arriba |
 
 ### Comparación final (paso 10)
 (se completa al cierre)

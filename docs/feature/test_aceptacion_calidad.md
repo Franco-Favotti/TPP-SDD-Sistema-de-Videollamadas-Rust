@@ -103,17 +103,44 @@ eventos_pendientes: tres CallQuality "Buena" seguidos de uno "Mala"
 
 ### Hito 4 — Integración y prueba manual
 
+**Background**
+```yaml
+lados: alice y bob en memoria (tests/calidad_integracion.rs), cada uno con su mapa de peers, su QualityPanel y su canal de eventos
+                                  # sin sockets, hilos, cámara ni tiempo real
+medio: solo video                 # los slots de audio quedan en "Sin datos", que no empeora el nivel (R1)
+ssrc_alice: 1111
+ssrc_bob: 2222
+rtp: un paquete de video cada 20 ms por lado
+reportes: SR y RR cada 1 s, pasados por to_bytes / from_bytes y procesados con process_rtcp
+retardo: 25 ms en cada sentido
+reloj: simulado, en pasos de 5 ms; el NTP sale del mismo reloj
+limites: los de producción
+```
+
+| #   | Given / When / Then |
+|-----|---------------------|
+| 4.1 | Dada una red sin pérdida, cuando alice y bob intercambian RTP y reportes durante varios ciclos de 1 s, entonces el indicador de los dos llega a "Buena" antes de t = 5 s y sigue en "Buena" a los 5 s, y el RTT del sentido de envío de alice vale 50 ms (± 1 ms). Test: `calidad_4_1_red_limpia_llega_a_buena` |
+| 4.2 | Dada una red que descarta 1 de cada 8 paquetes RTP de alice hacia bob (12,5 %), cuando intercambian RTP y reportes durante varios ciclos de 1 s, entonces la fila "Envío video" del detalle de alice y la fila "Recepción video" del de bob muestran "Mala". Cuando la red vuelve a estar limpia, cada una de esas filas sigue en "Mala" después de dos reportes "Buena" seguidos y pasa a "Buena" con el tercero. Test: `calidad_4_2_perdida_simulada_lleva_a_mala` |
+| 4.3 | Dados alice y bob en "Buena" por una red limpia, cuando bob deja de enviar RTP y reportes y alice sigue con sus ciclos, entonces 4,9 s después del último evento de calidad de alice su indicador conserva "Buena", y a los 5 s muestra "Sin datos". Test: `calidad_4_3_reportes_cortados_sin_datos_a_los_5_s` |
+
+> 4.2 usa 12,5 % y no 10 %: con 90 de 100 recibidos, `fraction_lost` vale 25, que es 9,77 % y da "Regular" (R3, 1.13). Ver el design del change `call-quality-integration` (D4).
+
+**Prueba manual**
+
 - Dos procesos `cliente` reales con el `servidor` local, audio y video activos. Con `./test_network.sh clean` el indicador llega a "Buena" en menos de 5 s.
 - Con `./test_network.sh 4g-bad` (8 % de pérdida, 120 ms de delay) el indicador pasa a "Regular" o "Mala" en ambos clientes. Con `./test_network.sh extreme` pasa a "Mala". Al volver a `clean`, regresa a "Buena" después de 3 reportes. Consignar los valores observados y las limitaciones de la medición (por ejemplo, que en la interfaz loopback el delay se aplica en ambos sentidos).
 - Cortar la red de un cliente (o matar el proceso) durante la llamada: el otro muestra "Sin datos" a los 5 s. Llamada nueva: el indicador arranca en "Sin datos".
 - Al terminar la llamada por "Finalizar llamada" o por un `BYE` del par, la app vuelve a la lista de usuarios (movido desde 3.7 en la revisión del change `call-quality-ui`).
 - El detalle del indicador, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, ni siquiera al achicar la ventana del cliente. Los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) funcionan como antes.
+- Cuando el par cuelga (llega su `BYE`), la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada".
 - `cargo valgrind test --lib` sin errores ni fugas.
 - Análisis final de SonarQube Cloud (versión `0.2.0-call-quality`): Quality Gate aprobado y métricas registradas frente a la línea base.
 
+> Del verify del Hito 3 vienen W1 (los efectos del `BYE` del par, que no se pueden construir en un test) y S3 (la ubicación del detalle respecto de los controles). La vuelta a la lista de usuarios viene de 3.7. Cada ítem tiene su task con checkbox en el grupo 5 del change `call-quality-integration`.
+
 
 ### Criterios globales (Definition of Done de la feature)
-- [ ] Todos los tests de los Hitos 1 a 3 pasan, cada uno con su nombre `calidad_<N>_<M>_...`.
+- [ ] Todos los tests de los Hitos 1 a 4 pasan, cada uno con su nombre `calidad_<N>_<M>_...`.
 - [ ] Ningún test existente se rompe. Resultado igual o mejor que la línea base.
 - [ ] Ningún test de calidad depende de red real, cámara, tiempo real ni archivos de configuración.
 - [ ] Sin cambios en `src/server/servidor.rs`, en `src/server/protocol.rs` ni en el formato de RTCP en el cable.

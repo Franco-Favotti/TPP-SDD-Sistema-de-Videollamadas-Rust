@@ -396,15 +396,16 @@ pub fn rtcp_sender_thread(
         let local_ssrc = rtp_session.ssrc();
         let now = call_start.elapsed();
         // Los bloques se arman sobre el estado real, para guardar la base del intervalo (R8).
-        let reports: Vec<(SocketAddr, Vec<ReceptionReportBlock>, Vec<EngineEvent>)> = {
+        // El RR no depende de las estadísticas locales: se arma con el lock de `peer_state`.
+        let reports: Vec<_> = {
             let mut state = secure_lock(&peer_state);
             state
                 .peers
                 .values_mut()
                 .filter(|p| p.is_active)
                 .map(|peer| {
-                    let (blocks, events) = reception_report(peer, now);
-                    (peer.remote_addr, blocks, events)
+                    let (blocks, rr, events) = rtcp_rr(peer, local_ssrc, now);
+                    (peer.remote_addr, blocks, rr, events)
                 })
                 .collect()
         };
@@ -413,52 +414,22 @@ pub fn rtcp_sender_thread(
             continue;
         }
 
+        // El SR toma los contadores y el NTP con el mismo lock, en el mismo instante (RFC 3550).
+        // El DLSR no: sale de `now`, leído antes de los dos locks, así que no cuenta su espera.
         let stats = secure_lock(&local_stats);
 
-        for (remote_addr, report_blocks, events) in reports {
-            // Los eventos salen después de soltar el lock, como en rtcp_handler_thread.
-            for event in events {
-                let _ = event_tx.send(event);
-            }
-
-            // 1. SIEMPRE enviamos RR
-            if !report_blocks.is_empty() {
-                let rr = RrPacket {
-                    header: RtcpHeader {
-                        version: 2,
-                        padding: false,
-                        report_count: report_blocks.len() as u8,
-                        packet_type: RtcpPacketType::Rr,
-                        length: 0,
-                    },
-                    ssrc: local_ssrc,
-                    reports: report_blocks.clone(),
-                };
-
-                let _ = sender_tx.send((remote_addr, NetworkPacket::Rtcp(RtcpPacket::Rr(rr))));
-            }
-
-            // 2. SOLO enviamos SR si efectivamente somos sender
-            if stats.packets_sent > 0 {
-                let sr = SrPacket {
-                    header: RtcpHeader {
-                        version: 2,
-                        padding: false,
-                        report_count: report_blocks.len() as u8,
-                        packet_type: RtcpPacketType::Sr,
-                        length: 0,
-                    },
-                    ssrc: local_ssrc,
-                    sender_info: RtcpSenderInfo {
-                        ntp_timestamp: now_ntp(),
-                        rtp_timestamp: stats.last_rtp_timestamp,
-                        packet_count: stats.packets_sent,
-                        octet_count: stats.bytes_sent,
-                    },
-                    reports: report_blocks,
-                };
-
-                let _ = sender_tx.send((remote_addr, NetworkPacket::Rtcp(RtcpPacket::Sr(sr))));
+        for (remote_addr, blocks, rr, events) in reports {
+            let sr = rtcp_sr(local_ssrc, blocks, &stats, now_ntp());
+            // Los eventos, después el RR y después el SR.
+            for output in rtcp_outputs(events, rr, sr) {
+                match output {
+                    RtcpOutput::Event(event) => {
+                        let _ = event_tx.send(event);
+                    }
+                    RtcpOutput::Packet(packet) => {
+                        let _ = sender_tx.send((remote_addr, NetworkPacket::Rtcp(packet)));
+                    }
+                }
             }
         }
     }
@@ -640,6 +611,89 @@ pub fn reception_report(
         })
         .collect();
     (blocks, events)
+}
+
+/// Máximo de bloques de un RR o un SR: `report_count` ocupa 5 bits (RFC 3550, 6.4).
+pub const MAX_REPORT_BLOCKS: usize = 31;
+
+/// Cabecera de un RR o un SR con `blocks` (a lo sumo `MAX_REPORT_BLOCKS`). `to_bytes` vuelve a
+/// calcular `report_count` y `length`.
+fn report_header(packet_type: RtcpPacketType, blocks: &[ReceptionReportBlock]) -> RtcpHeader {
+    RtcpHeader {
+        version: 2,
+        padding: false,
+        report_count: blocks.len() as u8,
+        packet_type,
+        length: 0,
+    }
+}
+
+/// Bloques de reporte, RR (si hay bloques) y eventos de calidad de sentido recepción de un peer.
+///
+/// Con más de `MAX_REPORT_BLOCKS` SSRC remotos, los bloques que sobran no se envían.
+pub fn rtcp_rr(
+    peer: &mut PeerInfo,
+    local_ssrc: u32,
+    now: Duration,
+) -> (
+    Vec<ReceptionReportBlock>,
+    Option<RtcpPacket>,
+    Vec<EngineEvent>,
+) {
+    let (mut blocks, events) = reception_report(peer, now);
+    blocks.truncate(MAX_REPORT_BLOCKS);
+    let rr = (!blocks.is_empty()).then(|| {
+        RtcpPacket::Rr(RrPacket {
+            header: report_header(RtcpPacketType::Rr, &blocks),
+            ssrc: local_ssrc,
+            reports: blocks.clone(),
+        })
+    });
+    (blocks, rr, events)
+}
+
+/// SR con los bloques del RR (a lo sumo `MAX_REPORT_BLOCKS`), si somos emisores
+/// (`packets_sent > 0`).
+pub fn rtcp_sr(
+    local_ssrc: u32,
+    mut blocks: Vec<ReceptionReportBlock>,
+    local: &LocalRtcpStats,
+    ntp: u64,
+) -> Option<RtcpPacket> {
+    if local.packets_sent == 0 {
+        return None;
+    }
+    blocks.truncate(MAX_REPORT_BLOCKS);
+    Some(RtcpPacket::Sr(SrPacket {
+        header: report_header(RtcpPacketType::Sr, &blocks),
+        ssrc: local_ssrc,
+        sender_info: RtcpSenderInfo {
+            ntp_timestamp: ntp,
+            rtp_timestamp: local.last_rtp_timestamp,
+            packet_count: local.packets_sent,
+            octet_count: local.bytes_sent,
+        },
+        reports: blocks,
+    }))
+}
+
+/// Lo que `rtcp_sender_thread` envía por un peer: un evento a la UI o un paquete al par.
+pub enum RtcpOutput {
+    Event(EngineEvent),
+    Packet(RtcpPacket),
+}
+
+/// Lo que se envía por un peer, en orden: los eventos, después el RR y después el SR.
+pub fn rtcp_outputs(
+    events: Vec<EngineEvent>,
+    rr: Option<RtcpPacket>,
+    sr: Option<RtcpPacket>,
+) -> Vec<RtcpOutput> {
+    events
+        .into_iter()
+        .map(RtcpOutput::Event)
+        .chain(rr.into_iter().chain(sr).map(RtcpOutput::Packet))
+        .collect()
 }
 
 pub fn rtcp_handler_thread(
@@ -1162,5 +1216,247 @@ mod tests {
         assert_eq!(st[0].cumulative_lost, 3);
         assert_eq!(st[0].highest_seq, 500);
         assert!(cerca(st[0].jitter_ms, 45.0, 1e-6));
+    }
+
+    const NTP_FIJO: u64 = 0xAAAA_BBBB_CCCC_DDDD;
+
+    /// Estadísticas locales de un emisor, con valores fijos.
+    fn emisor() -> LocalRtcpStats {
+        LocalRtcpStats {
+            packets_sent: 500,
+            bytes_sent: 64_000,
+            last_rtp_timestamp: 123_456,
+        }
+    }
+
+    /// Bob con una entrada de video: 100 esperados, 90 recibidos y un SR recibido a los 10 s.
+    fn peers_con_estadisticas_de_bob() -> HashMap<PeerId, PeerInfo> {
+        let mut peers = peers_con_bob();
+        let mut stats = RemoteRtcpStats::new(100, 0, 90_000);
+        stats.highest_seq = 199;
+        stats.packets_received = 90;
+        stats.cumulative_lost = 10;
+        stats.jitter = 4050;
+        stats.last_sr_ntp = LSR_1S;
+        stats.last_sr_at = Duration::from_secs(10);
+        bob(&mut peers).remote_stats.insert(SSRC_BOB, stats);
+        peers
+    }
+
+    fn assert_bloques_iguales(real: &[ReceptionReportBlock], esperado: &[ReceptionReportBlock]) {
+        assert_eq!(real.len(), esperado.len());
+        for (r, e) in real.iter().zip(esperado) {
+            assert_eq!(r.ssrc, e.ssrc);
+            assert_eq!(r.fraction_lost, e.fraction_lost);
+            assert_eq!(r.cumulative_lost, e.cumulative_lost);
+            assert_eq!(r.highest_seq, e.highest_seq);
+            assert_eq!(r.jitter, e.jitter);
+            assert_eq!(r.lsr, e.lsr);
+            assert_eq!(r.dlsr, e.dlsr);
+        }
+    }
+
+    fn assert_cabeceras_iguales(real: &RtcpHeader, esperada: &RtcpHeader) {
+        assert_eq!(real.version, esperada.version);
+        assert_eq!(real.padding, esperada.padding);
+        assert_eq!(real.report_count, esperada.report_count);
+        assert_eq!(real.packet_type, esperada.packet_type);
+        assert_eq!(real.length, esperada.length);
+    }
+
+    #[test]
+    fn rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo() {
+        let mut peers = peers_con_estadisticas_de_bob();
+        let ahora = Duration::from_millis(11_500);
+
+        let (bloques, rr, _) = rtcp_rr(bob(&mut peers), SSRC_VIDEO_LOCAL, ahora);
+        let sr = rtcp_sr(SSRC_VIDEO_LOCAL, bloques, &emisor(), NTP_FIJO);
+
+        // Los paquetes como los armaba `rtcp_sender_thread` antes del refactor.
+        let bloque = ReceptionReportBlock {
+            ssrc: SSRC_BOB,
+            fraction_lost: 25, // 10 perdidos de 100 esperados en el intervalo
+            cumulative_lost: 10,
+            highest_seq: 199,
+            jitter: 4050,
+            lsr: LSR_1S,
+            dlsr: 98_304, // 1,5 s desde el SR, en 1/65536 s
+        };
+        let rr_esperado = RrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 1,
+                packet_type: RtcpPacketType::Rr,
+                length: 0,
+            },
+            ssrc: SSRC_VIDEO_LOCAL,
+            reports: vec![bloque.clone()],
+        };
+        let sr_esperado = SrPacket {
+            header: RtcpHeader {
+                version: 2,
+                padding: false,
+                report_count: 1,
+                packet_type: RtcpPacketType::Sr,
+                length: 0,
+            },
+            ssrc: SSRC_VIDEO_LOCAL,
+            sender_info: RtcpSenderInfo {
+                ntp_timestamp: NTP_FIJO,
+                rtp_timestamp: 123_456,
+                packet_count: 500,
+                octet_count: 64_000,
+            },
+            reports: vec![bloque],
+        };
+
+        let Some(RtcpPacket::Rr(rr)) = rr else {
+            panic!("rtcp_rr tiene que armar un RR");
+        };
+        assert_cabeceras_iguales(&rr.header, &rr_esperado.header);
+        assert_eq!(rr.ssrc, rr_esperado.ssrc);
+        assert_bloques_iguales(&rr.reports, &rr_esperado.reports);
+        assert_eq!(rr.to_bytes(), rr_esperado.to_bytes());
+
+        let Some(RtcpPacket::Sr(sr)) = sr else {
+            panic!("rtcp_sr tiene que armar un SR");
+        };
+        assert_cabeceras_iguales(&sr.header, &sr_esperado.header);
+        assert_eq!(sr.ssrc, sr_esperado.ssrc);
+        assert_eq!(
+            sr.sender_info.ntp_timestamp,
+            sr_esperado.sender_info.ntp_timestamp
+        );
+        assert_eq!(
+            sr.sender_info.rtp_timestamp,
+            sr_esperado.sender_info.rtp_timestamp
+        );
+        assert_eq!(
+            sr.sender_info.packet_count,
+            sr_esperado.sender_info.packet_count
+        );
+        assert_eq!(
+            sr.sender_info.octet_count,
+            sr_esperado.sender_info.octet_count
+        );
+        assert_bloques_iguales(&sr.reports, &sr_esperado.reports);
+        assert_eq!(sr.to_bytes(), sr_esperado.to_bytes());
+    }
+
+    #[test]
+    fn rtcp_sr_solo_envio_arma_sr_con_report_count_0() {
+        let mut peers = peers_con_bob();
+
+        let (bloques, rr, eventos) = rtcp_rr(bob(&mut peers), SSRC_VIDEO_LOCAL, ctx().now);
+        let sr = rtcp_sr(SSRC_VIDEO_LOCAL, bloques, &emisor(), NTP_FIJO);
+
+        assert!(rr.is_none());
+        assert!(eventos.is_empty());
+        let Some(RtcpPacket::Sr(sr)) = sr else {
+            panic!("rtcp_sr tiene que armar un SR");
+        };
+        assert_eq!(sr.header.report_count, 0);
+        assert!(sr.reports.is_empty());
+        assert_eq!(sr.ssrc, SSRC_VIDEO_LOCAL);
+    }
+
+    #[test]
+    fn rtcp_sr_sin_envio_no_arma_sr() {
+        let mut peers = peers_con_estadisticas_de_bob();
+
+        let (bloques, rr, _) = rtcp_rr(bob(&mut peers), SSRC_VIDEO_LOCAL, ctx().now);
+        let sr = rtcp_sr(
+            SSRC_VIDEO_LOCAL,
+            bloques,
+            &LocalRtcpStats::default(),
+            NTP_FIJO,
+        );
+
+        assert!(matches!(rr, Some(RtcpPacket::Rr(_))));
+        assert!(sr.is_none());
+    }
+
+    #[test]
+    fn rtcp_rr_devuelve_los_eventos_de_recepcion() {
+        let mut peers = peers_con_estadisticas_de_bob();
+
+        let (_, _, eventos) = rtcp_rr(bob(&mut peers), SSRC_VIDEO_LOCAL, ctx().now);
+
+        let q = calidad(&eventos);
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].direction, QualityDirection::Recepcion);
+        assert_eq!(q[0].media, RtcpMediaKind::Video);
+    }
+
+    #[test]
+    fn rtcp_outputs_ordena_eventos_rr_y_sr() {
+        let mut peers = peers_con_estadisticas_de_bob();
+        let (bloques, rr, _) = rtcp_rr(bob(&mut peers), SSRC_VIDEO_LOCAL, ctx().now);
+        let sr = rtcp_sr(SSRC_VIDEO_LOCAL, bloques.clone(), &emisor(), NTP_FIJO);
+        let eventos = vec![EngineEvent::Bye(1), EngineEvent::Bye(2)];
+
+        let salidas = rtcp_outputs(eventos, rr, sr);
+
+        assert_eq!(salidas.len(), 4);
+        assert!(matches!(salidas[0], RtcpOutput::Event(EngineEvent::Bye(1))));
+        assert!(matches!(salidas[1], RtcpOutput::Event(EngineEvent::Bye(2))));
+        assert!(matches!(salidas[2], RtcpOutput::Packet(RtcpPacket::Rr(_))));
+        assert!(matches!(salidas[3], RtcpOutput::Packet(RtcpPacket::Sr(_))));
+
+        // Sin RR (sin bloques): los eventos y después el SR.
+        let sr = rtcp_sr(SSRC_VIDEO_LOCAL, Vec::new(), &emisor(), NTP_FIJO);
+        let salidas = rtcp_outputs(vec![EngineEvent::Bye(3)], None, sr);
+
+        assert_eq!(salidas.len(), 2);
+        assert!(matches!(salidas[0], RtcpOutput::Event(EngineEvent::Bye(3))));
+        assert!(matches!(salidas[1], RtcpOutput::Packet(RtcpPacket::Sr(_))));
+    }
+
+    /// `report_count` y `length` del cable, leídos de los bytes.
+    fn cabecera_en_bytes(bytes: &[u8]) -> (u8, usize) {
+        let length = usize::from(u16::from_be_bytes([bytes[2], bytes[3]]));
+        (bytes[0] & 0x1F, length)
+    }
+
+    #[test]
+    fn rtcp_rr_y_rtcp_sr_con_40_ssrc_arman_31_bloques() {
+        let mut peers = peers_con_bob();
+        for ssrc in 5000..5040 {
+            bob(&mut peers)
+                .remote_stats
+                .insert(ssrc, RemoteRtcpStats::new(100, 0, 90_000));
+        }
+
+        let (bloques, rr, _) = rtcp_rr(bob(&mut peers), SSRC_VIDEO_LOCAL, ctx().now);
+        assert_eq!(bloques.len(), MAX_REPORT_BLOCKS);
+        let Some(RtcpPacket::Rr(rr)) = rr else {
+            panic!("rtcp_rr tiene que armar un RR");
+        };
+        assert_eq!(usize::from(rr.header.report_count), rr.reports.len());
+        assert_eq!(rr.reports.len(), MAX_REPORT_BLOCKS);
+        let bytes = rr.to_bytes();
+        assert_eq!(bytes.len(), 8 + 24 * MAX_REPORT_BLOCKS);
+        assert_eq!(cabecera_en_bytes(&bytes), (31, bytes.len() / 4 - 1));
+        assert_eq!(
+            RrPacket::from_bytes(&bytes).reports.len(),
+            MAX_REPORT_BLOCKS
+        );
+
+        // rtcp_sr también pone el tope si recibe los 40 bloques.
+        let (todos, _) = reception_report(bob(&mut peers), ctx().now);
+        assert_eq!(todos.len(), 40);
+        let Some(RtcpPacket::Sr(sr)) = rtcp_sr(SSRC_VIDEO_LOCAL, todos, &emisor(), NTP_FIJO) else {
+            panic!("rtcp_sr tiene que armar un SR");
+        };
+        assert_eq!(usize::from(sr.header.report_count), sr.reports.len());
+        assert_eq!(sr.reports.len(), MAX_REPORT_BLOCKS);
+        let bytes = sr.to_bytes();
+        assert_eq!(bytes.len(), 28 + 24 * MAX_REPORT_BLOCKS);
+        assert_eq!(cabecera_en_bytes(&bytes), (31, bytes.len() / 4 - 1));
+        assert_eq!(
+            SrPacket::from_bytes(&bytes).reports.len(),
+            MAX_REPORT_BLOCKS
+        );
     }
 }

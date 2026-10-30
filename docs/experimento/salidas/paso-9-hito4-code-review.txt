@@ -1,0 +1,96 @@
+# Hito 4 — hallazgos del code review: verificación (2026-10-29)
+Base: HEAD 72fde85 + cambios sin commitear del grupo 6.
+
+## cargo test
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-14d69bc05b24bcfe)
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+     Running unittests src/main.rs (target/debug/deps/cliente-61878af6dadc4477)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main_servidor.rs (target/debug/deps/servidor-eed46e0326baf167)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/calidad_integracion.rs (target/debug/deps/calidad_integracion-7a6dbb4b1cd82cb2)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+## cargo clippy --all-targets (exit 0)
+warning: you seem to want to iterate on a map's values
+   --> src/client/call/video_jitter_buffer.rs:268:24
+warning: consider using `sort_by_key`
+   --> src/client/ice/agent.rs:103:9
+warning: `room_rtc` (lib) generated 2 warnings (run `cargo clippy --fix --lib -p room_rtc -- ` to apply 1 suggestion)
+warning: `room_rtc` (lib test) generated 2 warnings (2 duplicates)
+
+## cargo fmt --all -- --check: exit 0
+
+## cargo valgrind test --lib, corrida 1 (exit 1)
+failures:
+
+---- client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread stdout ----
+
+thread 'client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread' (60977) panicked at src/client/threads/audio_threads.rs:534:68:
+called `Result::unwrap()` on an `Err` value: Timeout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- client::server_listener::server_listener_tests::test_server_listener stdout ----
+
+thread 'client::server_listener::server_listener_tests::test_server_listener' (60925) panicked at src/client/server_listener.rs:144:70:
+called `Result::unwrap()` on an `Err` value: Timeout
+
+
+failures:
+    client::server_listener::server_listener_tests::test_server_listener
+    client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread
+
+test result: FAILED. 165 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 39.84s
+
+
+## corrida 2 (exit 1)
+test client::server_listener::server_listener_tests::test_server_listener ... FAILED
+test result: FAILED. 166 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 40.30s
+
+## corrida 3: los dos tests solos (exit 0)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 165 filtered out; finished in 11.09s
+## corrida 3: lib completa (exit 1)
+test client::server_listener::server_listener_tests::test_server_listener ... FAILED
+test result: FAILED. 166 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 40.50s
+
+## worktree limpio de HEAD 72fde85 (sin el grupo 6)
+test result: ok. 165 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.00s
+con los logs/ del repo:
+test result: ok. 165 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.90s
+
+## worktree con el diff del grupo 6
+corrida 1 (exit 0):
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.88s
+corrida 2 (exit 127):
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.80s
+
+       Error leaked 304 B in 1 block
+        Info stack trace (user code at the bottom)
+             at calloc
+             at calloc (rtld-malloc.h:44)
+             at allocate_dtv (dl-tls.c:370)
+             at _dl_allocate_tls (dl-tls.c:629)
+             at allocate_stack (allocatestack.c:429)
+             at pthread_create@@GLIBC_2.34 (pthread_create.c:655)
+             at <std::sys::thread::unix::Thread>::new (unix.rs:98)
+             at std::thread::lifecycle::spawn_unchecked::<<room_rtc::logger::Logger>::new::{closure#0}, ()> (lifecycle.rs:116)
+             at <std::thread::builder::Builder>::spawn_unchecked::<<room_rtc::logger::Logger>::new::{closure#0}, ()> (builder.rs:261)
+             at spawn<room_rtc::logger::{impl#0}::new::{closure_env#0}, ()> (builder.rs:191)
+             at std::thread::functions::spawn::<<room_rtc::logger::Logger>::new::{closure#0}, ()> (functions.rs:131)
+             at <room_rtc::logger::Logger>::new (logger.rs:62)
+             at room_rtc::client::stun::stun_tests::test_is_valid_binding_response (stun.rs:142)
+             at room_rtc::client::stun::stun_tests::test_is_valid_binding_response::{closure#0} (stun.rs:141)
+             at <room_rtc::client::stun::stun_tests::test_is_valid_binding_response::{closure#0} as core::ops::function::FnOnce<()>>::call_once (function.rs:250)
+             at call_once<fn() -> core::result::Result<(), alloc::string::String>, ()> (function.rs:250)
+             at test::__rust_begin_short_backtrace::<core::result::Result<(), alloc::string::String>, fn() -> core::result::Result<(), alloc::string::String>> (lib.rs:724)
+     Summary Leaked 304 B total (0 other errors)
+
+## repo, corrida final (exit 0, sin reportes de errores ni fugas)
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.71s
+
+## cargo valgrind test --test calidad_integracion (exit 0, sin reportes)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.03s
+
+## openspec validate call-quality-integration --strict
+Change 'call-quality-integration' is valid
