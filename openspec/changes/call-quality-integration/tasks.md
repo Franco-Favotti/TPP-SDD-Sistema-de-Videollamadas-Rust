@@ -33,11 +33,11 @@
 
 ## 3. Documentación
 
-- [ ] 3.1 Agregar al `README.md` la sección "Indicador de calidad de la llamada" (D6): los 4 estados con color y condición, el detalle al pulsar, las 8 claves `quality_*` con sus valores por defecto (que coincidan con `config/client.config` y las constantes `QUALITY_*`) y cómo probarlo. Verificar que `cargo test calidad_` corre como está escrito.
-- [ ] 3.2 Crear `docs/calidad_llamada.md` según D6, con el diagrama ASCII del flujo, el redondeo del 10 % (D4: 25 → 9,77 % → "Regular"), la limitación de loopback y la de solo video en la integración (los slots de audio quedan en "Sin datos"). Verificar que cada nombre de función o archivo que cita existe (`grep -n`).
-- [ ] 3.3 Agregar a `docs/Interfaz_UI.md`, en la sección de `video_screen.rs`, el párrafo sobre el indicador y su detalle (D6). Verificar que no queda en el archivo ninguna mención a la ventana de estadísticas crudas como algo vigente.
-- [ ] 3.4 Agregar a la prueba manual del Hito 4 en `docs/feature/test_aceptacion_calidad.md`, explícitamente: W1 (al recibir un BYE del par, la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada"), S3 (el detalle no llega a la fila de controles, ni al achicar la ventana) y la vuelta a la lista de usuarios. Verificar que los ítems de la prueba manual existentes siguen sin cambios de sentido.
-- [ ] 3.5 En "Criterios globales" de `docs/feature/test_aceptacion_calidad.md`, cambiar "Todos los tests de los Hitos 1 a 3 pasan" por "Todos los tests de los Hitos 1 a 4 pasan". Verificar con `grep -n "Hitos 1 a" docs/feature/test_aceptacion_calidad.md`.
+- [x] 3.1 Agregar al `README.md` la sección "Indicador de calidad de la llamada" (D6): los 4 estados con color y condición, el detalle al pulsar, las 8 claves `quality_*` con sus valores por defecto (que coincidan con `config/client.config` y las constantes `QUALITY_*`) y cómo probarlo. Verificar que `cargo test calidad_` corre como está escrito.
+- [x] 3.2 Crear `docs/calidad_llamada.md` según D6, con el diagrama ASCII del flujo, el redondeo del 10 % (D4: 25 → 9,77 % → "Regular"), la limitación de loopback y la de solo video en la integración (los slots de audio quedan en "Sin datos"). Verificar que cada nombre de función o archivo que cita existe (`grep -n`).
+- [x] 3.3 Agregar a `docs/Interfaz_UI.md`, en la sección de `video_screen.rs`, el párrafo sobre el indicador y su detalle (D6). Verificar que no queda en el archivo ninguna mención a la ventana de estadísticas crudas como algo vigente.
+- [x] 3.4 Agregar a la prueba manual del Hito 4 en `docs/feature/test_aceptacion_calidad.md`, explícitamente: W1 (al recibir un BYE del par, la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada"), S3 (el detalle no llega a la fila de controles, ni al achicar la ventana) y la vuelta a la lista de usuarios. Verificar que los ítems de la prueba manual existentes siguen sin cambios de sentido.
+- [x] 3.5 En "Criterios globales" de `docs/feature/test_aceptacion_calidad.md`, cambiar "Todos los tests de los Hitos 1 a 3 pasan" por "Todos los tests de los Hitos 1 a 4 pasan". Verificar con `grep -n "Hitos 1 a" docs/feature/test_aceptacion_calidad.md`.
 
 ## 4. Verificación del hito
 

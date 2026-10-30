@@ -132,12 +132,15 @@ limites: los de producción
 - Cortar la red de un cliente (o matar el proceso) durante la llamada: el otro muestra "Sin datos" a los 5 s. Llamada nueva: el indicador arranca en "Sin datos".
 - Al terminar la llamada por "Finalizar llamada" o por un `BYE` del par, la app vuelve a la lista de usuarios (movido desde 3.7 en la revisión del change `call-quality-ui`).
 - El detalle del indicador, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, ni siquiera al achicar la ventana del cliente. Los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) funcionan como antes.
+- Cuando el par cuelga (llega su `BYE`), la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada".
 - `cargo valgrind test --lib` sin errores ni fugas.
 - Análisis final de SonarQube Cloud (versión `0.2.0-call-quality`): Quality Gate aprobado y métricas registradas frente a la línea base.
 
+> Del verify del Hito 3 vienen W1 (los efectos del `BYE` del par, que no se pueden construir en un test) y S3 (la ubicación del detalle respecto de los controles). La vuelta a la lista de usuarios viene de 3.7. Cada ítem tiene su task con checkbox en el grupo 5 del change `call-quality-integration`.
+
 
 ### Criterios globales (Definition of Done de la feature)
-- [ ] Todos los tests de los Hitos 1 a 3 pasan, cada uno con su nombre `calidad_<N>_<M>_...`.
+- [ ] Todos los tests de los Hitos 1 a 4 pasan, cada uno con su nombre `calidad_<N>_<M>_...`.
 - [ ] Ningún test existente se rompe. Resultado igual o mejor que la línea base.
 - [ ] Ningún test de calidad depende de red real, cámara, tiempo real ni archivos de configuración.
 - [ ] Sin cambios en `src/server/servidor.rs`, en `src/server/protocol.rs` ni en el formato de RTCP en el cable.
