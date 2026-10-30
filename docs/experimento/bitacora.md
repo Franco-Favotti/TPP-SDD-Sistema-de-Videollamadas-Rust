@@ -6049,6 +6049,115 @@
   (este commit; incluye también la entrada "Hito 4, correcciones del code
   review").
 
+### 2026-10-29 · Paso 9 · Hito 4, cierre del hito
+- Pedido: archivar `call-quality-integration`, validar las specs
+  principales, cerrar el Hito 4 en la bitácora con todas sus etapas y
+  registrar el Hito 5 como trabajo futuro.
+- Prompt o spec: los puntos 5 y 6 del prompt de la entrada anterior
+  ("Hito 4, alcance y valgrind tras el code review"). Spec:
+  `openspec/changes/archive/2026-10-29-call-quality-integration/`
+  (archivada, con las 32 tasks tildadas), sincronizada en
+  `openspec/specs/call-quality/spec.md`: un requisito ADDED, "Calidad de
+  punta a punta entre dos clientes" (los dos clientes intercambian RTP, SR
+  y RR cada 1 s; el indicador combina envío, con RTT, y recepción; los
+  reportes se serializan y se parsean; el reloj se inyecta), con los
+  escenarios `calidad_4_1` a `calidad_4_3`.
+- Resultado:
+  - **Archive (`/opsx:archive call-quality-integration`).**
+    - `openspec status` → 4 artefactos `done`. `openspec list --json` →
+      `completedTasks: 32`, `totalTasks: 32`.
+    - La delta tenía un solo requisito ADDED, que no estaba en la spec
+      principal. Claude sincronizó sin preguntar (opción recomendada; el
+      Definition of Done pide la spec archivada): agregó el bloque al final
+      de `## Requirements` con `sed`, sin transcribirlo. `diff` contra la
+      delta → idéntico. `git diff --numstat` → +30 / −0. `call-quality`
+      pasa de 20 a 21 requisitos. Sin encabezados de delta; título y
+      `## Purpose` sin cambios.
+    - El change se movió a
+      `openspec/changes/archive/2026-10-29-call-quality-integration/`.
+    - `openspec validate --specs --strict` → `✓ spec/call-quality`,
+      `✓ spec/rtcp-statistics`, `Totals: 2 passed, 0 failed (2 items)`,
+      exit 0. `openspec list` → `No active changes found.` En `archive/`
+      hay 4 changes: `2026-10-26-call-quality-model`,
+      `2026-10-26-call-quality-rtcp`, `2026-10-28-call-quality-ui` y
+      `2026-10-29-call-quality-integration`.
+    - Commit: `9b1cfff docs: archiva call-quality-integration` (23:54:23).
+  - **Etapas del hito y sus commits.** El commit de cada entrada sale de
+    `git log -S "<título>" -- docs/experimento/bitacora.md`, y las horas,
+    de `git log --date=format:%H:%M:%S`. Las entradas originales no se
+    modifican.
+
+    | Etapa (entrada) | Commit del trabajo | Commit de la entrada |
+    |---|---|---|
+    | Apertura del Hito 4 | — (sin código) | `2d5b5a0` (20:21:03) |
+    | Explore | — | `84bf0f8` (20:45:02) |
+    | Proponer | `9ccecb7` (20:45:02) | `84bf0f8` |
+    | Revisar y `/opsx:update` | `9ccecb7` (el change entró revisado) | `84bf0f8` |
+    | Tests en rojo (1.1 a 1.5) | `f8092cd` (20:56:58) | `f8092cd` |
+    | Implementar (2.1 a 2.3) | `31e42db` (21:12:49) | `31e42db` |
+    | Documentación (3.1 a 3.5) | `1277275` (21:18:52) | `f0d5638` (22:17:31) |
+    | Prueba manual (5.1 a 5.9) | `f0d5638` | `f0d5638` |
+    | Prueba manual con valores (VirtualBox) y limitaciones | `1e156e2` (22:57:04) | `1e156e2` |
+    | Cambio de plan: Hito 5 propuesto | — | `1e156e2` |
+    | Verificar (4.1 a 4.3) | `1e156e2` | `1e156e2` |
+    | Verificar: `/opsx:verify` | — | `72fde85` (23:01:09) |
+    | Correcciones del code review (grupo 6) | `65c50a6` (23:47:03) | `2754697` (23:53:14) |
+    | Alcance y valgrind tras el code review | `2754697` | `2754697` |
+    | Archive | `9b1cfff` (23:54:23) | esta entrada |
+    | Cierre del hito | — | `docs: bitácora del hito 4` (este commit) |
+
+  - **Estado final del hito**:
+    - Tests: lib `167 passed; 0 failed` (160 del Hito 3 + 5 de soporte de
+      la 2.1 + 2 de soporte del grupo 6) y `calidad_integracion`
+      `3 passed`.
+    - `cargo test calidad_ -- --list` → 37 nombres (14 + 9 + 11 + 3), todos
+      con el patrón.
+    - Clippy: los 2 avisos de la línea base. `cargo fmt`: exit 0.
+    - `src/server/`: sin cambios desde `v0.1.0-baseline`. Código de
+      producción cambiado en el hito: solo `src/client/thread.rs`.
+      `src/client/rtcp/packet.rs` y `src/logger.rs` suman solo código de
+      tests (task 4.2 revisada). `git diff --shortstat 05315df HEAD` → 20
+      archivos, +3240 / −48.
+    - `cargo valgrind test --lib`: `167 passed`, sin errores ni fugas, en
+      la cuarta corrida después de fallas intermitentes en tests que ya
+      existían (entrada anterior). `cargo valgrind test --test
+      calidad_integracion`: `3 passed`, sin reportes.
+    - Specs: 2 passed. Change archivado y sin changes activos.
+    - Inicio del hito: 20:21:47 (explore, entrada "Hito 4, proponer").
+      Último commit de trabajo: `9b1cfff`, a las 23:54:23.
+  - **Prueba manual**: con la red limpia el indicador no llega a "Buena"
+    en la app real (tasks 5.1 y 5.4 "no cumplido"). Las causas son las dos
+    limitaciones de abajo, documentadas en `docs/calidad_llamada.md`. Los
+    criterios automatizados 4.1 a 4.3 pasan.
+  - **Trabajo futuro (propuesto, no planificado): Hito 5.** No tiene change
+    de OpenSpec, fecha ni prioridad asignadas. Detalle y evidencia en la
+    entrada "Cambio de plan: Hito 5 propuesto".
+    - **Objetivo a: corregir `advance_timestamp`.**
+      `RtpSession::advance_timestamp` recibe ticks en lugar de
+      milisegundos, y el timestamp RTP avanza ×90 en video y ×48 en audio.
+      Por eso el jitter con la red limpia queda en 946 a 948 ms en audio y
+      el indicador muestra "Mala". Cambia el RTP en el cable, así que
+      necesita su propio change (R13 y la regla 3 de `CLAUDE.md`).
+    - **Objetivo b: diagnosticar por qué el receptor deja de contar el
+      RTP de video del par.** En la VM, el bloque de video de los RR del
+      cliente A quedó fijo en 0,0 % / 345 ms en todos los perfiles, y su
+      Recepción video en "Sin datos". La causa no se identificó. Primero
+      instrumentación (contadores por SSRC remoto, o un test con la cámara
+      del par apagada) y después la corrección con su test.
+- Intervenciones: el usuario pidió registrar el Hito 5 como "Trabajo futuro
+  (propuesto, no planificado)" con los objetivos a y b. Claude sincronizó
+  la spec sin preguntar.
+- Commit / PR: `65c50a6` (code review), `2754697` (alcance), `9b1cfff`
+  (archive) y `docs: bitácora del hito 4` (esta entrada). La rama
+  `feat/calidad-h4-integracion` no está publicada
+  (`git ls-remote --heads origin feat/calidad-h4-integracion` sale vacío).
+  El push y el PR hacia `feat/indicador_calidad` siguen pendientes.
+- Pendientes del hito:
+  - Push y PR hacia `feat/indicador_calidad`.
+  - SonarQube Cloud del PR (columna "Hito 4" de la tabla de Sonar).
+  - La fila "Hito 4" de "Costo por hito" (sesiones, tiempo, costo, tokens y
+    líneas +/−, que salen del PR).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
