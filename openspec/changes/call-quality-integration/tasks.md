@@ -56,15 +56,15 @@
 
 Dos procesos `cliente` reales con el `servidor` local, audio y video activos. La hace el usuario; cada task se tilda con los valores observados cargados en la tabla "Prueba manual (paso 9)" de la bitácora y, para los perfiles de red, en `docs/calidad_llamada.md`.
 
-- [ ] 5.1 `./test_network.sh clean`: el indicador llega a "Buena" en menos de 5 s en los dos clientes.
-- [ ] 5.2 `./test_network.sh 4g-bad`: el indicador pasa a "Regular" o "Mala" en los dos clientes. Anotar pérdida, jitter y RTT del detalle.
-- [ ] 5.3 `./test_network.sh extreme`: el indicador pasa a "Mala". Anotar los valores del detalle.
-- [ ] 5.4 Volver a `./test_network.sh clean`: el indicador regresa a "Buena" después de 3 reportes.
-- [ ] 5.5 Cerrar un cliente sin colgar (matar el proceso o cortar su red) durante la llamada: el otro muestra "Sin datos" a los 5 s.
-- [ ] 5.6 Llamada nueva después de la 5.5: el indicador arranca en "Sin datos".
-- [ ] 5.7 W1: cuando el par cuelga (BYE), la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada".
-- [ ] 5.8 S3: el detalle, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, ni siquiera al achicar la ventana del cliente. Los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) funcionan como antes.
-- [ ] 5.9 Al terminar la llamada por "Finalizar llamada" y por un BYE del par, la app vuelve a la lista de usuarios.
+- [x] 5.1 `./test_network.sh clean`: el indicador llega a "Buena" en menos de 5 s en los dos clientes.
+- [x] 5.2 `./test_network.sh 4g-bad`: el indicador pasa a "Regular" o "Mala" en los dos clientes. Anotar pérdida, jitter y RTT del detalle.
+- [x] 5.3 `./test_network.sh extreme`: el indicador pasa a "Mala". Anotar los valores del detalle.
+- [x] 5.4 Volver a `./test_network.sh clean`: el indicador regresa a "Buena" después de 3 reportes.
+- [x] 5.5 Cerrar un cliente sin colgar (matar el proceso o cortar su red) durante la llamada: el otro muestra "Sin datos" a los 5 s.
+- [x] 5.6 Llamada nueva después de la 5.5: el indicador arranca en "Sin datos".
+- [x] 5.7 W1: cuando el par cuelga (BYE), la llamada se cierra, se detiene la cámara y el estado dice "Peer … finalizó la llamada".
+- [x] 5.8 S3: el detalle, anclado abajo a la izquierda, sin redimensionar y con altura máxima, no llega a la fila de controles, ni siquiera al achicar la ventana del cliente. Los controles (Cámara ON/OFF, mute, enviar archivo, Finalizar llamada) funcionan como antes.
+- [x] 5.9 Al terminar la llamada por "Finalizar llamada" y por un BYE del par, la app vuelve a la lista de usuarios.
 
 ## Workflow follow-up
 

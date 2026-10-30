@@ -75,17 +75,26 @@ Los umbrales, la histéresis y el tiempo sin datos se leen de `config/client.con
 ## Limitaciones de la medición
 
 - **Loopback.** `test_network.sh` aplica `tc netem` sobre la interfaz `lo`. Con los dos clientes en la misma máquina, todos sus paquetes pasan por `lo` en los dos sentidos, así que el delay, la pérdida y el jitter configurados afectan a ida y vuelta, y a los dos clientes por igual. Por ejemplo, el RTT medido es del orden del doble del delay del perfil.
+  - Esto vale aunque los clientes se conecten por la IP de la LAN y no por `127.0.0.1`. En la prueba manual se conectaron por `192.168.0.15`, y Linux enruta las direcciones propias por `lo` (`ip route get 192.168.0.15` → `local 192.168.0.15 dev lo`). Por eso `netem` sobre `lo` sí afectó la llamada.
+  - Como los dos sentidos se degradan a la vez, la prueba no distingue un problema de envío de uno de recepción. Eso queda para una prueba en dos máquinas, con `INTERFACE=wlan0` o `eth0`.
 - **El test de integración es solo de video.** `tests/calidad_integracion.rs` simula alice y bob en memoria intercambiando RTP de video y reportes RTCP. Los slots de audio quedan en "Sin datos" en ese test (no empeoran el nivel); el audio lo cubren los tests de unidad (`calidad_2_9`) y los de la interfaz.
 - **El test de integración prueba el armado puro, no el hilo.** El arnés llama a `rtcp_rr`, `rtcp_sr` y `rtcp_outputs` como lo hace `rtcp_sender_thread`; el hilo en sí (locks, filtro `is_active`, envío por los canales) no se ejecuta en los tests.
 - **El RTT depende del video.** El SR sale con el SSRC de video, y el par solo guarda su LSR si ya tiene estadísticas de recepción de ese SSRC (es decir, si recibió video). Si un cliente no envía video, el par no guarda el LSR y el RTT de envío de ese cliente queda "sin dato". Por el mismo motivo, las filas de audio del detalle muestran "RTT —".
 
 ## Valores observados en la prueba manual
 
-Se completa en la prueba manual del Hito 4 (tasks 5.1 a 5.4 del change `call-quality-integration`).
+Prueba manual del Hito 4 (tasks 5.1 a 5.4 del change `call-quality-integration`), el 2026-10-29, con dos clientes y el servidor en la misma máquina. En los dos clientes el indicador se comportó como se esperaba. Los valores numéricos del detalle no se registraron.
 
 | Perfil | Pérdida | Jitter | RTT | Indicador |
 | --- | --- | --- | --- | --- |
-| `clean` | pendiente | pendiente | pendiente | pendiente |
-| `4g-bad` | pendiente | pendiente | pendiente | pendiente |
-| `extreme` | pendiente | pendiente | pendiente | pendiente |
-| vuelta a `clean` | pendiente | pendiente | pendiente | pendiente |
+| `clean` | no registrada | no registrado | no registrado | "Buena" en menos de 5 s |
+| `4g-bad` (8 %, 120 ms) | no registrada | no registrado | no registrado | "Regular" o "Mala", como se esperaba (no se anotó cuál) |
+| `extreme` (20 %, 200 ms) | no registrada | no registrado | no registrado | "Mala" |
+| vuelta a `clean` | no registrada | no registrado | no registrado | "Buena" después de 3 reportes |
+
+También salieron como se esperaba:
+- Un cliente cerrado sin colgar: el otro pasa a "Sin datos" a los 5 s.
+- La llamada nueva arranca en "Sin datos".
+- El BYE del par cierra la llamada y detiene la cámara (en los logs: `[VideoScreen] Recibido BYE` y `thread camara finalizado`).
+- El detalle no llega a los controles, que funcionan como antes.
+- La app vuelve a la lista de usuarios.

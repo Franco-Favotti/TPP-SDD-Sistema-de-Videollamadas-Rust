@@ -5412,6 +5412,176 @@
 - Commit / PR: `feat: armado puro de RTCP y tests de integración (hito 4)`
   (este commit, en `feat/calidad-h4-integracion`; sin push).
 
+### 2026-10-29 · Paso 9 · Hito 4, documentación (tasks 3.1 a 3.5)
+- Pedido: el punto 4 del segundo prompt de la entrada anterior: sección
+  del README, `docs/calidad_llamada.md`, el párrafo de
+  `docs/Interfaz_UI.md` y "Hitos 1 a 4" en los Criterios globales, con las
+  tasks tildadas y el commit.
+- Prompt o spec: el segundo prompt de la entrada anterior (punto 4). Esta
+  entrada la disparó un mensaje en el que el usuario pegó, sin instrucción
+  adicional, el resumen que Claude había dado de la etapa; Claude lo tomó
+  como pedido de resolver el primer pendiente de ese resumen (esta
+  entrada). Ese mensaje, textual:
+  ```
+  El único renglón que cambió es "Hitos 1 a 3", que pasa a "Hitos 1 a 4"; lo demás son agregados. Tildo las tasks 3.1 a 3.5 y commiteo.
+
+    Ran 1 shell command
+
+  Hice los cuatro puntos: el grupo 3 quedó completo, con 13 de 25 tasks tildadas, en dos commits y sin push.
+
+  1277275 docs: documentación del indicador de calidad (hito 4)
+  31e42db feat: armado puro de RTCP y tests de integración (hito 4)
+  f8092cd test: tests de integración del hito 4 (en rojo)
+  84bf0f8 docs: bitácora explore, propuesta y revisión del hito 4
+
+  1. .claude/fase-roja. Ya estaba borrado desde la task 2.3; lo confirmé con ls.
+
+  2. Bitácora. Agregué la entrada Paso 9 · Hito 4, implementar (tasks 2.1 a 2.3), con los dos prompts textuales y todo lo que pediste:
+  - El diff de rtcp_sender_thread y lo que confirmé: los locks, el NTP leído junto con los contadores, el filtro is_active, el continue y el orden de envío.
+  - Que now_ntp() ahora se llama una vez por cada peer.
+  - El comentario corregido.
+  - El aviso unnecessary_lazy_evaluations, que resolví con un if en lugar de #[allow].
+  - Que los calidad_4_ pasaron ya en la 2.1, porque prueban las funciones puras y no el hilo.
+
+  3. Commit 31e42db. test_credentials.csv no tenía cambios.
+
+  4. Documentación (commit 1277275):
+  - 3.1, README. Sección "Indicador de calidad de la llamada": tabla de estados con colores y umbrales, la combinación como el peor nivel, la histéresis, el detalle al hacer clic, una tabla con las 8 claves quality_* y su valor por defecto, qué pasa si una clave es inválida y cómo probarlo. Corrí cargo test calidad_ tal como está escrito: 34 tests en la lib y 3 de integración.
+  - 3.2, docs/calidad_llamada.md (nuevo). Tiene:
+    - el diagrama del flujo;
+    - los sentidos de envío y recepción, y por qué el RTT solo existe en el de envío;
+    - de dónde sale cada métrica;
+    - el redondeo del 10 % (25 → 9,77 % → "Regular");
+    - la histéresis y "Sin datos";
+    - las limitaciones: loopback, integración solo con video, el test prueba el armado puro y no el hilo, y el RTT depende del video;
+    - una tabla de valores observados, en "pendiente" hasta la prueba manual.
+
+    Comprobé con grep que cada función o archivo que menciona existe.
+  - 3.3, docs/Interfaz_UI.md. Agregué la subsección "Indicador de calidad" dentro de video_screen.rs. El archivo no hablaba de la ventana de estadísticas crudas, así que no había nada que sacar.
+  - 3.4. La prueba manual ya incluía S3 y la vuelta a la lista de usuarios. Agregué W1 como ítem propio y una nota de dónde viene cada uno. Los ítems que ya estaban no cambiaron.
+  - 3.5. "Hitos 1 a 3" pasó a "Hitos 1 a 4". Según el diff, es la única línea del documento que se modificó.
+
+  Una corrección mía en calidad_llamada.md. Mi primer borrador decía que sin cámara no sale el SR, y eso es falso: packets_sent también cuenta los paquetes de audio (thread.rs:224). Lo que pasa realmente es esto:
+  - El SR viaja con el SSRC de video.
+  - El par solo guarda el LSR si ya tiene estadísticas de ese SSRC (thread.rs:495).
+  - Por eso, sin video, el RTT de envío queda sin dato, y las filas de audio siempre muestran "RTT —".
+
+  Lo dejé corregido así.
+
+  Pendiente: la entrada de la bitácora para esta etapa de documentación, que no está escrita. Después siguen el grupo 4 (verificación: reglas de CLAUDE.md, alcance, valgrind de la lib y de calidad_integracion, y validate) y el grupo 5, la prueba manual, que hacés vos.
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (tasks 3.1 a 3.5,
+  design.md D6).
+- Resultado (commit `1277275`, 21:18:52; `git show --stat`: 5 archivos,
+  148 inserciones y 6 borrados):
+  - **3.1, `README.md`** (+42): sección "Indicador de calidad de la
+    llamada", entre "Como usar" y "Como testear". Tabla de los 4 estados
+    con color y condición; el peor de envío y recepción, video y audio; la
+    histéresis; el detalle "Calidad de la llamada" al hacer clic; tabla de
+    las 8 claves `quality_*` con su valor por defecto (los de
+    `config/client.config` y las constantes `QUALITY_*`); qué pasa con una
+    clave inválida (se loguea y se usan todos los valores por defecto,
+    `from_config_or_default`); cómo probarlo (`cargo test calidad_` y los
+    perfiles de `test_network.sh`, con su pérdida y delay leídos del
+    script). Verificación: `cargo test calidad_` como está escrito → lib
+    `34 passed`, `calidad_integracion` `3 passed`.
+  - **3.2, `docs/calidad_llamada.md`** (nuevo, 91 líneas): diagrama ASCII
+    del flujo; tabla de los dos sentidos (el RTT solo en envío); tabla de
+    las métricas (pérdida por intervalo, jitter con el reloj de cada
+    medio, RTT con LSR y DLSR) y la validación de la muestra; el redondeo
+    del 10 % (`fraction_lost` 25 → 9,77 % → "Regular", "Mala" desde 26 =
+    10,16 %); clasificación, histéresis, "Sin datos" y nivel de la llamada;
+    limitaciones (loopback en los dos sentidos, integración solo con
+    video, el test prueba el armado puro y no el hilo, el RTT depende del
+    video); tabla de valores observados en "pendiente" hasta las tasks 5.1
+    a 5.4. Verificación: `grep -rn "fn <nombre>\b" src` encuentra cada una
+    de las 19 funciones citadas y `pub struct` cada uno de los 3 tipos;
+    los archivos citados existen.
+  - **Corrección de Claude en 3.2**: el primer borrador decía que sin
+    cámara no sale el SR. Es falso: `rtp_sender_thread` suma a
+    `packets_sent` también los paquetes de audio (`thread.rs:224`). Lo
+    correcto: el SR sale con el SSRC de video y el par solo guarda su LSR
+    si ya tiene estadísticas de ese SSRC (`thread.rs:495`), así que sin
+    video el RTT de envío queda sin dato, y las filas de audio siempre
+    muestran "RTT —". Quedó así en el documento.
+  - **3.3, `docs/Interfaz_UI.md`** (+6): subsección "Indicador de calidad"
+    en `video_screen.rs`. El archivo no mencionaba la ventana de
+    estadísticas crudas; `grep -i "estadísticas"` solo encuentra el
+    párrafo nuevo, que la menciona como reemplazada.
+  - **3.4, `docs/feature/test_aceptacion_calidad.md`**: la prueba manual
+    ya tenía S3 (el detalle y los controles) y la vuelta a la lista de
+    usuarios; se agregó W1 como ítem ("Cuando el par cuelga (llega su
+    `BYE`), la llamada se cierra, se detiene la cámara y el estado dice
+    'Peer … finalizó la llamada'") y una nota sobre el origen de W1, S3 y
+    la vuelta a la lista.
+  - **3.5**: "Todos los tests de los Hitos 1 a 3 pasan" → "… Hitos 1 a 4
+    …". `git diff` del archivo: esa es la única línea borrada.
+  - Progreso del change: 13 de 25 tasks.
+- Intervenciones: ninguna en la etapa. El usuario pidió la documentación
+  en el mismo prompt que el registro de la implementación.
+- Commit / PR: `1277275` (la documentación). Esta entrada: pendiente,
+  sin commitear.
+
+### 2026-10-29 · Paso 9 · Hito 4, prueba manual (tasks 5.1 a 5.9)
+- Pedido: completar la tabla "Prueba manual (paso 9)", tildar las tasks
+  5.1 a 5.9 que salieron como se esperaba (y anotar las que no), completar
+  los valores observados y las limitaciones de `docs/calidad_llamada.md`
+  y commitear.
+- Prompt o spec: dos prompts, en orden. Entre los dos, Claude no encontró
+  resultados de la prueba manual en la sesión ni en
+  `docs/experimento/salidas/` y se los pidió al usuario, task por task.
+  ```
+  Usá la skill roomrtc-bitacora para completar la tabla "Prueba manual (paso 9)". Tildá las tasks 5.1 a 5.9 de las que salieron como se esperaba (y anotá las que no), completá la tabla de valores observados de docs/calidad_llamada.md y las limitaciones. Restaurá test_credentials.csv y commiteá "docs: prueba manual del hito 4".
+  ```
+  ```
+  respecto a las preguntas de la tabla, indicar que todo ocurrió de la manera esperada. Respecto a si corrí los dos clientes en la misma maquina, es correcto
+  ```
+  Spec: `openspec/changes/call-quality-integration/` (grupo 5 de
+  `tasks.md`, prueba manual de `docs/feature/test_aceptacion_calidad.md`).
+- Resultado:
+  - **Resultados, informados por el usuario**: las 9 tasks salieron como
+    se esperaba, con dos clientes y el servidor en la misma máquina.
+    Ninguna falló. Detalle en la tabla "Prueba manual (paso 9)".
+  - **Evidencia de los logs** (`logs/`, que no está versionado), de dos
+    llamadas entre las 21:37 y las 21:47 (00:37 a 00:47 UTC):
+    - Primera llamada: `logs/4_client.txt` → `[RTCP] BYE recibido desde
+      192.168.0.15:33608` y `[VideoScreen] Recibido BYE de 659712311`
+      (00:40:12).
+    - Segunda llamada: `logs/5_client.txt` → `[RTCP] Enviando Bye a:
+      192.168.0.15:37859` (00:47:03); `logs/6_client.txt` →
+      `[RTCP] BYE recibido`, `[VideoScreen] Recibido BYE de 2210347253` y
+      `[THREAD] thread camara finalizado` (00:47:03 a 00:47:04). Respalda
+      W1 (task 5.7). El nivel del indicador, los valores del detalle, el
+      texto del estado y la vuelta a la lista no se loguean: para eso solo
+      está lo informado por el usuario.
+  - **Interfaz**: los clientes se conectaron por `192.168.0.15` (IP de la
+    LAN), no por `127.0.0.1`. `ip route get 192.168.0.15` →
+    `local 192.168.0.15 dev lo src 192.168.0.15`: el tráfico entre los dos
+    clientes pasó por `lo`, así que `netem` sobre `lo`
+    (`test_network.sh`, `INTERFACE="lo"`) se aplicó en los dos sentidos y
+    a los dos clientes.
+  - **Tasks 5.1 a 5.9 tildadas**: progreso del change 22 de 25 (quedan
+    4.1 a 4.3). Salvedad: 5.2 y 5.3 piden anotar pérdida, jitter y RTT
+    del detalle, y la tabla de 5.1 a 5.4 también, y esos valores no se
+    registraron. Se tildaron porque el comportamiento fue el esperado,
+    según el pedido del usuario. Los valores quedan como "no registrados"
+    y `/opsx:verify` puede señalarlo.
+  - **`docs/calidad_llamada.md`**: la tabla de valores observados tiene
+    los niveles y "no registrado" en pérdida, jitter y RTT. La limitación
+    de loopback suma que vale aunque los clientes usen la IP de la LAN
+    (con la salida de `ip route get`) y que la prueba en una máquina no
+    distingue envío de recepción. Queda para una prueba en dos máquinas.
+  - `test_credentials.csv` apareció **borrado** (no modificado) después de
+    la prueba manual y se restauró con `git checkout`. `credentials.csv`,
+    creado por los clientes, está ignorado (`.gitignore:21`) y no se tocó.
+- Intervenciones: el usuario informó los resultados de la prueba manual,
+  que hizo a mano, y que los dos clientes corrían en la misma máquina.
+  No informó los valores del detalle, cuál cliente era A y cuál B, ni si
+  en la 5.5 cortó la red o mató el proceso.
+- Commit / PR: `docs: prueba manual del hito 4` (este commit, con la
+  entrada de documentación anterior; en `feat/calidad-h4-integracion`,
+  sin push).
+
 ## Mediciones
 
 ### Línea base local (paso 2)
@@ -5467,6 +5637,15 @@
 ### Prueba manual (paso 9)
 | Perfil de red | Cliente A | Cliente B | Observaciones |
 |---|---|---|---|
+| `clean` (task 5.1) | "Buena" en menos de 5 s | "Buena" en menos de 5 s | Como se esperaba (informado por el usuario). Pérdida, jitter y RTT del detalle: no registrados |
+| `4g-bad`, 8 % / 120 ms / 40 ms (task 5.2) | "Regular" o "Mala" | "Regular" o "Mala" | Como se esperaba (informado por el usuario); no se anotó cuál de los dos niveles. Valores del detalle: no registrados |
+| `extreme`, 20 % / 200 ms / 50 ms (task 5.3) | "Mala" | "Mala" | Como se esperaba (informado por el usuario). Valores del detalle: no registrados |
+| vuelta a `clean` (task 5.4) | "Buena" después de 3 reportes | "Buena" después de 3 reportes | Como se esperaba (informado por el usuario) |
+| cliente cerrado sin colgar (task 5.5) | — | "Sin datos" a los 5 s | Como se esperaba (informado por el usuario). No se indicó si se cortó la red o se mató el proceso, ni qué cliente se cerró |
+| llamada nueva (task 5.6) | "Sin datos" al arrancar | "Sin datos" al arrancar | Como se esperaba (informado por el usuario) |
+| BYE del par, W1 (task 5.7) | cuelga | se cierra la llamada, se detiene la cámara, estado "Peer … finalizó la llamada" | Como se esperaba (informado por el usuario). Logs: `logs/5_client.txt` `[RTCP] Enviando Bye` (00:47:03 UTC); `logs/6_client.txt` `[VideoScreen] Recibido BYE de 2210347253` y `thread camara finalizado` (00:47:04 UTC) |
+| detalle y controles, S3 (task 5.8) | el detalle no llega a los controles; controles OK | ídem | Como se esperaba (informado por el usuario), también al achicar la ventana |
+| vuelta a la lista de usuarios (task 5.9) | por "Finalizar llamada" | por BYE del par | Como se esperaba (informado por el usuario) |
 
 ### Comparación final (paso 10)
 (se completa al cierre)
