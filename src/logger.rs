@@ -85,6 +85,13 @@ impl Logger {
         Ok(Logger { sender: tx })
     }
 
+    /// Logger para tests: descarta los mensajes, sin crear `logs/` ni escribir archivos.
+    #[cfg(test)]
+    pub fn sin_archivo() -> Self {
+        let (tx, _rx) = channel();
+        Logger { sender: tx }
+    }
+
     pub fn info(&self, msg: String) {
         let _ = self.sender.send((LogLevel::Info, msg));
     }

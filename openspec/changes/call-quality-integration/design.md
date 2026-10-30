@@ -210,10 +210,15 @@ Las filas se leen de `panel.view(t).rows` por su `title` y su `level_label`.
     "Buena" seguida la fila sigue en "Mala", y con la tercera pasa a "Buena" (R6). Si entre
     ellas llega una "Regular" (el intervalo del cambio puede tener un paquete perdido), la
     cuenta vuelve a empezar, como en 1.10.
-- 4.3: red limpia hasta "Buena" en los dos (como 4.1). Desde ahí la red de bob hacia alice se
-  corta, y alice sigue con sus ciclos hasta `ultimo_evento + 5 s`. Se afirma "Buena" en
-  `ultimo_evento + 4,9 s` y "Sin datos" en `ultimo_evento + 5 s`. Los RR de alice siguen
-  saliendo, sin eventos de recepción (2.5).
+- 4.3: red limpia hasta "Buena" en los dos (como 4.1), con las filas "Envío video" (los
+  reportes de bob) y "Recepción video" de alice en "Buena". Desde ahí la red de bob hacia
+  alice se corta, y alice sigue con sus ciclos. Desde que se conoce `ultimo_evento` (un evento
+  de "Recepción video" con el RTP que estaba en vuelo), el test mira el panel después de cada
+  frame hasta `ultimo_evento + 5 s`: no llega ningún evento nuevo, el nivel y la fila
+  "Recepción video" están en "Buena" en todo frame anterior a `+ 5 s` (incluido `+ 4,9 s`) y en
+  "Sin datos" en `+ 5 s`. Los RR de alice siguen saliendo, sin eventos de recepción (2.5).
+  Revisado por el hallazgo 5 del code review: antes consultaba esos instantes al final de la
+  simulación y solo con el nivel combinado.
 
 Los umbrales son los de producción (`QualityThresholds::default()`), pasados al panel.
 
@@ -255,6 +260,53 @@ Los umbrales son los de producción (`QualityThresholds::default()`), pasados al
   queda en una fracción de ms, muy por debajo de 30 ms.
 - [`cargo test calidad_ -- --list` pasa a listar también el binario de integración] → Los
   nombres siguen el patrón y son uno por criterio (4.1 a 4.3).
+
+## Hallazgos del code review
+
+`/code-review` de la rama (2026-10-29), con la numeración del reporte. Tasks del grupo 6.
+
+1. **`report_count` sin tope** (corregido, 6.1). Defecto heredado: `v0.1.0-baseline` ya armaba
+   un bloque por entrada de `remote_stats` con `report_blocks.len() as u8`. Con 32 o más SSRC
+   remotos, `to_bytes` enmascaraba el conteo a 5 bits y escribía todos los bloques. Ahora
+   `rtcp_rr` y `rtcp_sr` arman a lo sumo `MAX_REPORT_BLOCKS` (31); los que sobran no se envían,
+   y como `remote_stats` es un `HashMap`, cuáles quedan afuera no está definido. En una llamada
+   1 a 1 hay 2 SSRC remotos y el tope no se alcanza. Queda fuera de este change, como riesgo
+   aceptado, que `remote_stats` crezca sin límite con RTP de SSRC nuevos desde la dirección del
+   par.
+2. **El DLSR no cuenta la espera de los locks** (riesgo aceptado, comentario corregido, 6.2).
+   No lo introdujo D1: desde el Hito 2 (`28b3a0e`, reloj inyectado) `now` se lee antes del lock
+   de `peer_state`, y en `05315df` el hilo era igual. En `v0.1.0-baseline` el DLSR salía de
+   `Instant::now()` dentro de `build_reception_reports`, después de los dos locks. Lo que
+   esperen los locks se suma al RTT que mide el par; depende de cuánto retengan `peer_state`
+   los hilos de media (SRTP y jitter buffer) y no se midió. En la prueba manual en `clean` el
+   RTT de video fue de 2 ms. El comentario "en el mismo instante" ahora aclara que vale para
+   los contadores y el NTP del SR, no para el DLSR. Leer el reloj después de los locks queda
+   para un change propio: el RR se arma dentro del lock de `peer_state`, así que habría que
+   recalcular el DLSR al enviar.
+3. **El test de integración no pasa por `RtcpPacket::from_bytes`** (corregido en parte, 6.5).
+   Ese demux no tenía test: los de `packet.rs` están comentados desde la línea base. Se agregó
+   un test de soporte que serializa un RR y un SR y comprueba que `from_bytes` devuelve su
+   variante con sus campos, con `Logger::sin_archivo()` (solo en tests). El arnés sigue
+   usando los parsers de cada tipo, porque `Logger::new` crea archivos.
+4. **`RemoteRtcpStats::new` toma `Instant::now()`** (riesgo aceptado). El arnés calcula la
+   llegada como `first_arrival + (t − primera)`: el jitter solo usa diferencias entre llegadas,
+   así que el resultado depende del reloj simulado y no del real, y el test es determinista.
+   Cambiar la firma de `new` toca los hilos de media, fuera del alcance de este change.
+5. **4.3 consultaba el pasado y solo el nivel combinado** (corregido, 6.3). Como
+   `QualityPanel::level` no cambia el estado, consultarlo al final daba el mismo valor que en
+   el frame, pero el test no veía que no llegaran eventos nuevos ni de qué fila salía el
+   "Buena": la fila "Envío video" ya había vencido y, si los reportes de bob se hubieran
+   ignorado, "Recepción video" sola lo habría sostenido. Ver D5.
+6. **`rtcp_rr` clona los bloques** (riesgo aceptado). Es un `Vec` de a lo sumo 31 bloques de
+   24 bytes por peer y por segundo. Evitarlo obliga a cambiar la firma de D1 (el SR por
+   referencia o un `Option` de bloques), sin beneficio medible.
+7. **Cabecera duplicada** (corregido, 6.4). `rtcp_rr` y `rtcp_sr` usan `report_header`. Los
+   bytes no cambian: `calidad_2_8` y `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo` pasan sin
+   editarse.
+8. **`RtcpOutput` y `rtcp_outputs`** (rechazado). Es la decisión de D1: el orden eventos → RR
+   → SR queda en una función que se puede testear (`rtcp_outputs_ordena_eventos_rr_y_sr`) y
+   que el arnés de integración reutiliza, en vez de repetirlo en el hilo y en el test. El
+   costo es un `Vec` de a lo sumo cuatro elementos por peer y por segundo.
 
 ## Migration Plan
 

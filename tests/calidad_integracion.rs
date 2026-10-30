@@ -434,28 +434,53 @@ fn calidad_4_3_reportes_cortados_sin_datos_a_los_5_s() {
     let fin = Duration::from_secs(13);
 
     llamada.avanzar_hasta(tres);
-    assert_eq!(llamada.lados[ALICE].panel.level(tres), QualityLevel::Buena);
-    assert_eq!(llamada.lados[BOB].panel.level(tres), QualityLevel::Buena);
+    let [alice, bob] = &llamada.lados;
+    assert_eq!(alice.panel.level(tres), QualityLevel::Buena);
+    assert_eq!(bob.panel.level(tres), QualityLevel::Buena);
+    // Los reportes de bob mantienen "Buena" en alice, no solo su propia recepción.
+    assert_eq!(nivel_de_fila(&alice.panel, tres, "Envío video"), "Buena");
+    assert_eq!(
+        nivel_de_fila(&alice.panel, tres, "Recepción video"),
+        "Buena"
+    );
 
+    // Después del corte, alice emite un último evento de recepción con el RTP que estaba en vuelo.
     llamada.redes[BOB].cortada = true;
-    llamada.avanzar_hasta(fin);
-
+    let seis = Duration::from_secs(6);
+    llamada.avanzar_hasta(seis);
     let alice = &llamada.lados[ALICE];
     let ultimo = alice
         .ultimo_evento
         .expect("alice recibió eventos de calidad");
+    let ultima = alice.muestras.last().expect("alice registró muestras");
+    assert_eq!((ultima.t, ultima.fila), (ultimo, "Recepción video"));
+    let sin_datos = ultimo + Duration::from_secs(5);
     assert!(
-        ultimo + Duration::from_secs(5) <= fin,
+        ultimo + Duration::from_millis(4_900) > seis && sin_datos <= fin,
         "último evento en {ultimo:?}"
     );
-    assert_eq!(
-        alice.panel.level(ultimo + Duration::from_millis(4_900)),
-        QualityLevel::Buena,
-        "4,9 s después del último evento ({ultimo:?})"
-    );
-    assert_eq!(
-        alice.panel.level(ultimo + Duration::from_secs(5)),
-        QualityLevel::SinDatos,
-        "5 s después del último evento ({ultimo:?})"
-    );
+
+    // Frame a frame, como lo dibuja VideoScreen, hasta los 5 s sin eventos.
+    while llamada.t <= sin_datos {
+        let t = llamada.t;
+        llamada.paso();
+        llamada.t += PASO;
+        let alice = &llamada.lados[ALICE];
+        assert_eq!(alice.ultimo_evento, Some(ultimo), "evento nuevo en {t:?}");
+        let (nivel, fila) = if t < sin_datos {
+            (QualityLevel::Buena, "Buena")
+        } else {
+            (QualityLevel::SinDatos, "Sin datos")
+        };
+        assert_eq!(
+            alice.panel.level(t),
+            nivel,
+            "nivel en {t:?} (último {ultimo:?})"
+        );
+        assert_eq!(
+            nivel_de_fila(&alice.panel, t, "Recepción video"),
+            fila,
+            "fila \"Recepción video\" en {t:?} (último {ultimo:?})"
+        );
+    }
 }

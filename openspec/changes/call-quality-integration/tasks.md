@@ -79,6 +79,18 @@ Contexto de la ejecución (2026-10-29): dos clientes en la misma VM de VirtualBo
 
 Hallazgos de la prueba que quedan fuera de este change y se proponen para un Hito 5 (ver la bitácora): el defecto de `advance_timestamp` y el congelamiento de la recepción de video en el cliente A (su Recepción video queda en "Sin datos" y el bloque de video que manda en sus RR queda fijo en 0,0 % / 345 ms).
 
+## 6. Hallazgos del code review
+
+Hallazgos del `/code-review` de la rama (2026-10-29), numerados como en el reporte (design.md, "Hallazgos del code review").
+
+- [x] 6.1 Hallazgo 1 (defecto heredado de `v0.1.0-baseline`, corregido): `rtcp_rr` y `rtcp_sr` arman a lo sumo `MAX_REPORT_BLOCKS` (31) bloques, el máximo que admite el campo de 5 bits. Agregar en el módulo de tests de `thread.rs` un test de soporte con 40 SSRC remotos que verifique que en el RR y en el SR `report_count` y la cantidad de bloques coinciden y valen 31, que el byte 0 lleva 31 en sus 5 bits bajos, que el campo `length` vale (bytes / 4) − 1 y que `from_bytes` lee de vuelta los 31 bloques.
+- [x] 6.2 Hallazgo 2 (no lo introdujo D1: `now` ya se leía antes del lock de `peer_state` desde el Hito 2, commit `28b3a0e`, y en `05315df` era igual): corregir el comentario "en el mismo instante" de `rtcp_sender_thread` para que diga que eso vale para los contadores y el NTP del SR, no para el DLSR, y documentar en design.md el riesgo y su origen.
+- [x] 6.3 Hallazgo 5: `calidad_4_3` evalúa el panel de alice frame a frame mientras avanza la simulación. Antes del corte, las filas "Envío video" (los reportes de bob) y "Recepción video" están en "Buena". Después del corte, en cada frame hasta `ultimo_evento + 5 s` no llega ningún evento de calidad nuevo; el nivel combinado y la fila "Recepción video" (la del último evento) siguen en "Buena" en todos los frames anteriores a `ultimo_evento + 5 s`, incluido `+ 4,9 s`, y en `+ 5 s` pasan a "Sin datos".
+- [x] 6.4 Hallazgo 7: `rtcp_rr` y `rtcp_sr` arman su cabecera con un único helper `report_header`, sin cambiar los bytes. Verificar que `calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base` y `rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo` pasan sin editarse.
+- [x] 6.5 Hallazgo 3: no había test del demux de `RtcpPacket::from_bytes` (los de `packet.rs` están comentados desde la línea base). Agregar en `src/logger.rs` un `Logger::sin_archivo()` solo para tests (`#[cfg(test)]`, no crea `logs/` ni escribe) y en `src/client/rtcp/packet.rs` un test de soporte que serialice un RR y un SR y verifique que `RtcpPacket::from_bytes` devuelve la variante correcta con sus campos. Esto agrega un test a `src/client/rtcp/` (la verificación 4.2 "`git diff -- src/client/rtcp/` vacío" deja de valer): los tests existentes del módulo no se editan y el formato en el cable no cambia.
+- [x] 6.6 Hallazgos 4, 6 y 8: documentarlos en design.md, 4 y 6 como riesgos aceptados y 8 como rechazado por la decisión D1.
+- [x] 6.7 Verificar con la skill `roomrtc-verify` (lib 167 = 165 + 6.1 + 6.5, 3 en `calidad_integracion`, 37 `calidad_`, clippy con los 2 avisos de la línea base), `cargo valgrind test --lib` y `cargo valgrind test --test calidad_integracion`, y que `openspec validate call-quality-integration --strict` pasa.
+
 ## Workflow follow-up
 
 - Correr la skill `roomrtc-verify` y `/opsx:verify call-quality-integration` **antes** de `/opsx:archive` (en el Hito 3 el orden quedó al revés). El verify tiene que encontrar tildadas todas las tasks, incluidas las de la prueba manual (grupo 5), y 0 CRITICAL.
