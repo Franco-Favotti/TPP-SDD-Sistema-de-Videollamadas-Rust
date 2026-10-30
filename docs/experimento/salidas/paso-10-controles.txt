@@ -1,0 +1,1185 @@
+# Paso 10 — controles finales sobre feat/indicador_calidad
+# Fecha: 2026-10-30T00:34:27-03:00  HEAD: 3a82721  rustc: rustc 1.97.0 (2d8144b78 2026-07-07)
+
+===== $ cargo test =====
+   Compiling room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 20s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-14d69bc05b24bcfe)
+
+running 167 tests
+test client::call::quality::tests::calidad_1_12_constantes_de_produccion ... ok
+test client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos ... ok
+test client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas ... ok
+test client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje ... ok
+test client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj ... ok
+test client::call::quality::tests::calidad_1_3_clasifica_muestra_buena ... ok
+test client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr ... ok
+test client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel ... ok
+test client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular ... ok
+test client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor ... ok
+test client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas ... ok
+test client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra ... ok
+test client::call::quality::tests::from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos ... ok
+test client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto ... ok
+test client::call::quality::tests::from_config_rechaza_umbral_no_numerico ... ok
+test client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion ... ok
+test client::call::quality::tests::validate_rechaza_umbral_mala_no_finito ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_is_valid_vp8_start ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_seq_helpers ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_flush_reset ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_insert_and_get ... ok
+test client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlled ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_generate_candidate_pairs ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_invalid_header ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_too_short ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_initial_state ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_no_local_candidate ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_valid ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_truncated ... ok
+test client::packets::network::network_tests::test_is_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel_too_large ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_default_values ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_minimum_size ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_invalid_version ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_marker_bit ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_roundtrip ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_ssrc ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_sequence_number ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_timestamp ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_create_packet ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_sequence_increment ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_generate_ssrc_uniqueness ... ok
+test client::peer::peer_tests::test_disconnect_all ... ok
+test client::crypto::dtls::dtls_tests::test_dtls_certificate_generate ... ok
+test client::peer::peer_tests::test_mark_active_and_seen ... ok
+test client::peer::peer_tests::test_peer_state_creation ... ok
+test client::peer::peer_tests::test_peer_ssrc_and_stats ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::peer::peer_tests::test_peer_retrieval ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... ok
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... ok
+test client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte ... ok
+test client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base ... ok
+test client::rtcp::packet::packet_tests::dlsr_cero_sin_sr_previo ... ok
+test client::rtcp::packet::packet_tests::from_bytes_despacha_rr_y_sr_por_tipo ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::packet::packet_tests::dlsr_de_1_5_s_desde_last_sr_at ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_component_id ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_format ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_ip ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_port ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_priority ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_pwd ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_options ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_ufrag ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_connection ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_media ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_origin ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_no_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_session_name ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_timing ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_version ... ok
+test client::peer::peer_tests::test_cleanup_inactive_and_remove ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_valid ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_creation ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_default ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_format ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_clone ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate_candidate ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_empty_lines ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_candidate_addr_none ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_rtp_candidate_addr_some ... ok
+test client::stun::stun_tests::test_create_binding_request ... ok
+test client::stun::stun_tests::test_is_valid_binding_response ... ok
+test client::stun::stun_tests::test_parse_xor_mapped_address ... ok
+test client::thread::tests::bye_con_ssrc_desconocido_desde_la_direccion_del_peer ... ok
+test client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio ... ok
+test client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato ... ok
+test client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats ... ok
+test client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion ... ok
+test client::thread::tests::calidad_2_6_bye_y_pli_sin_cambios ... ok
+test client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad ... ok
+test client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz ... ok
+test client::thread::tests::rr_con_dos_bloques_emite_dos_rtcp_stats_en_orden ... ok
+test client::thread::tests::rr_con_un_bloque_emite_rtcp_stats_con_los_valores_del_bloque ... ok
+test client::thread::tests::rtcp_outputs_ordena_eventos_rr_y_sr ... ok
+test client::thread::tests::rtcp_rr_devuelve_los_eventos_de_recepcion ... ok
+test client::thread::tests::rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo ... ok
+test client::thread::tests::rtcp_rr_y_rtcp_sr_con_40_ssrc_arman_31_bloques ... ok
+test client::thread::tests::rtcp_sr_sin_envio_no_arma_sr ... ok
+test client::thread::tests::rtcp_sr_solo_envio_arma_sr_con_report_count_0 ... ok
+test client::thread::tests::sdes_tipico_no_emite_calidad ... ok
+test client::thread::tests::sr_de_un_peer_con_estadisticas_de_video_emite_rtcp_stats ... ok
+test client::thread::tests::sr_de_una_direccion_desconocida_no_emite_eventos ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_decoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_rtp_audio_packetizer ... ok
+test client::threads::video_threads::video_threads_tests::test_rtp_packetizer_thread ... ok
+test client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris ... ok
+test client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde ... ok
+test client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles ... ok
+test client::server_client::server_client_tests::test_server_client_disconnect ... ok
+test client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos ... ok
+test client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala ... ok
+test client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos ... ok
+test client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion ... ok
+test client::server_client::server_client_tests::test_server_client_connect_and_login ... ok
+test client::ui::quality_panel::tests::calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva ... ok
+test client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden ... ok
+test client::ui::quality_panel::tests::drain_descarta_rtcp_stats ... ok
+test client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos ... ok
+test client::ui::quality_panel::tests::draw_controls_con_sctp_listo_y_muteado ... ok
+test client::ui::quality_panel::tests::panel_combina_los_cuatro_slots_y_ubica_cada_fila ... ok
+test config_loader::tests::config_load_lee_el_archivo_y_tolera_que_falte ... ok
+test config_loader::tests::config_parse_lee_enteros_booleanos_y_texto ... ok
+test server::protocol::tests::test_accept_call_serialization ... ok
+test server::protocol::tests::test_error_message_serialization ... ok
+test server::protocol::tests::test_get_user_list_serialization ... ok
+test server::protocol::tests::test_invalid_message_type ... ok
+test client::ui::quality_panel::tests::clic_en_el_indicador_abre_y_cierra_el_detalle ... ok
+test server::protocol::tests::test_login_message_serialization ... ok
+test server::protocol::tests::test_register_message_serialization ... ok
+test server::protocol::tests::test_truncated_message ... ok
+test server::protocol::tests::test_user_status_conversion ... ok
+test server::protocol::tests::test_user_list_response_serialization ... ok
+test server::servidor::tests::test_process_message_update_status_logged_in ... ok
+test server::servidor::tests::test_process_message_get_user_list ... ok
+test server::servidor::tests::test_process_message_update_status_not_logged_in ... ok
+test server::storage::tests::test_check_credentials_exist ... ok
+test server::storage::tests::test_get_all_usernames ... ok
+test server::storage::tests::test_hash_password ... ok
+test server::storage::tests::test_save_invalid_credentials ... ok
+test server::storage::tests::test_save_valid_credentials ... ok
+test server::storage::tests::test_validate_credentials ... ok
+test server::tls_config::tests::test_create_tls_acceptor_missing_files ... ok
+test client::ui::quality_panel::tests::draw_controls_devuelve_el_boton_pulsado ... ok
+test client::server_listener::server_listener_tests::test_server_listener ... ok
+
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+     Running unittests src/main.rs (target/debug/deps/cliente-61878af6dadc4477)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main_servidor.rs (target/debug/deps/servidor-eed46e0326baf167)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/calidad_integracion.rs (target/debug/deps/calidad_integracion-7a6dbb4b1cd82cb2)
+
+running 3 tests
+test calidad_4_1_red_limpia_llega_a_buena ... ok
+test calidad_4_2_perdida_simulada_lleva_a_mala ... ok
+test calidad_4_3_reportes_cortados_sin_datos_a_los_5_s ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests room_rtc
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[exit 0]
+
+===== $ cargo test calidad_ -- --list =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.08s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-14d69bc05b24bcfe)
+client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas: test
+client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos: test
+client::call::quality::tests::calidad_1_12_constantes_de_produccion: test
+client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje: test
+client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj: test
+client::call::quality::tests::calidad_1_3_clasifica_muestra_buena: test
+client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr: test
+client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel: test
+client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular: test
+client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor: test
+client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas: test
+client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra: test
+client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto: test
+client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion: test
+client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo: test
+client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow: test
+client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte: test
+client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base: test
+client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio: test
+client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato: test
+client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats: test
+client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion: test
+client::thread::tests::calidad_2_6_bye_y_pli_sin_cambios: test
+client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad: test
+client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz: test
+client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris: test
+client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde: test
+client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles: test
+client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion: test
+client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos: test
+client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala: test
+client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos: test
+client::ui::quality_panel::tests::calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva: test
+client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos: test
+
+34 tests, 0 benchmarks
+     Running unittests src/main.rs (target/debug/deps/cliente-61878af6dadc4477)
+0 tests, 0 benchmarks
+     Running unittests src/main_servidor.rs (target/debug/deps/servidor-eed46e0326baf167)
+0 tests, 0 benchmarks
+     Running tests/calidad_integracion.rs (target/debug/deps/calidad_integracion-7a6dbb4b1cd82cb2)
+calidad_4_1_red_limpia_llega_a_buena: test
+calidad_4_2_perdida_simulada_lleva_a_mala: test
+calidad_4_3_reportes_cortados_sin_datos_a_los_5_s: test
+
+3 tests, 0 benchmarks
+[exit 0]
+
+===== $ cargo fmt --all -- --check =====
+[exit 0]
+
+===== $ cargo clippy --all-targets =====
+    Checking room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+warning: you seem to want to iterate on a map's values
+   --> src/client/call/video_jitter_buffer.rs:268:24
+    |
+268 |     for (_seq, pkt) in bucket.packets.iter() {
+    |                        ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#for_kv_map
+    = note: `#[warn(clippy::for_kv_map)]` on by default
+help: use the corresponding method
+    |
+268 -     for (_seq, pkt) in bucket.packets.iter() {
+268 +     for pkt in bucket.packets.values() {
+    |
+
+warning: consider using `sort_by_key`
+   --> src/client/ice/agent.rs:103:9
+    |
+103 |         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#unnecessary_sort_by
+    = note: `#[warn(clippy::unnecessary_sort_by)]` on by default
+help: try
+    |
+103 -         pairs.sort_by(|a, b| b.priority.cmp(&a.priority));
+103 +         pairs.sort_by_key(|b| std::cmp::Reverse(b.priority));
+    |
+
+warning: `room_rtc` (lib) generated 2 warnings (1 duplicate) (run `cargo clippy --fix --lib -p room_rtc -- ` to apply 1 suggestion)
+warning: `room_rtc` (lib test) generated 2 warnings (1 duplicate)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.76s
+[exit 0]
+
+===== $ cargo valgrind test --lib =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.04s
+     Running unittests src/lib.rs (target/debug/deps/room_rtc-14d69bc05b24bcfe)
+
+running 167 tests
+test client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos ... ok
+test client::call::quality::tests::calidad_1_12_constantes_de_produccion ... ok
+test client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas ... ok
+test client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje ... ok
+test client::call::quality::tests::calidad_1_3_clasifica_muestra_buena ... ok
+test client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj ... ok
+test client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr ... ok
+test client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel ... ok
+test client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular ... ok
+test client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor ... ok
+test client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas ... ok
+test client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra ... ok
+test client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto ... ok
+test client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion ... ok
+test client::call::quality::tests::from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos ... ok
+test client::call::quality::tests::from_config_rechaza_umbral_no_numerico ... ok
+test client::call::quality::tests::validate_rechaza_umbral_mala_no_finito ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_is_valid_vp8_start ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_flush_reset ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_insert_and_get ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_seq_helpers ... ok
+test client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlled ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_initial_state ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_generate_candidate_pairs ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_no_local_candidate ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_too_short ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_truncated ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_invalid_header ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_valid ... ok
+test client::packets::network::network_tests::test_is_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel_too_large ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_default_values ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_minimum_size ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_too_short ... ok
+test client::crypto::dtls::dtls_tests::test_dtls_certificate_generate ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_invalid_version ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_marker_bit ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_roundtrip ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_sequence_number ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_ssrc ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_timestamp ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_create_packet ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_generate_ssrc_uniqueness ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_sequence_increment ... ok
+test client::peer::peer_tests::test_disconnect_all ... ok
+test client::peer::peer_tests::test_peer_retrieval ... ok
+test client::peer::peer_tests::test_peer_ssrc_and_stats ... ok
+test client::peer::peer_tests::test_cleanup_inactive_and_remove ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... ok
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... ok
+test client::peer::peer_tests::test_mark_active_and_seen ... ok
+test client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base ... ok
+test client::peer::peer_tests::test_peer_state_creation ... ok
+test client::rtcp::packet::packet_tests::dlsr_cero_sin_sr_previo ... ok
+test client::rtcp::packet::packet_tests::dlsr_de_1_5_s_desde_last_sr_at ... ok
+test client::rtcp::packet::packet_tests::from_bytes_despacha_rr_y_sr_por_tipo ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_component_id ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_port ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_format ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_ip ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_priority ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_options ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_pwd ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_ufrag ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_connection ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_media ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_origin ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_no_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_timing ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_version ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_session_name ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_creation ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_clone ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_empty_lines ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_default ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_format ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate_candidate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_candidate_addr_none ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_rtp_candidate_addr_some ... ok
+test client::stun::stun_tests::test_create_binding_request ... ok
+test client::stun::stun_tests::test_is_valid_binding_response ... ok
+test client::stun::stun_tests::test_parse_xor_mapped_address ... ok
+test client::thread::tests::bye_con_ssrc_desconocido_desde_la_direccion_del_peer ... ok
+test client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio ... ok
+test client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato ... ok
+test client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats ... ok
+test client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion ... ok
+test client::thread::tests::calidad_2_6_bye_y_pli_sin_cambios ... ok
+test client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad ... ok
+test client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz ... ok
+test client::thread::tests::rr_con_dos_bloques_emite_dos_rtcp_stats_en_orden ... ok
+test client::thread::tests::rr_con_un_bloque_emite_rtcp_stats_con_los_valores_del_bloque ... ok
+test client::thread::tests::rtcp_outputs_ordena_eventos_rr_y_sr ... ok
+test client::thread::tests::rtcp_rr_devuelve_los_eventos_de_recepcion ... ok
+test client::thread::tests::rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo ... ok
+test client::thread::tests::rtcp_rr_y_rtcp_sr_con_40_ssrc_arman_31_bloques ... ok
+test client::thread::tests::rtcp_sr_sin_envio_no_arma_sr ... ok
+test client::thread::tests::rtcp_sr_solo_envio_arma_sr_con_report_count_0 ... ok
+test client::thread::tests::sdes_tipico_no_emite_calidad ... ok
+test client::thread::tests::sr_de_un_peer_con_estadisticas_de_video_emite_rtcp_stats ... ok
+test client::thread::tests::sr_de_una_direccion_desconocida_no_emite_eventos ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_decoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_rtp_audio_packetizer ... ok
+test client::threads::video_threads::video_threads_tests::test_rtp_packetizer_thread ... ok
+test client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris ... ok
+test client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde ... ok
+test client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles ... ok
+test client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion ... ok
+test client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos ... ok
+test client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala ... ok
+test client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos ... ok
+test client::ui::quality_panel::tests::calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva ... ok
+test client::server_client::server_client_tests::test_server_client_connect_and_login ... ok
+test client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos ... ok
+test client::server_client::server_client_tests::test_server_client_disconnect ... ok
+test client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden ... ok
+test client::ui::quality_panel::tests::clic_en_el_indicador_abre_y_cierra_el_detalle ... ok
+test client::ui::quality_panel::tests::drain_descarta_rtcp_stats ... ok
+test client::ui::quality_panel::tests::draw_controls_con_sctp_listo_y_muteado ... ok
+test client::ui::quality_panel::tests::panel_combina_los_cuatro_slots_y_ubica_cada_fila ... ok
+test config_loader::tests::config_parse_lee_enteros_booleanos_y_texto ... ok
+test server::protocol::tests::test_accept_call_serialization ... ok
+test config_loader::tests::config_load_lee_el_archivo_y_tolera_que_falte ... ok
+test server::protocol::tests::test_error_message_serialization ... ok
+test server::protocol::tests::test_get_user_list_serialization ... ok
+test server::protocol::tests::test_invalid_message_type ... ok
+test server::protocol::tests::test_register_message_serialization ... ok
+test server::protocol::tests::test_truncated_message ... ok
+test server::protocol::tests::test_login_message_serialization ... ok
+test client::ui::quality_panel::tests::draw_controls_devuelve_el_boton_pulsado ... ok
+test server::protocol::tests::test_user_list_response_serialization ... ok
+test server::protocol::tests::test_user_status_conversion ... ok
+test client::server_listener::server_listener_tests::test_server_listener ... ok
+test server::servidor::tests::test_process_message_get_user_list ... ok
+test server::servidor::tests::test_process_message_update_status_logged_in ... ok
+test server::servidor::tests::test_process_message_update_status_not_logged_in ... ok
+test server::storage::tests::test_hash_password ... ok
+test server::storage::tests::test_check_credentials_exist ... ok
+test server::storage::tests::test_save_invalid_credentials ... ok
+test server::storage::tests::test_get_all_usernames ... ok
+test server::tls_config::tests::test_create_tls_acceptor_missing_files ... ok
+test server::storage::tests::test_save_valid_credentials ... ok
+test server::storage::tests::test_validate_credentials ... ok
+
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 51.10s
+
+[exit 0]
+
+===== $ cargo valgrind test --test calidad_integracion =====
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.01s
+     Running tests/calidad_integracion.rs (target/debug/deps/calidad_integracion-7a6dbb4b1cd82cb2)
+
+running 3 tests
+test calidad_4_1_red_limpia_llega_a_buena ... ok
+test calidad_4_2_perdida_simulada_lleva_a_mala ... ok
+test calidad_4_3_reportes_cortados_sin_datos_a_los_5_s ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+[exit 0]
+
+===== $ cargo llvm-cov --lib --summary-only =====
+info: cargo-llvm-cov currently setting cfg(coverage); you can opt-out it by passing --no-cfg-coverage
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling pkg-config v0.3.34
+   Compiling log v0.4.34
+   Compiling find-msvc-tools v0.1.15
+   Compiling shlex v2.0.1
+   Compiling syn v2.0.119
+   Compiling syn v3.0.9
+   Compiling once_cell v1.21.4
+   Compiling jobserver v0.1.35
+   Compiling libloading v0.8.9
+   Compiling cc v1.10.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling autocfg v1.5.1
+   Compiling smallvec v1.16.4
+   Compiling rustix v1.1.6
+   Compiling version_check v0.9.5
+   Compiling memchr v2.8.3
+   Compiling crossbeam-utils v0.8.23
+   Compiling serde_core v1.0.229
+   Compiling pin-project-lite v0.2.17
+   Compiling serde v1.0.229
+   Compiling serde_derive v1.0.229
+   Compiling bytemuck_derive v1.12.1
+   Compiling winnow v1.0.4
+   Compiling stable_deref_trait v1.2.1
+   Compiling bytemuck v1.25.2
+   Compiling dlib v0.5.3
+   Compiling wayland-sys v0.31.11
+   Compiling zerocopy v0.8.63
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.17.1
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling polling v3.11.0
+   Compiling zerocopy-derive v0.8.63
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling indexmap v2.14.2
+   Compiling num-traits v0.2.19
+   Compiling wayland-backend v0.3.17
+   Compiling futures-core v0.3.34
+   Compiling slab v0.4.12
+   Compiling toml_edit v0.25.17+spec-1.1.0
+   Compiling zvariant_utils v4.2.0
+   Compiling enumflags2_derive v0.7.12
+   Compiling proc-macro-crate v3.5.0
+   Compiling downcast-rs v1.2.1
+   Compiling scoped-tls v1.0.1
+   Compiling parking v2.2.1
+   Compiling zvariant_derive v5.15.1
+   Compiling enumflags2 v0.7.12
+   Compiling zcheapstr v1.2.0
+   Compiling quick-xml v0.41.0
+   Compiling wayland-client v0.31.15
+   Compiling endi v1.1.1
+   Compiling synstructure v0.14.0
+   Compiling arrayvec v0.7.8
+   Compiling tracing-attributes v0.1.31
+   Compiling wayland-scanner v0.31.11
+   Compiling zerofrom-derive v0.1.8
+   Compiling generic-array v0.14.7
+   Compiling tracing-core v0.1.36
+   Compiling glob v0.3.4
+   Compiling fastrand v2.5.0
+   Compiling futures-io v0.3.34
+   Compiling crossbeam-epoch v0.9.21
+   Compiling zerofrom v0.1.8
+   Compiling clang-sys v1.9.1
+   Compiling tracing v0.1.44
+   Compiling yoke-derive v0.8.4
+   Compiling event-listener v5.4.2
+   Compiling concurrent-queue v2.5.0
+   Compiling minimal-lexical v0.2.1
+   Compiling crossbeam-deque v0.8.8
+   Compiling typenum v1.20.1
+   Compiling thiserror v2.0.21
+   Compiling either v1.19.0
+   Compiling getrandom v0.3.4
+   Compiling prettyplease v0.2.37
+   Compiling yoke v0.8.4
+   Compiling event-listener-strategy v0.5.4
+   Compiling futures-lite v2.6.1
+   Compiling zvariant v5.15.1
+   Compiling thiserror-impl v2.0.21
+   Compiling getrandom v0.2.17
+   Compiling simd-adler32 v0.3.10
+   Compiling rayon-core v1.13.0
+   Compiling rustix v0.38.44
+   Compiling wayland-protocols v0.32.13
+   Compiling zbus_names v4.3.5
+   Compiling zerovec-derive v0.11.7
+   Compiling equator-macro v0.4.2
+   Compiling async-io v2.6.0
+   Compiling dunce v1.0.5
+   Compiling regex-syntax v0.8.11
+   Compiling linux-raw-sys v0.4.15
+   Compiling regex-automata v0.4.18
+   Compiling zerovec v0.11.9
+   Compiling equator v0.4.2
+   Compiling nom v7.1.3
+   Compiling num-integer v0.1.47
+   Compiling displaydoc v0.2.7
+   Compiling profiling-procmacros v1.0.18
+   Compiling errno v0.3.14
+   Compiling anyhow v1.0.104
+   Compiling home v0.5.12
+   Compiling async-task v4.7.1
+   Compiling thiserror v1.0.69
+   Compiling adler2 v2.0.1
+   Compiling paste v1.0.15
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling which v4.4.2
+   Compiling cexpr v0.6.0
+   Compiling profiling v1.0.18
+   Compiling signal-hook-registry v1.4.8
+   Compiling num-bigint v0.4.8
+   Compiling aligned-vec v0.6.4
+   Compiling regex v1.13.1
+   Compiling async-channel v2.5.0
+   Compiling thiserror-impl v1.0.69
+   Compiling rustc-hash v1.1.0
+   Compiling shlex v1.3.0
+   Compiling cfg_aliases v0.2.2
+   Compiling lazycell v1.3.0
+   Compiling crc32fast v1.5.3
+   Compiling khronos_api v3.1.0
+   Compiling lazy_static v1.5.1
+   Compiling peeking_take_while v0.1.2
+   Compiling atomic-waker v1.1.2
+   Compiling parking_lot_core v0.9.12
+   Compiling piper v0.2.5
+   Compiling num-rational v0.4.2
+   Compiling async-signal v0.2.14
+   Compiling v_frame v0.3.9
+   Compiling rayon v1.12.0
+   Compiling zbus_xml v5.2.1
+   Compiling rand_core v0.6.4
+   Compiling async-lock v3.4.2
+   Compiling as-slice v0.2.1
+   Compiling cmake v0.1.58
+   Compiling av-scenechange v0.14.1
+   Compiling built v0.8.1
+   Compiling ttf-parser v0.25.1
+   Compiling libm v0.2.16
+   Compiling rav1e v0.8.1
+   Compiling aligned v0.4.3
+   Compiling async-process v2.5.0
+   Compiling zbus-lockstep v0.5.2
+   Compiling crypto-common v0.1.7
+   Compiling blocking v1.7.0
+   Compiling async-executor v1.14.0
+   Compiling miniz_oxide v0.9.1
+   Compiling tinystr v0.8.5
+   Compiling owned_ttf_parser v0.25.1
+   Compiling zbus_macros v5.19.0
+   Compiling nom v8.0.0
+   Compiling no_std_io2 v0.9.4
+   Compiling async-broadcast v0.7.2
+   Compiling ordered-stream v0.2.0
+   Compiling uuid v1.29.0
+   Compiling async-trait v0.1.92
+   Compiling async-recursion v1.2.0
+   Compiling serde_repr v0.1.21
+   Compiling arg_enum_proc_macro v0.3.4
+   Compiling ahash v0.8.12
+   Compiling pulp v0.22.3
+   Compiling utf_types v1.0.0
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling y4m v0.8.0
+   Compiling xcursor v0.3.11
+   Compiling xkeysym v0.2.1
+   Compiling xml-rs v0.8.29
+   Compiling pastey v0.1.1
+   Compiling percent-encoding v2.3.2
+   Compiling hex v0.4.3
+   Compiling quick-error v2.0.1
+   Compiling cursor-icon v1.2.0
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling zbus v5.19.0
+   Compiling icu_locale_core v2.4.0
+   Compiling wayland-csd-frame v0.3.0
+   Compiling gl_generator v0.14.0
+   Compiling wayland-cursor v0.31.14
+   Compiling av1-grain v0.2.5
+   Compiling ab_glyph v0.2.32
+   Compiling utf8_iter v1.1.0
+   Compiling bitstream-io v4.10.0
+   Compiling flate2 v1.1.10
+   Compiling parking_lot v0.12.5
+   Compiling zbus-lockstep-macros v0.5.2
+   Compiling maybe-rayon v0.1.1
+   Compiling itertools v0.14.0
+   Compiling miniz_oxide v0.8.9
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling half v2.7.1
+   Compiling num-complex v0.4.6
+   Compiling rgb v0.8.53
+   Compiling num-derive v0.4.2
+   Compiling memmap2 v0.9.12
+   Compiling simd_helpers v0.1.0
+   Compiling x11-dl v2.21.0
+   Compiling raw-cpuid v11.6.0
+   Compiling pulp-wasm-simd-flag v0.1.1
+   Compiling imgref v1.12.3
+   Compiling reborrow v0.5.5
+   Compiling icu_normalizer_data v2.4.0
+   Compiling static_assertions v1.1.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling zune-core v0.5.3
+   Compiling noop_proc_macro v0.3.0
+   Compiling zeroize v1.9.1
+   Compiling icu_properties_data v2.4.0
+   Compiling weezl v0.1.12
+   Compiling zune-jpeg v0.5.15
+   Compiling atspi-common v0.9.0
+   Compiling loop9 v0.1.5
+   Compiling icu_provider v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling calloop v0.13.0
+   Compiling fdeflate v0.3.7
+   Compiling zune-inflate v0.2.54
+   Compiling avif-serialize v0.8.9
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling bit_field v0.10.3
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling arrayref v0.3.9
+   Compiling fax v0.2.7
+   Compiling strict-num v0.1.1
+   Compiling byteorder-lite v0.1.0
+   Compiling fnv v1.0.7
+   Compiling bindgen v0.65.1
+   Compiling color_quant v1.1.0
+   Compiling accesskit v0.21.1
+   Compiling lebe v0.5.3
+   Compiling pxfm v0.1.30
+   Compiling image-webp v0.2.4
+   Compiling exr v1.74.2
+   Compiling gif v0.14.2
+   Compiling darling_core v0.20.11
+   Compiling tiff v0.11.3
+   Compiling moxcms v0.8.1
+   Compiling tiny-skia-path v0.11.4
+   Compiling ravif v0.13.0
+   Compiling png v0.18.1
+   Compiling calloop-wayland-source v0.3.0
+   Compiling qoi v0.4.1
+   Compiling gethostname v1.1.0
+   Compiling nasm-rs v0.3.2
+   Compiling raw-window-handle v0.6.2
+   Compiling bitflags v1.3.2
+   Compiling x11rb-protocol v0.13.2
+   Compiling foldhash v0.1.5
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling fs_extra v1.3.0
+   Compiling vcpkg v0.2.15
+   Compiling base64ct v1.8.3
+   Compiling pem-rfc7468 v0.7.0
+   Compiling openssl-sys v0.9.117
+   Compiling aws-lc-sys v0.47.0
+   Compiling hashbrown v0.15.5
+   Compiling mozjpeg-sys v2.2.3
+   Compiling image v0.25.10
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling tiny-skia v0.11.4
+   Compiling x11rb v0.13.2
+   Compiling darling_macro v0.20.11
+   Compiling atspi-proxies v0.9.0
+   Compiling winit v0.30.13
+   Compiling emath v0.33.3
+   Compiling der_derive v0.7.3
+   Compiling flagset v0.4.7
+   Compiling const-oid v0.9.6
+   Compiling bindgen v0.68.1
+   Compiling atspi-connection v0.9.0
+   Compiling der v0.7.10
+   Compiling ecolor v0.33.3
+   Compiling darling v0.20.11
+   Compiling sctk-adwaita v0.10.1
+   Compiling v4l2-sys-mit v0.3.0
+   Compiling idna_adapter v1.2.2
+   Compiling accesskit_consumer v0.31.0
+   Compiling glutin_glx_sys v0.6.1
+   Compiling glutin_egl_sys v0.7.1
+   Compiling xkbcommon-dl v0.4.2
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling calloop v0.14.5
+   Compiling futures-macro v0.3.34
+   Compiling dpi v0.1.2
+   Compiling subtle v2.6.1
+   Compiling epaint_default_fonts v0.33.3
+   Compiling smol_str v0.2.2
+   Compiling futures-task v0.3.34
+   Compiling cpufeatures v0.2.17
+   Compiling nohash-hasher v0.2.0
+   Compiling smithay-client-toolkit v0.20.0
+   Compiling epaint v0.33.3
+   Compiling futures-util v0.3.34
+   Compiling calloop-wayland-source v0.4.1
+   Compiling accesskit_atspi_common v0.14.2
+   Compiling idna v1.1.0
+   Compiling derive_builder_core v0.20.2
+   Compiling atspi v0.25.0
+   Compiling form_urlencoded v1.2.2
+   Compiling glutin v0.32.3
+   Compiling wayland-protocols-misc v0.3.12
+   Compiling wayland-protocols-experimental v20250721.0.1
+   Compiling rand_core v0.9.5
+   Compiling inout v0.1.4
+   Compiling ppv-lite86 v0.2.21
+   Compiling memoffset v0.9.1
+   Compiling alsa-sys v0.3.1
+   Compiling time-core v0.1.9
+   Compiling bytes v1.12.1
+   Compiling powerfmt v0.2.1
+   Compiling unicode-segmentation v1.13.3
+   Compiling deranged v0.5.9
+   Compiling num-conv v0.2.2
+   Compiling aws-lc-rs v1.19.0
+   Compiling env-libvpx-sys v5.1.3
+   Compiling egui v0.33.3
+   Compiling time v0.3.55
+   Compiling rand_chacha v0.9.0
+   Compiling cipher v0.4.4
+   Compiling url v2.5.8
+   Compiling accesskit_unix v0.17.2
+   Compiling derive_builder_macro v0.20.2
+   Compiling mozjpeg v0.10.13
+   Compiling universal-hash v0.5.1
+   Compiling spki v0.7.3
+   Compiling audiopus_sys v0.2.2
+   Compiling glutin-winit v0.5.0
+   Compiling unicase v2.10.0
+   Compiling opaque-debug v0.3.1
+   Compiling openssl v0.10.81
+   Compiling foreign-types-shared v0.1.1
+   Compiling foreign-types v0.3.2
+   Compiling accesskit_winit v0.29.2
+   Compiling polyval v0.6.2
+   Compiling mime_guess v2.0.5
+   Compiling nokhwa-core v0.1.9
+   Compiling derive_builder v0.20.2
+   Compiling v4l v0.14.0
+   Compiling webbrowser v1.2.5
+   Compiling smithay-clipboard v0.7.3
+   Compiling yasna v0.6.0
+   Compiling rand v0.9.5
+   Compiling arboard v3.7.0
+   Compiling rustls-pki-types v1.15.1
+   Compiling spin v0.9.9
+   Compiling nanorand v0.7.0
+   Compiling block-buffer v0.10.4
+   Compiling neli-proc-macros v0.2.2
+   Compiling getset v0.1.7
+   Compiling openssl-macros v0.1.1
+   Compiling rfd v0.17.2
+   Compiling glow v0.16.0
+   Compiling native-tls v0.2.18
+   Compiling base16ct v0.2.0
+   Compiling litrs v1.0.1
+   Compiling futures-sink v0.3.34
+   Compiling byteorder v1.5.0
+   Compiling web-time v1.1.0
+   Compiling crc-catalog v2.5.0
+   Compiling cpal v0.15.3
+   Compiling crc v3.2.1
+   Compiling document-features v0.2.12
+   Compiling egui-winit v0.33.3
+   Compiling neli v0.7.5
+   Compiling egui_glow v0.33.3
+   Compiling flume v0.11.1
+   Compiling sec1 v0.7.3
+   Compiling digest v0.10.7
+   Compiling alsa v0.9.1
+   Compiling nokhwa-bindings-linux v0.1.4
+   Compiling ghash v0.5.1
+   Compiling pkcs8 v0.10.2
+   Compiling x509-cert v0.2.5
+   Compiling ctr v0.9.2
+   Compiling aes v0.8.4
+   Compiling aead v0.5.2
+   Compiling dasp_sample v0.11.0
+   Compiling openssl-probe v0.2.2
+   Compiling rustc-hash v2.1.3
+   Compiling pollster v0.4.0
+   Compiling signature v2.2.0
+   Compiling mime v0.3.17
+   Compiling sctp-proto v0.7.1
+   Compiling aes-gcm v0.10.3
+   Compiling nokhwa v0.10.11
+   Compiling opus v0.3.1
+   Compiling eframe v0.33.3
+   Compiling local-ip-address v0.6.13
+   Compiling vpx-rs v0.2.1
+   Compiling sha2 v0.10.9
+   Compiling yuv v0.8.19
+   Compiling rcgen v0.14.10
+   Compiling dimpl v0.2.7
+   Compiling room_rtc v0.1.0 (/home/franco/Escritorio/TPP/TPP-SDD-Sistema-de-Videollamadas-Rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5m 57s
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/deps/room_rtc-14d69bc05b24bcfe)
+
+running 167 tests
+test client::call::quality::tests::calidad_1_10_sube_tras_tres_muestras_seguidas ... ok
+test client::call::quality::tests::calidad_1_12_constantes_de_produccion ... ok
+test client::call::quality::tests::calidad_1_1_convierte_fraction_lost_a_porcentaje ... ok
+test client::call::quality::tests::calidad_1_11_sin_datos_a_los_cinco_segundos ... ok
+test client::call::quality::tests::calidad_1_2_convierte_jitter_a_ms_segun_reloj ... ok
+test client::call::quality::tests::calidad_1_3_clasifica_muestra_buena ... ok
+test client::call::quality::tests::calidad_1_4_calcula_rtt_desde_lsr_y_dlsr ... ok
+test client::call::quality::tests::calidad_1_5_lsr_cero_sin_rtt_no_baja_nivel ... ok
+test client::call::quality::tests::calidad_1_6_limites_exactos_mala_y_regular ... ok
+test client::call::quality::tests::calidad_1_7_combina_sentidos_con_el_peor ... ok
+test client::call::quality::tests::calidad_1_9_baja_inmediata_y_primera_muestra ... ok
+test client::call::quality::tests::calidad_1_8_rechaza_muestras_invalidas ... ok
+test client::call::quality::tests::calidad_3_10_umbrales_desde_config_con_valores_de_produccion_por_defecto ... ok
+test client::call::quality::tests::from_config_rechaza_histeresis_y_tiempo_sin_datos_negativos ... ok
+test client::call::quality::tests::calidad_3_11_umbrales_invalidos_se_rechazan_y_se_usan_los_de_produccion ... ok
+test client::call::quality::tests::from_config_rechaza_umbral_no_numerico ... ok
+test client::call::quality::tests::validate_rechaza_umbral_mala_no_finito ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_seq_helpers ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_flush_reset ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_is_valid_vp8_start ... ok
+test client::call::video_jitter_buffer::video_jitter_buffer_tests::test_video_jitter_buffer_insert_and_get ... ok
+test client::crypto::srtp::srtp_tests::test_srtp_protect_unprotect ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlling ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_creation_controlled ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_generate_candidate_pairs ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_invalid_header ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_initial_state ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_too_short ... ok
+test client::ice::agent::ice_agent_tests::test_ice_agent_no_local_candidate ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_valid ... ok
+test client::packets::network::network_tests::test_from_data_channel_bytes_truncated ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel ... ok
+test client::packets::network::network_tests::test_to_bytes_data_channel_too_large ... ok
+test client::packets::network::network_tests::test_is_data_channel ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_default_values ... ok
+test client::packets::rtp::rtp_tests::test_rtp_header_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_minimum_size ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_from_bytes_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_invalid_version ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_too_short ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_is_rtp_valid ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_marker_bit ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_new ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_roundtrip ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_sequence_number ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_timestamp ... ok
+test client::packets::rtp::rtp_tests::test_rtp_packet_to_bytes_ssrc ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_generate_ssrc_uniqueness ... ok
+test client::crypto::dtls::dtls_tests::test_dtls_certificate_generate ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_create_packet ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_sequence_increment ... ok
+test client::packets::rtp::rtp_tests::test_rtp_session_new ... ok
+test client::peer::peer_tests::test_disconnect_all ... ok
+test client::peer::peer_tests::test_peer_retrieval ... ok
+test client::peer::peer_tests::test_peer_state_creation ... ok
+test client::peer::peer_tests::test_peer_ssrc_and_stats ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_new ... ok
+test client::rtcp::bye::bye_tests::test_bye_packet_to_from_bytes ... ok
+test client::rtcp::packet::packet_tests::calidad_1_13_perdida_por_intervalo ... ok
+test client::rtcp::packet::packet_tests::calidad_1_14_duplicados_no_dan_overflow ... ok
+test client::rtcp::packet::packet_tests::calidad_2_4_fraction_lost_por_intervalo_en_el_reporte ... ok
+test client::rtcp::packet::packet_tests::calidad_2_8_rr_y_sr_con_bytes_de_la_linea_base ... ok
+test client::rtcp::packet::packet_tests::dlsr_cero_sin_sr_previo ... ok
+test client::rtcp::packet::packet_tests::dlsr_de_1_5_s_desde_last_sr_at ... ok
+test client::rtcp::packet::packet_tests::from_bytes_despacha_rr_y_sr_por_tipo ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_new ... ok
+test client::rtcp::pli::pli_tests::test_pli_packet_to_from_bytes ... ok
+test client::rtcp::rr::rr_tests::test_rr_packet_to_from_bytes ... ok
+test client::rtcp::sr::sr_tests::test_sr_packet_to_from_bytes ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_component_id ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_format ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_ip ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_port ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_invalid_priority ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_candidate_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_options ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_pwd ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_ice_sdp_ufrag ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_valid ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_connection ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_from_string_no_candidates ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_media ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_origin ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_session_name ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_timing ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_line_version ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_empty_lines ... ok
+test client::sdp::sdp_parser::sdp_parser_tests::test_parse_sdp_with_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_ice_candidate_creation ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_clone ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_default ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_format ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_display_multiple_candidates ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_generate_candidate ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_candidate_addr_none ... ok
+test client::sdp::sdp_struct::sdp_struct_tests::test_sdp_get_rtp_candidate_addr_some ... ok
+test client::peer::peer_tests::test_mark_active_and_seen ... ok
+test client::peer::peer_tests::test_cleanup_inactive_and_remove ... ok
+test client::stun::stun_tests::test_create_binding_request ... ok
+test client::stun::stun_tests::test_is_valid_binding_response ... ok
+test client::stun::stun_tests::test_parse_xor_mapped_address ... ok
+test client::thread::tests::bye_con_ssrc_desconocido_desde_la_direccion_del_peer ... ok
+test client::thread::tests::calidad_2_1_rr_del_par_emite_calidad_de_envio ... ok
+test client::thread::tests::calidad_2_2_lsr_cero_rtt_sin_dato ... ok
+test client::thread::tests::calidad_2_3_rr_y_sr_no_crean_entradas_en_remote_stats ... ok
+test client::thread::tests::calidad_2_5_reporte_propio_emite_calidad_de_recepcion ... ok
+test client::thread::tests::calidad_2_6_bye_y_pli_sin_cambios ... ok
+test client::thread::tests::calidad_2_7_rr_truncado_o_fuera_de_rango_sin_eventos_de_calidad ... ok
+test client::thread::tests::calidad_2_9_jitter_de_audio_con_reloj_de_48_khz ... ok
+test client::thread::tests::rr_con_dos_bloques_emite_dos_rtcp_stats_en_orden ... ok
+test client::thread::tests::rr_con_un_bloque_emite_rtcp_stats_con_los_valores_del_bloque ... ok
+test client::thread::tests::rtcp_outputs_ordena_eventos_rr_y_sr ... ok
+test client::thread::tests::rtcp_rr_devuelve_los_eventos_de_recepcion ... ok
+test client::thread::tests::rtcp_rr_y_rtcp_sr_arman_los_paquetes_del_hilo ... ok
+test client::thread::tests::rtcp_rr_y_rtcp_sr_con_40_ssrc_arman_31_bloques ... ok
+test client::thread::tests::rtcp_sr_sin_envio_no_arma_sr ... ok
+test client::thread::tests::rtcp_sr_solo_envio_arma_sr_con_report_count_0 ... ok
+test client::thread::tests::sdes_tipico_no_emite_calidad ... ok
+test client::thread::tests::sr_de_un_peer_con_estadisticas_de_video_emite_rtcp_stats ... ok
+test client::thread::tests::sr_de_una_direccion_desconocida_no_emite_eventos ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_decoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_opus_encoder_thread ... ok
+test client::threads::audio_threads::audio_threads_tests::test_rtp_audio_packetizer ... ok
+test client::server_client::server_client_tests::test_server_client_disconnect ... ok
+test client::threads::video_threads::video_threads_tests::test_rtp_packetizer_thread ... ok
+test client::server_client::server_client_tests::test_server_client_connect_and_login ... ok
+test client::ui::quality_panel::tests::calidad_3_2_tres_buenas_muestran_buena_verde ... ok
+test client::ui::quality_panel::tests::calidad_3_1_sin_eventos_muestra_sin_datos_gris ... ok
+test client::ui::quality_panel::tests::calidad_3_4_rtt_sin_dato_muestra_guion ... ok
+test client::ui::quality_panel::tests::calidad_3_6_frame_con_eventos_pendientes_termina_en_mala ... ok
+test client::ui::quality_panel::tests::calidad_3_7_llamada_nueva_arranca_sin_datos ... ok
+test client::ui::quality_panel::tests::calidad_3_8_eventos_rezagados_no_llegan_a_la_llamada_nueva ... ok
+test client::ui::quality_panel::tests::calidad_3_5_cinco_segundos_sin_eventos_sin_datos ... ok
+test client::ui::quality_panel::tests::calidad_3_3_detalle_en_unidades_legibles ... ok
+test client::ui::quality_panel::tests::drain_aplica_cada_bye_en_orden ... ok
+test client::ui::quality_panel::tests::drain_descarta_rtcp_stats ... ok
+test client::ui::quality_panel::tests::calidad_3_9_controles_y_tests_existentes_intactos ... ok
+test client::ui::quality_panel::tests::clic_en_el_indicador_abre_y_cierra_el_detalle ... ok
+test client::ui::quality_panel::tests::panel_combina_los_cuatro_slots_y_ubica_cada_fila ... ok
+test client::ui::quality_panel::tests::draw_controls_con_sctp_listo_y_muteado ... ok
+test config_loader::tests::config_load_lee_el_archivo_y_tolera_que_falte ... ok
+test server::protocol::tests::test_accept_call_serialization ... ok
+test config_loader::tests::config_parse_lee_enteros_booleanos_y_texto ... ok
+test server::protocol::tests::test_get_user_list_serialization ... ok
+test server::protocol::tests::test_error_message_serialization ... ok
+test server::protocol::tests::test_invalid_message_type ... ok
+test server::protocol::tests::test_login_message_serialization ... ok
+test server::protocol::tests::test_truncated_message ... ok
+test server::protocol::tests::test_register_message_serialization ... ok
+test server::protocol::tests::test_user_list_response_serialization ... ok
+test server::protocol::tests::test_user_status_conversion ... ok
+test server::servidor::tests::test_process_message_update_status_logged_in ... ok
+test server::servidor::tests::test_process_message_get_user_list ... ok
+test server::servidor::tests::test_process_message_update_status_not_logged_in ... ok
+test server::storage::tests::test_check_credentials_exist ... ok
+test server::storage::tests::test_hash_password ... ok
+test server::storage::tests::test_get_all_usernames ... ok
+test server::storage::tests::test_save_invalid_credentials ... ok
+test server::storage::tests::test_save_valid_credentials ... ok
+test server::storage::tests::test_validate_credentials ... ok
+test client::ui::quality_panel::tests::draw_controls_devuelve_el_boton_pulsado ... ok
+test server::tls_config::tests::test_create_tls_acceptor_missing_files ... ok
+test client::server_listener::server_listener_tests::test_server_listener ... ok
+
+test result: ok. 167 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
+Filename                               Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+client/call/audio_jitter_buffer.rs          69                69     0.00%           5                 5     0.00%          61                61     0.00%           0                 0         -
+client/call/call_session.rs                115               115     0.00%           2                 2     0.00%          72                72     0.00%           0                 0         -
+client/call/quality.rs                     765                11    98.56%          51                 0   100.00%         450                 1    99.78%           0                 0         -
+client/call/rtc_engine.rs                  631               631     0.00%          27                27     0.00%         332               332     0.00%           0                 0         -
+client/call/video_jitter_buffer.rs         441                77    82.54%          24                 4    83.33%         250                42    83.20%           0                 0         -
+client/camera.rs                           388               385     0.77%          16                15     6.25%         269               266     1.12%           0                 0         -
+client/connection.rs                       296               296     0.00%           9                 9     0.00%         188               188     0.00%           0                 0         -
+client/crypto/dtls.rs                       39                 2    94.87%           4                 1    75.00%          23                 1    95.65%           0                 0         -
+client/crypto/srtp.rs                      392               170    56.63%          20                13    35.00%         260               107    58.85%           0                 0         -
+client/dcep.rs                             103               103     0.00%           2                 2     0.00%          53                53     0.00%           0                 0         -
+client/ice/agent.rs                        429               171    60.14%          22                10    54.55%         249               121    51.41%           0                 0         -
+client/ice/stun.rs                          26                26     0.00%           2                 2     0.00%          15                15     0.00%           0                 0         -
+client/ice/utils.rs                         32                32     0.00%           1                 1     0.00%          16                16     0.00%           0                 0         -
+client/interfaz.rs                         302               302     0.00%           6                 6     0.00%         217               217     0.00%           0                 0         -
+client/packets/network.rs                  134                 6    95.52%          10                 0   100.00%          78                 2    97.44%           0                 0         -
+client/packets/rtp.rs                      476                31    93.49%          35                 2    94.29%         285                19    93.33%           0                 0         -
+client/peer.rs                            1045               697    33.30%          38                 8    78.95%         637               437    31.40%           0                 0         -
+client/rand.rs                              32                 1    96.88%           1                 0   100.00%          16                 1    93.75%           0                 0         -
+client/rtcp/bye.rs                         136                10    92.65%           5                 0   100.00%         103                15    85.44%           0                 0         -
+client/rtcp/packet.rs                      375                99    73.60%          18                 4    77.78%         288                77    73.26%           0                 0         -
+client/rtcp/pli.rs                          80                 2    97.50%           5                 0   100.00%          61                 1    98.36%           0                 0         -
+client/rtcp/rr.rs                          168                 1    99.40%           4                 0   100.00%         142                11    92.25%           0                 0         -
+client/rtcp/sr.rs                          219                 3    98.63%           3                 0   100.00%         162                18    88.89%           0                 0         -
+client/sctp_channel.rs                     814               814     0.00%          27                27     0.00%         573               573     0.00%           0                 0         -
+client/sctp_transport.rs                   273               273     0.00%          13                13     0.00%         183               183     0.00%           0                 0         -
+client/sdp/sdp_parser.rs                   590               101    82.88%          37                 8    78.38%         369                67    81.84%           0                 0         -
+client/sdp/sdp_struct.rs                   473                82    82.66%          26                 6    76.92%         314                48    84.71%           0                 0         -
+client/server_client.rs                    378               135    64.29%          20                 8    60.00%         217                85    60.83%           0                 0         -
+client/server_listener.rs                  200                35    82.50%           5                 0   100.00%         104                19    81.73%           0                 0         -
+client/stun.rs                             220                30    86.36%           6                 0   100.00%         115                17    85.22%           0                 0         -
+client/thread.rs                          1575               529    66.41%          66                10    84.85%        1038               366    64.74%           0                 0         -
+client/threads/audio_threads.rs            632               413    34.65%          24                15    37.50%         367               268    26.98%           0                 0         -
+client/threads/video_threads.rs            538               439    18.40%          14                11    21.43%         357               307    14.01%           0                 0         -
+client/ui/login_screen.rs                   99                99     0.00%           6                 6     0.00%          63                63     0.00%           0                 0         -
+client/ui/quality_panel.rs                 852                 9    98.94%          65                 5    92.31%         537                 7    98.70%           0                 0         -
+client/ui/register_screen.rs                69                69     0.00%           4                 4     0.00%          46                46     0.00%           0                 0         -
+client/ui/start_screen.rs                   39                39     0.00%           4                 4     0.00%          28                28     0.00%           0                 0         -
+client/ui/user_list_screen.rs              552               552     0.00%          32                32     0.00%         396               396     0.00%           0                 0         -
+client/ui/video_screen.rs                  516               468     9.30%          30                27    10.00%         377               345     8.49%           0                 0         -
+config_loader.rs                           162                 6    96.30%           8                 0   100.00%          73                 3    95.89%           0                 0         -
+errors.rs                                   25                25     0.00%           1                 1     0.00%          11                11     0.00%           0                 0         -
+logger.rs                                  103                11    89.32%           7                 0   100.00%          68                 8    88.24%           0                 0         -
+server/protocol.rs                         628               194    69.11%          23                 5    78.26%         334                96    71.26%           0                 0         -
+server/servidor.rs                         681               491    27.90%          14                 7    50.00%         467               336    28.05%           0                 0         -
+server/storage.rs                          242                12    95.04%          15                 3    80.00%         121                 8    93.39%           0                 0         -
+server/tls_config.rs                        56                 5    91.07%           2                 0   100.00%          23                 0   100.00%           0                 0         -
+sync_utils.rs                                8                 3    62.50%           1                 0   100.00%           5                 1    80.00%           0                 0         -
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL                                    16418              8074    50.82%         760               303    60.13%       10413              5354    48.58%           0                 0         -
+[exit 0]
+
+===== $ git diff v0.1.0-baseline -- src/server/ | wc -l =====
+0
+[exit 0]
+
+===== $ git diff v0.1.0-baseline --stat -- src/server/ =====
+[exit 0]
+
+===== $ git diff main --shortstat =====
+ 135 files changed, 32415 insertions(+), 475 deletions(-)
+[exit 0]
+
+===== $ git diff v0.1.0-baseline --shortstat =====
+ 118 files changed, 21499 insertions(+), 475 deletions(-)
+[exit 0]
+
+===== $ git diff v0.1.0-baseline --stat -- src/ tests/ =====
+ src/client/call/mod.rs              |    1 +
+ src/client/call/quality.rs          |  728 ++++++++++++++++++++
+ src/client/call/rtc_engine.rs       |   44 +-
+ src/client/interfaz.rs              |   22 +-
+ src/client/peer.rs                  |   95 ++-
+ src/client/rtcp/packet.rs           |  236 ++++++-
+ src/client/rtcp/rr.rs               |   32 +-
+ src/client/thread.rs                | 1252 ++++++++++++++++++++++++++++-------
+ src/client/threads/audio_threads.rs |   14 +-
+ src/client/threads/video_threads.rs |   19 +-
+ src/client/ui/mod.rs                |    1 +
+ src/client/ui/quality_panel.rs      |  733 ++++++++++++++++++++
+ src/client/ui/video_screen.rs       |  234 ++++---
+ src/config_loader.rs                |  102 ++-
+ src/logger.rs                       |    7 +
+ tests/calidad_integracion.rs        |  486 ++++++++++++++
+ 16 files changed, 3532 insertions(+), 474 deletions(-)
+[exit 0]
+
+===== $ openspec list =====
+No active changes found.
+[exit 0]
+
+===== $ openspec validate --specs --strict =====
+✓ spec/call-quality
+✓ spec/rtcp-statistics
+Totals: 2 passed, 0 failed (2 items)
+[exit 0]
+
+===== $ ls openspec/changes/archive/ =====
+2026-10-26-call-quality-model
+2026-10-26-call-quality-rtcp
+2026-10-28-call-quality-ui
+2026-10-29-call-quality-integration
+[exit 0]
+
+===== $ ls openspec/specs/ =====
+call-quality
+rtcp-statistics
+[exit 0]
+
+===== Evidencia extra =====
+$ git diff v0.1.0-baseline --stat -- src/server/servidor.rs src/server/protocol.rs | wc -l
+0
+$ grep de UdpSocket|TcpStream|CameraController|nokhwa|thread::sleep|Instant::now|SystemTime::now|Config::load en quality.rs, quality_panel.rs, tests/calidad_integracion.rs y en los tests calidad_2_*: 0 coincidencias
+Nota: Valgrind sin reintentos (ningún test falló por timeout).
