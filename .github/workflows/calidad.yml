@@ -1,51 +1,162 @@
+# .github/workflows/calidad.yml — genérico, sirve para cualquier proyecto/lenguaje.
+#
+# Al subir un tag:
+#   1. corre el hook del proyecto (scripts/calidad-build.sh) si existe: compilar, tests, cobertura
+#   2. analiza con SonarQube Cloud y espera el quality gate   (si SONAR_PROJECT_KEY está definida)
+#   3. lanza CodeScene y espera que termine                      (si CODESCENE_PROJECT_ID está definida)
+#   4. baja los reportes y los adjunta a un Release del tag
+#
+# Lo específico de cada proyecto NO va acá:
+#   - sonar-project.properties  → fuentes, tests, cobertura, exclusiones (lo lee el scanner solo)
+#   - scripts/calidad-build.sh  → cómo compilar y testear (opcional)
+#
+# Configuración por repo (Settings → Secrets and variables → Actions):
+#   Secrets:   SONAR_TOKEN, CODESCENE_TOKEN
+#   Variables: SONAR_ORG, SONAR_PROJECT_KEY, CODESCENE_PROJECT_ID
+#   Opcionales: CALIDAD_TAGS_IGNORADOS (regex de tags que no se analizan, p. ej. '^v')
+
 name: calidad
 
 on:
   push:
-    branches: [feat/indicador_calidad]
-  pull_request:
-    branches: [feat/indicador_calidad]
-    types: [opened, synchronize, reopened]
-  workflow_dispatch:
+    tags: ['*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: calidad
+  cancel-in-progress: false
 
 env:
-  CARGO_TERM_COLOR: always
-  DEPS: libvpx-dev libasound2-dev libssl-dev libudev-dev libopus-dev pkg-config cmake valgrind
+  TAG: ${{ github.ref_name }}
+  OUT: reportes
+  RAMA: ${{ github.event.repository.default_branch }}
+  SONAR_API: https://sonarcloud.io/api
+  SONAR_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+  CS_ID: ${{ vars.CODESCENE_PROJECT_ID }}
 
 jobs:
-  check:
+  analisis:
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Dependencias del sistema
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq $DEPS
-      - name: Rust 1.97.0
-        run: rustup toolchain install 1.97.0 --profile minimal -c clippy,rustfmt,llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets
-      - run: mkdir -p logs && cargo test     # logs/ evita la carrera de Logger::new
-      - run: cargo install cargo-valgrind --locked && cargo valgrind test --lib
+        with:
+          fetch-depth: 0
 
-  sonarcloud:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0              # historial completo: mejora el análisis
-      - name: Dependencias del sistema
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq $DEPS
-      - name: Rust 1.97.0
-        run: rustup toolchain install 1.97.0 --profile minimal -c clippy,rustfmt,llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-llvm-cov
-      - name: Cobertura y reporte de Clippy
+      - name: Preparar
+        id: prep
         run: |
-          mkdir -p logs && cargo llvm-cov --lib --lcov --output-path lcov.info
-          cargo clippy --all-targets --message-format=json > clippy-report.json
-      - name: Análisis en SonarQube Cloud
-        uses: SonarSource/sonarqube-scan-action@v8   # o la última versión del Marketplace
+          mkdir -p "$OUT"
+          IGN='${{ vars.CALIDAD_TAGS_IGNORADOS }}'
+          if [ -n "$IGN" ] && echo "$TAG" | grep -Eq "$IGN"; then
+            echo "Tag $TAG ignorado"; echo "seguir=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "seguir=true" >> "$GITHUB_OUTPUT"
+          # Reintentos (<tag>-2, <tag>-3...) mantienen la versión: el código nuevo sigue siendo el cambio completo.
+          echo "SONAR_VERSION=$(echo "$TAG" | sed -E 's/-[0-9]+$//')" >> "$GITHUB_ENV"
+
+      - name: Build y tests del proyecto
+        id: build
+        if: steps.prep.outputs.seguir == 'true'
+        continue-on-error: true
+        run: |
+          if [ -f scripts/calidad-build.sh ]; then
+            bash scripts/calidad-build.sh 2>&1 | tee "$OUT/$TAG-build.log"
+          else
+            echo "Sin scripts/calidad-build.sh: se analiza el código sin compilar."
+          fi
+
+      - name: SonarQube Cloud
+        id: sonar
+        if: steps.prep.outputs.seguir == 'true' && env.SONAR_KEY != '' && steps.build.outcome == 'success'
+        continue-on-error: true
+        uses: SonarSource/sonarqube-scan-action@v5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.organization=${{ vars.SONAR_ORG }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.projectVersion=${{ env.SONAR_VERSION }}
+            -Dsonar.qualitygate.wait=true
+
+      - name: CodeScene
+        id: codescene
+        if: steps.prep.outputs.seguir == 'true' && env.CS_ID != ''
+        continue-on-error: true
+        env:
+          CS_TOKEN: ${{ secrets.CODESCENE_TOKEN }}
+        run: |
+          API="https://api.codescene.io/v2/projects/$CS_ID"
+          cs() { curl -sf -H "Authorization: Bearer $CS_TOKEN" -H 'Accept: application/json' "$@"; }
+
+          # CodeScene analiza la punta de la rama principal, no el tag.
+          PUNTA=$(git rev-parse "origin/$RAMA")
+          if [ "$PUNTA" != "$GITHUB_SHA" ]; then
+            echo "::error::El tag ($GITHUB_SHA) no es la punta de $RAMA ($PUNTA). CodeScene no se corre."
+            exit 1
+          fi
+
+          ANTES=$(cs "$API/analyses/latest" | jq -r '.id // empty' || true)
+          cs -X POST "$API/run-analysis" > /dev/null
+          for i in $(seq 1 60); do
+            sleep 30
+            AHORA=$(cs "$API/analyses/latest" | jq -r '.id // empty' || true)
+            if [ -n "$AHORA" ] && [ "$AHORA" != "$ANTES" ]; then
+              echo "Análisis nuevo de CodeScene: $AHORA"; exit 0
+            fi
+          done
+          echo "::error::CodeScene no terminó en 30 minutos"; exit 1
+
+      - name: Bajar reportes
+        if: always() && steps.prep.outputs.seguir == 'true'
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          CS_TOKEN: ${{ secrets.CODESCENE_TOKEN }}
+        run: |
+          sonar() { curl -sf -H "Authorization: Bearer $SONAR_TOKEN" "$SONAR_API/$1"; }
+          cs()    { curl -sf -H "Authorization: Bearer $CS_TOKEN" -H 'Accept: application/json' "https://api.codescene.io/v2/projects/$CS_ID/$1"; }
+          guardar() { local f="$OUT/$TAG-$1"; shift; "$@" > "$f" || rm -f "$f"; }   # si falla, no hay archivo (no se estima)
+
+          if [ "${{ steps.sonar.outcome }}" = "success" ] || [ "${{ steps.sonar.outcome }}" = "failure" ]; then
+            M=alert_status,bugs,vulnerabilities,code_smells,security_hotspots,sqale_index,reliability_rating,security_rating,sqale_rating,coverage,new_coverage,duplicated_lines_density,new_duplicated_lines_density,complexity,cognitive_complexity,ncloc,new_bugs,new_vulnerabilities,new_code_smells,new_security_hotspots,new_lines
+            guardar sonar-gate.json          sonar "qualitygates/project_status?projectKey=$SONAR_KEY"
+            guardar sonar-metricas.json      sonar "measures/component?component=$SONAR_KEY&metricKeys=$M"
+            guardar sonar-issues.json        sonar "issues/search?componentKeys=$SONAR_KEY&resolved=false&ps=500"
+            guardar sonar-issues-nuevos.json sonar "issues/search?componentKeys=$SONAR_KEY&resolved=false&inNewCodePeriod=true&ps=500"
+          fi
+          if [ "${{ steps.codescene.outcome }}" = "success" ]; then
+            guardar codescene.json       cs "analyses/latest"
+            guardar codescene-files.json cs "analyses/latest/files?page=1&page_size=1000&order_by=code_health"
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "commit=$GITHUB_SHA"
+            echo "sonar_version=$SONAR_VERSION"
+            echo "build=${{ steps.build.outcome }}"
+            echo "sonar=${{ steps.sonar.outcome }}"
+            echo "codescene=${{ steps.codescene.outcome }}"
+            echo "fecha=$(date -u +%FT%TZ)"
+          } > "$OUT/$TAG-resumen.txt"
+          ls -l "$OUT"
+
+      - name: Publicar en el Release del tag
+        if: always() && steps.prep.outputs.seguir == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || \
+            gh release create "$TAG" --title "Calidad $TAG" --notes "Reportes de calidad para $TAG"
+          gh release upload "$TAG" "$OUT"/* --clobber
+
+      - name: Resultado
+        if: always() && steps.prep.outputs.seguir == 'true'
+        run: |
+          ok=true
+          [ "${{ steps.build.outcome }}" = "success" ] || { echo "::error::Falló el build/tests"; ok=false; }
+          [ -z "$SONAR_KEY" ] || [ "${{ steps.sonar.outcome }}" = "success" ] || { echo "::error::Quality gate de Sonar no aprobado (o el análisis falló)"; ok=false; }
+          [ -z "$CS_ID" ]     || [ "${{ steps.codescene.outcome }}" = "success" ] || { echo "::error::CodeScene no se completó"; ok=false; }
+          $ok
